@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Next.js & OpenNext / Wrangler build outputs
+.next/
+.open-next/
+.wrangler/
+out/
+dist/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Misc
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+coverage/

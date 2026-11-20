@@ -1,0 +1,20 @@
+import { NextResponse } from "next/server";
+import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
+
+export async function GET() {
+  return NextResponse.json(
+    {
+      status: "ok",
+      location: MINNEAPOLIS_LOCATION.id,
+      nwsOffice: MINNEAPOLIS_LOCATION.nwsOffice,
+      nexradSite: MINNEAPOLIS_LOCATION.nexradSite,
+      stations: MINNEAPOLIS_LOCATION.stations.map((s) => s.id),
+      fetchedAt: new Date().toISOString(),
+    },
+    {
+      headers: {
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+      },
+    }
+  );
+}

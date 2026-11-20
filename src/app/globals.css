@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #0b0f17;
+  --bg-panel: #111827;
+  --bg-panel-elevated: #172033;
+  --border-subtle: #243047;
+  --text-primary: #e5ecf6;
+  --text-secondary: #94a3b8;
+  --accent-sky: #38bdf8;
+  --accent-amber: #f59e0b;
+  --accent-rose: #f43f5e;
+  --accent-emerald: #10b981;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-feature-settings: "tnum" on, "lnum" on;
+}
