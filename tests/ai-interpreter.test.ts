@@ -118,4 +118,37 @@ describe("AI meteorologist interpreter", () => {
       "secret-gemini-key"
     );
   });
+
+  it("surfaces sanitized Gemini 400 error message without leaking the API key", async () => {
+    process.env.GEMINI_API_KEY = "secret-gemini-key";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 400,
+            status: "INVALID_ARGUMENT",
+            message: "API key not valid: secret-gemini-key",
+          },
+        }),
+        { status: 400 }
+      )
+    );
+
+    const res = await POST(
+      new Request("http://localhost/api/weather/interpret", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "briefing",
+          snapshotText: "LOCATION: Minneapolis, MN — sample live snapshot text.",
+        }),
+      })
+    );
+
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toContain("HTTP 400 (INVALID_ARGUMENT)");
+    expect(body.error).toContain("[REDACTED]");
+    expect(body.error).not.toContain("secret-gemini-key");
+  });
 });

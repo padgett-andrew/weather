@@ -23,6 +23,16 @@ const geminiResponseSchema = z.object({
     .optional(),
 });
 
+const geminiErrorSchema = z.object({
+  error: z
+    .object({
+      code: z.number().optional(),
+      status: z.string().optional(),
+      message: z.string().optional(),
+    })
+    .optional(),
+});
+
 function getGeminiConfig(): { apiKey: string; model: string } {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -32,7 +42,8 @@ function getGeminiConfig(): { apiKey: string; model: string } {
       503
     );
   }
-  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const rawModel = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const model = rawModel.replace(/^models\//, "");
   return { apiKey, model };
 }
 
@@ -59,9 +70,22 @@ async function callGemini(
   }
 
   if (!res.ok) {
+    let detail = "";
+    try {
+      const errBody = geminiErrorSchema.safeParse(await res.json());
+      const errStatus = errBody.success ? errBody.data.error?.status : undefined;
+      const errMsg = errBody.success ? errBody.data.error?.message : undefined;
+      if (errMsg) {
+        const sanitized = errMsg.replaceAll(apiKey, "[REDACTED]").slice(0, 220);
+        detail = errStatus ? ` (${errStatus}): ${sanitized}` : `: ${sanitized}`;
+      }
+    } catch {
+      // Non-JSON upstream error body
+    }
+
     throw new ProviderError(
       "gemini",
-      `Gemini API returned HTTP ${res.status}`,
+      `Gemini API returned HTTP ${res.status}${detail}`,
       res.status === 429 ? 429 : 502
     );
   }
@@ -86,7 +110,7 @@ export async function generateForecastBriefing(
   snapshotText: string
 ): Promise<{ briefing: AiBriefing; model: string }> {
   const { text, model } = await callGemini({
-    systemInstruction: {
+    system_instruction: {
       parts: [{ text: METEOROLOGIST_SYSTEM_PROMPT }],
     },
     contents: [
@@ -96,8 +120,7 @@ export async function generateForecastBriefing(
       },
     ],
     generationConfig: {
-      temperature: 0.3,
-      maxOutputTokens: 1024,
+      maxOutputTokens: 2048,
       responseMimeType: "application/json",
     },
   });
@@ -162,13 +185,12 @@ export async function answerForecastQuestion(
   });
 
   const { text, model } = await callGemini({
-    systemInstruction: {
+    system_instruction: {
       parts: [{ text: METEOROLOGIST_SYSTEM_PROMPT }],
     },
     contents,
     generationConfig: {
-      temperature: 0.35,
-      maxOutputTokens: 700,
+      maxOutputTokens: 1024,
     },
   });
 
