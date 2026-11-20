@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { LocationConfig } from "@/lib/config/locations";
 import type {
   AfdApiResponse,
   ClimateApiResponse,
@@ -40,11 +41,12 @@ function fmt(val: number | string | null | undefined, suffix = ""): string {
 }
 
 /**
- * Serializes the live Minneapolis dashboard state into a compact, deterministic
+ * Serializes the live dashboard state into a compact, deterministic
  * meteorological briefing snapshot for LLM interpretation. Strictly distinguishes
  * missing values ("unavailable") from zero.
  */
 export function buildMeteorologicalSnapshot(input: {
+  location?: LocationConfig;
   observations: ObservationsApiResponse | null;
   ensemble: EnsembleApiResponse | null;
   models: ModelsApiResponse | null;
@@ -53,8 +55,15 @@ export function buildMeteorologicalSnapshot(input: {
   climate?: ClimateApiResponse | null;
   degradedSources: readonly string[];
 }): string {
+  const locName = input.location
+    ? `${input.location.name}, ${input.location.state}`
+    : "Minneapolis, MN";
+  const office = input.location?.nwsOffice ?? "MPX";
+  const radar = input.location?.nexradSite ?? "KMPX";
+  const primaryStation = input.location?.stations[0]?.id ?? "KMSP";
+
   const lines: string[] = [
-    `LOCATION: Minneapolis, MN (NWS MPX | NEXRAD KMPX | Primary: KMSP)`,
+    `LOCATION: ${locName} (NWS ${office} | NEXRAD ${radar} | Primary: ${primaryStation})`,
     `SNAPSHOT_GENERATED_UTC: ${new Date().toISOString()}`,
   ];
 
@@ -62,20 +71,22 @@ export function buildMeteorologicalSnapshot(input: {
     lines.push(`DEGRADED_SOURCES: ${input.degradedSources.join("; ")}`);
   }
 
-  // 0. Daily Climatology & Records (MSPthr)
+  // 0. Daily Climatology & Records
   const c = input.climate?.climate;
   if (c) {
-    const kmspTemp =
-      input.observations?.observations?.find((o) => o.stationId === "KMSP")
-        ?.tempF ?? null;
+    const primaryTemp =
+      input.observations?.observations?.find((o) => o.stationId === primaryStation)
+        ?.tempF ??
+      input.observations?.observations?.[0]?.tempF ??
+      null;
     const nbm =
       input.models?.models?.find(
         (m) => m.modelId === "ncep_nbm_conus" && m.status === "ok"
       ) ?? input.models?.models?.find((m) => m.status === "ok");
-    const highCandidates = [kmspTemp, nbm?.maxTemp24hF ?? null].filter(
+    const highCandidates = [primaryTemp, nbm?.maxTemp24hF ?? null].filter(
       (v): v is number => v !== null
     );
-    const lowCandidates = [kmspTemp, nbm?.minTemp24hF ?? null].filter(
+    const lowCandidates = [primaryTemp, nbm?.minTemp24hF ?? null].filter(
       (v): v is number => v !== null
     );
     const cmp = compareWithClimatology(

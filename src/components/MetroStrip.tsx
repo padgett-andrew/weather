@@ -8,6 +8,7 @@ import type {
 import { formatClockTime } from "@/lib/types/dashboard";
 
 interface MetroStripProps {
+  readonly locationName?: string;
   readonly observations: readonly StationObservation[];
   readonly spread: MetroSpreadSummary | null;
   readonly loading: boolean;
@@ -19,7 +20,12 @@ function degToCompass(deg: number | null): string {
   return dirs[Math.round(deg / 45) % 8];
 }
 
-export function MetroStrip({ observations, spread, loading }: MetroStripProps) {
+export function MetroStrip({
+  locationName = "Twin Cities",
+  observations,
+  spread,
+  loading,
+}: MetroStripProps) {
   if (loading && observations.length === 0) {
     return (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -34,10 +40,10 @@ export function MetroStrip({ observations, spread, loading }: MetroStripProps) {
   }
 
   return (
-    <section aria-label="Twin Cities Metro Stations" className="space-y-2.5">
+    <section aria-label="Local Metro Stations" className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
         <span className="font-medium uppercase tracking-wider text-slate-300">
-          Twin Cities METAR Network
+          {locationName} METAR Network
         </span>
         {spread && (
           <div className="flex flex-wrap items-center gap-3 font-mono">

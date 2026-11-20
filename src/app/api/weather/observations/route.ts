@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
+import {
+  MINNEAPOLIS_LOCATION,
+  icaoStationSchema,
+  type MetroStation,
+} from "@/lib/config/locations";
+import { parseLocationQuery } from "@/lib/config/query-coords";
 import {
   fetchActiveAlerts,
   fetchMetroObservations,
@@ -7,13 +12,64 @@ import {
 } from "@/providers/nws/client";
 import { summarizeMetroSpread } from "@/services/metro-spread";
 
-export async function GET() {
+function parseStationsParam(
+  raw: string | null,
+  lat: number,
+  lon: number
+): MetroStation[] | null {
+  if (!raw) return null;
+  const ids = raw
+    .split(",")
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean)
+    .slice(0, 4);
+
+  if (ids.length === 0) return null;
+  const valid: MetroStation[] = [];
+  for (let i = 0; i < ids.length; i++) {
+    const parsed = icaoStationSchema.safeParse(ids[i]);
+    if (!parsed.success) return null;
+    valid.push({
+      id: parsed.data,
+      name: parsed.data,
+      role: i === 0 ? "primary" : "reliever",
+      lat,
+      lon,
+    });
+  }
+  return valid;
+}
+
+export async function GET(request: Request) {
   const fetchedAt = new Date().toISOString();
   const degradedSources: string[] = [];
 
+  const coords = parseLocationQuery(request.url);
+  if (!coords.ok) {
+    return NextResponse.json({ error: coords.error }, { status: 400 });
+  }
+  const lat = coords.lat;
+  const lon = coords.lon;
+  let stations: readonly MetroStation[] = MINNEAPOLIS_LOCATION.stations;
+
+  const { searchParams } = new URL(request.url);
+  const rawStations = searchParams.get("stations");
+  if (rawStations) {
+    const customStations = parseStationsParam(rawStations, lat, lon);
+    if (!customStations) {
+      return NextResponse.json(
+        { error: "Invalid station IDs in stations parameter." },
+        { status: 400 }
+      );
+    }
+    stations = customStations;
+  }
+
+  const primaryStationId = stations[0]?.id ?? "KMSP";
+
   const [obsRes, alertsRes] = await Promise.allSettled([
-    fetchMetroObservations(MINNEAPOLIS_LOCATION.stations),
-    fetchActiveAlerts(MINNEAPOLIS_LOCATION.lat, MINNEAPOLIS_LOCATION.lon),
+    fetchMetroObservations(stations),
+    fetchActiveAlerts(lat, lon),
   ]);
 
   const observations =
@@ -35,9 +91,9 @@ export async function GET() {
 
   return NextResponse.json(
     {
-      location: MINNEAPOLIS_LOCATION.id,
+      location: `${lat.toFixed(4)},${lon.toFixed(4)}`,
       observations,
-      spread: summarizeMetroSpread(observations, "KMSP"),
+      spread: summarizeMetroSpread(observations, primaryStationId),
       alerts,
       degradedSources,
       fetchedAt,

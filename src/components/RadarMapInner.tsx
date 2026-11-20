@@ -3,11 +3,12 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
+import type { LocationConfig } from "@/lib/config/locations";
 import type { LocalStormReport, NexradFrame } from "@/providers/iem/client";
 import type { ActiveAlert } from "@/providers/nws/client";
 
 interface RadarMapInnerProps {
+  readonly location: LocationConfig;
   readonly frames: readonly NexradFrame[];
   readonly activeFrameIndex: number;
   readonly showRadar: boolean;
@@ -19,6 +20,7 @@ interface RadarMapInnerProps {
 }
 
 export default function RadarMapInner({
+  location,
   frames,
   activeFrameIndex,
   showRadar,
@@ -30,6 +32,7 @@ export default function RadarMapInner({
 }: RadarMapInnerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const stationLayerRef = useRef<L.LayerGroup | null>(null);
   const radarLayersRef = useRef<L.TileLayer[]>([]);
   const spcLayerRef = useRef<L.GeoJSON | null>(null);
   const alertsLayerRef = useRef<L.LayerGroup | null>(null);
@@ -40,7 +43,7 @@ export default function RadarMapInner({
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
-      center: [MINNEAPOLIS_LOCATION.lat, MINNEAPOLIS_LOCATION.lon],
+      center: [location.lat, location.lon],
       zoom: 8,
       zoomControl: true,
     });
@@ -50,20 +53,6 @@ export default function RadarMapInner({
       maxZoom: 15,
     }).addTo(map);
 
-    // Plot Twin Cities METAR stations
-    for (const st of MINNEAPOLIS_LOCATION.stations) {
-      const isPrimary = st.role === "primary";
-      L.circleMarker([st.lat, st.lon], {
-        radius: isPrimary ? 6 : 4,
-        color: isPrimary ? "#38bdf8" : "#94a3b8",
-        fillColor: isPrimary ? "#0ea5e9" : "#334155",
-        fillOpacity: 0.9,
-        weight: 1.5,
-      })
-        .bindTooltip(`${st.id} — ${st.name}`, { direction: "top" })
-        .addTo(map);
-    }
-
     mapRef.current = map;
 
     return () => {
@@ -71,7 +60,49 @@ export default function RadarMapInner({
       mapRef.current = null;
       radarLayersRef.current = [];
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Recenter map and redraw station markers when location changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    map.setView([location.lat, location.lon], 8);
+
+    if (stationLayerRef.current) {
+      map.removeLayer(stationLayerRef.current);
+    }
+
+    const group = L.layerGroup();
+    if (location.stations.length > 0) {
+      for (const st of location.stations) {
+        const isPrimary = st.role === "primary";
+        L.circleMarker([st.lat, st.lon], {
+          radius: isPrimary ? 6 : 4,
+          color: isPrimary ? "#38bdf8" : "#94a3b8",
+          fillColor: isPrimary ? "#0ea5e9" : "#334155",
+          fillOpacity: 0.9,
+          weight: 1.5,
+        })
+          .bindTooltip(`${st.id} — ${st.name}`, { direction: "top" })
+          .addTo(group);
+      }
+    } else {
+      L.circleMarker([location.lat, location.lon], {
+        radius: 6,
+        color: "#38bdf8",
+        fillColor: "#0ea5e9",
+        fillOpacity: 0.9,
+        weight: 1.5,
+      })
+        .bindTooltip(`${location.name}, ${location.state}`, { direction: "top" })
+        .addTo(group);
+    }
+
+    group.addTo(map);
+    stationLayerRef.current = group;
+  }, [location]);
 
   // Build NEXRAD frame tile layers once frames arrive
   useEffect(() => {

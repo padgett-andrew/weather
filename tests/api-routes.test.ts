@@ -46,7 +46,9 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
       return new Response("Upstream error", { status: 503 });
     });
 
-    const res = await getObservations();
+    const res = await getObservations(
+      new Request("http://localhost/api/weather/observations")
+    );
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=180");
 
@@ -68,7 +70,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
       new Response("Service Unavailable", { status: 503 })
     );
 
-    const res = await getAfd();
+    const res = await getAfd(new Request("http://localhost/api/weather/afd"));
     expect(res.status).toBe(200);
     const data = (await res.json()) as {
       afd: unknown;

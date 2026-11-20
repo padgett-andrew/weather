@@ -1,11 +1,26 @@
 import { NextResponse } from "next/server";
-import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
+import { MINNEAPOLIS_LOCATION, nwsOfficeSchema } from "@/lib/config/locations";
 import { fetchLatestAfd } from "@/providers/nws/client";
 
-export async function GET() {
+export async function GET(request: Request) {
   const fetchedAt = new Date().toISOString();
+  let office = MINNEAPOLIS_LOCATION.nwsOffice;
+
+  const { searchParams } = new URL(request.url);
+  const rawOffice = searchParams.get("office");
+  if (rawOffice) {
+    const parsed = nwsOfficeSchema.safeParse(rawOffice.trim().toUpperCase());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid NWS office code (expected 3 uppercase letters)." },
+        { status: 400 }
+      );
+    }
+    office = parsed.data;
+  }
+
   try {
-    const afd = await fetchLatestAfd(MINNEAPOLIS_LOCATION.nwsOffice);
+    const afd = await fetchLatestAfd(office);
     return NextResponse.json(
       {
         afd,
@@ -23,7 +38,7 @@ export async function GET() {
     return NextResponse.json(
       {
         afd: null,
-        degradedSources: [`NWS ${MINNEAPOLIS_LOCATION.nwsOffice} AFD (${message})`],
+        degradedSources: [`NWS ${office} AFD (${message})`],
         fetchedAt,
       },
       {

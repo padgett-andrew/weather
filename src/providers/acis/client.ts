@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
 import { ProviderError } from "@/providers/http";
 import {
   extractDailyRecords,
@@ -6,7 +7,8 @@ import {
   type DailyClimateNormalsAndRecords,
 } from "@/services/climate-context";
 
-const ACIS_URL = "https://data.rcc-acis.org/StnData";
+const ACIS_STNDATA_URL = "https://data.rcc-acis.org/StnData";
+const ACIS_STNMETA_URL = "https://data.rcc-acis.org/StnMeta";
 const MSP_THREADEX_SID = "MSPthr";
 
 const acisResponseSchema = z.object({
@@ -19,10 +21,25 @@ const acisResponseSchema = z.object({
   error: z.string().optional(),
 });
 
-async function postAcis(params: Record<string, unknown>) {
+const acisMetaResponseSchema = z.object({
+  meta: z
+    .array(
+      z.object({
+        name: z.string().optional(),
+        sids: z.array(z.string()).optional(),
+      })
+    )
+    .optional(),
+});
+
+async function postAcis<T>(
+  url: string,
+  params: Record<string, unknown>,
+  schema: z.ZodType<T>
+): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(ACIS_URL, {
+    res = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -40,25 +57,20 @@ async function postAcis(params: Record<string, unknown>) {
     throw new ProviderError("acis", `ACIS HTTP ${res.status}`, res.status);
   }
 
-  const parsed = acisResponseSchema.parse(await res.json());
-  if (parsed.error) {
-    throw new ProviderError("acis", `ACIS error: ${parsed.error}`);
-  }
-  return parsed;
+  return schema.parse(await res.json());
 }
 
-/**
- * Formats the current calendar date in America/Chicago (Central Time) so
- * Minneapolis daily records match local climate day boundaries.
- */
-export function getMinneapolisLocalDate(now = new Date()): {
+export function getLocalDateForTimezone(
+  timezone = "America/Chicago",
+  now = new Date()
+): {
   isoDate: string;
   monthDay: string;
   year: number;
   dateLabel: string;
 } {
   const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
+    timeZone: timezone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -69,7 +81,7 @@ export function getMinneapolisLocalDate(now = new Date()): {
   const day = parts.find((p) => p.type === "day")?.value ?? "01";
 
   const dateLabel = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
+    timeZone: timezone,
     month: "short",
     day: "numeric",
   }).format(now);
@@ -82,42 +94,112 @@ export function getMinneapolisLocalDate(now = new Date()): {
   };
 }
 
-export async function fetchMinneapolisDailyClimate(
-  now = new Date()
+async function resolveAcisStationId(
+  lat: number,
+  lon: number,
+  primaryStationId?: string
+): Promise<{ sid: string; fallbackName: string }> {
+  const isMpls =
+    Math.abs(lat - MINNEAPOLIS_LOCATION.lat) < 0.05 &&
+    Math.abs(lon - MINNEAPOLIS_LOCATION.lon) < 0.05;
+  if (isMpls) {
+    return { sid: MSP_THREADEX_SID, fallbackName: "Minneapolis–St. Paul (ThreadEx)" };
+  }
+
+  // Try finding a nearby ThreadEx station first (longest climate record), else fallback to primary ICAO
+  try {
+    const bbox = `${(lon - 0.5).toFixed(2)},${(lat - 0.5).toFixed(2)},${(lon + 0.5).toFixed(2)},${(lat + 0.5).toFixed(2)}`;
+    const metaRes = await postAcis(
+      ACIS_STNMETA_URL,
+      { bbox, elems: "maxt,mint", meta: "name,sids" },
+      acisMetaResponseSchema
+    );
+    const list = metaRes.meta ?? [];
+    for (const st of list) {
+      const thr = st.sids?.find((s) => s.endsWith(" 9") || s.includes("thr"));
+      if (thr) {
+        return { sid: thr.split(" ")[0], fallbackName: st.name ?? thr };
+      }
+    }
+    if (primaryStationId) {
+      return { sid: primaryStationId, fallbackName: primaryStationId };
+    }
+    const firstSid = list[0]?.sids?.[0]?.split(" ")[0];
+    if (firstSid) {
+      return { sid: firstSid, fallbackName: list[0]?.name ?? firstSid };
+    }
+  } catch {
+    if (primaryStationId) {
+      return { sid: primaryStationId, fallbackName: primaryStationId };
+    }
+  }
+
+  return { sid: MSP_THREADEX_SID, fallbackName: "Minneapolis–St. Paul (ThreadEx)" };
+}
+
+export async function fetchDailyClimateForLocation(
+  options: {
+    lat?: number;
+    lon?: number;
+    timezone?: string;
+    stationId?: string;
+    now?: Date;
+  } = {}
 ): Promise<{
   climate: DailyClimateNormalsAndRecords;
   degradedSources: string[];
   fetchedAt: string;
 }> {
+  const now = options.now ?? new Date();
+  const lat = options.lat ?? MINNEAPOLIS_LOCATION.lat;
+  const lon = options.lon ?? MINNEAPOLIS_LOCATION.lon;
+  const timezone = options.timezone ?? MINNEAPOLIS_LOCATION.timezone;
   const fetchedAt = now.toISOString();
-  const { isoDate, monthDay, year, dateLabel } = getMinneapolisLocalDate(now);
+  const { isoDate, monthDay, year, dateLabel } = getLocalDateForTimezone(
+    timezone,
+    now
+  );
   const degradedSources: string[] = [];
 
+  const { sid, fallbackName } = await resolveAcisStationId(
+    lat,
+    lon,
+    options.stationId
+  );
+
   const [normalsRes, recordsRes] = await Promise.allSettled([
-    postAcis({
-      sid: MSP_THREADEX_SID,
-      date: isoDate,
-      elems: [
-        { name: "maxt", normal: "1" },
-        { name: "mint", normal: "1" },
-      ],
-    }),
-    postAcis({
-      sid: MSP_THREADEX_SID,
-      sdate: `1872-${monthDay}`,
-      edate: `${year - 1}-${monthDay}`,
-      elems: [
-        { name: "maxt", interval: [1, 0, 0], duration: 1 },
-        { name: "mint", interval: [1, 0, 0], duration: 1 },
-      ],
-    }),
+    postAcis(
+      ACIS_STNDATA_URL,
+      {
+        sid,
+        date: isoDate,
+        elems: [
+          { name: "maxt", normal: "1" },
+          { name: "mint", normal: "1" },
+        ],
+      },
+      acisResponseSchema
+    ),
+    postAcis(
+      ACIS_STNDATA_URL,
+      {
+        sid,
+        sdate: `1872-${monthDay}`,
+        edate: `${year - 1}-${monthDay}`,
+        elems: [
+          { name: "maxt", interval: [1, 0, 0], duration: 1 },
+          { name: "mint", interval: [1, 0, 0], duration: 1 },
+        ],
+      },
+      acisResponseSchema
+    ),
   ]);
 
   let normalHighF: number | null = null;
   let normalLowF: number | null = null;
-  let stationName = "Minneapolis–St. Paul (ThreadEx)";
+  let stationName = fallbackName;
 
-  if (normalsRes.status === "fulfilled") {
+  if (normalsRes.status === "fulfilled" && !normalsRes.value.error) {
     if (normalsRes.value.meta?.name) {
       stationName = normalsRes.value.meta.name;
     }
@@ -127,9 +209,7 @@ export async function fetchMinneapolisDailyClimate(
       normalLowF = parseAcisNumber(row[2]);
     }
   } else {
-    degradedSources.push(
-      `ACIS Daily Normals (${normalsRes.reason instanceof Error ? normalsRes.reason.message : "unavailable"})`
-    );
+    degradedSources.push("ACIS Daily Normals (unavailable)");
   }
 
   let recordHighF: number | null = null;
@@ -138,22 +218,24 @@ export async function fetchMinneapolisDailyClimate(
   let recordLowYear: number | null = null;
   let periodStartYear: number | null = null;
 
-  if (recordsRes.status === "fulfilled" && recordsRes.value.data) {
+  if (
+    recordsRes.status === "fulfilled" &&
+    !recordsRes.value.error &&
+    recordsRes.value.data
+  ) {
     const rec = extractDailyRecords(recordsRes.value.data);
     recordHighF = rec.recordHighF;
     recordHighYear = rec.recordHighYear;
     recordLowF = rec.recordLowF;
     recordLowYear = rec.recordLowYear;
     periodStartYear = rec.periodStartYear;
-  } else if (recordsRes.status === "rejected") {
-    degradedSources.push(
-      `ACIS Daily Records (${recordsRes.reason instanceof Error ? recordsRes.reason.message : "unavailable"})`
-    );
+  } else {
+    degradedSources.push("ACIS Daily Records (unavailable)");
   }
 
   return {
     climate: {
-      stationId: MSP_THREADEX_SID,
+      stationId: sid,
       stationName,
       dateLabel,
       isoDate,

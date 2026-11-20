@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { Pause, Play, Radar } from "lucide-react";
+import type { LocationConfig } from "@/lib/config/locations";
 import type { ConvectiveApiResponse } from "@/lib/types/dashboard";
 import type { ActiveAlert } from "@/providers/nws/client";
 
@@ -10,17 +11,18 @@ const RadarMapInner = dynamic(() => import("./RadarMapInner"), {
   ssr: false,
   loading: () => (
     <div className="flex h-80 w-full items-center justify-center rounded-lg border border-slate-800 bg-slate-950 text-xs text-slate-500">
-      Loading KMPX NEXRAD radar...
+      Loading NEXRAD radar...
     </div>
   ),
 });
 
 interface RadarMapProps {
+  readonly location: LocationConfig;
   readonly convective: ConvectiveApiResponse | null;
   readonly alerts: readonly ActiveAlert[];
 }
 
-export function RadarMap({ convective, alerts }: RadarMapProps) {
+export function RadarMap({ location, convective, alerts }: RadarMapProps) {
   const frames = convective?.nexradFrames ?? [];
   const [frameIdx, setFrameIdx] = useState(10);
   const [playing, setPlaying] = useState(false);
@@ -46,7 +48,7 @@ export function RadarMap({ convective, alerts }: RadarMapProps) {
           <Radar className="h-4 w-4 text-emerald-400" />
           <div>
             <h2 className="text-sm font-semibold uppercase tracking-wider text-emerald-300">
-              KMPX NEXRAD Radar &amp; Convective Awareness
+              {location.nexradSite} NEXRAD Radar &amp; Convective Awareness
             </h2>
             <p className="text-xs text-slate-400">
               IEM composite reflectivity loop · SPC Day 1:{" "}
@@ -79,6 +81,7 @@ export function RadarMap({ convective, alerts }: RadarMapProps) {
 
       <div className="mt-3">
         <RadarMapInner
+          location={location}
           frames={frames}
           activeFrameIndex={safeIdx}
           showRadar={showRadar}

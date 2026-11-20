@@ -87,7 +87,7 @@ describe("Minneapolis daily climatology & record detection", () => {
       );
     });
 
-    const res = await GET();
+    const res = await GET(new Request("http://localhost/api/weather/climate"));
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=21600");
 

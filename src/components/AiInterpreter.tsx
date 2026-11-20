@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   Loader2,
@@ -8,6 +8,7 @@ import {
   Send,
   Sparkles,
 } from "lucide-react";
+import type { LocationConfig } from "@/lib/config/locations";
 import type {
   AfdApiResponse,
   ClimateApiResponse,
@@ -22,6 +23,7 @@ import {
 } from "@/services/ai-context";
 
 interface AiInterpreterProps {
+  readonly location: LocationConfig;
   readonly observations: ObservationsApiResponse | null;
   readonly ensemble: EnsembleApiResponse | null;
   readonly models: ModelsApiResponse | null;
@@ -44,6 +46,7 @@ const DEFAULT_PROMPTS = [
 ];
 
 export function AiInterpreter({
+  location,
   observations,
   ensemble,
   models,
@@ -61,10 +64,17 @@ export function AiInterpreter({
   const [question, setQuestion] = useState("");
   const [history, setHistory] = useState<QaTurn[]>([]);
 
+  useEffect(() => {
+    setBriefing(null);
+    setHistory([]);
+    setError(null);
+  }, [location.id]);
+
   const hasAnyData = Boolean(observations || ensemble || models || afd);
 
   function getSnapshotText(): string {
     return buildMeteorologicalSnapshot({
+      location,
       observations,
       ensemble,
       models,

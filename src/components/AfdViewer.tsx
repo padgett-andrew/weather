@@ -6,6 +6,7 @@ import type { ParsedAfd } from "@/services/afd-parser";
 import { formatClockTime } from "@/lib/types/dashboard";
 
 interface AfdViewerProps {
+  readonly nwsOffice?: string;
   readonly afd: ParsedAfd | null;
   readonly loading: boolean;
 }
@@ -20,7 +21,7 @@ const TABS: { id: AfdTab; label: string }[] = [
   { id: "raw", label: "Full AFD" },
 ];
 
-export function AfdViewer({ afd, loading }: AfdViewerProps) {
+export function AfdViewer({ nwsOffice = "MPX", afd, loading }: AfdViewerProps) {
   const [tab, setTab] = useState<AfdTab>("keyMessages");
 
   if (loading && !afd) {
@@ -30,7 +31,7 @@ export function AfdViewer({ afd, loading }: AfdViewerProps) {
   }
 
   const getTabText = (): string => {
-    if (!afd) return "NWS MPX Area Forecast Discussion is temporarily unavailable.";
+    if (!afd) return `NWS ${nwsOffice} Area Forecast Discussion is temporarily unavailable.`;
     if (tab === "raw") return afd.rawText;
     if (tab === "keyMessages") {
       return afd.keyMessages ?? afd.discussion ?? afd.shortTerm ?? "No Key Messages section in latest AFD.";
@@ -50,7 +51,7 @@ export function AfdViewer({ afd, loading }: AfdViewerProps) {
         <div className="flex items-center gap-2">
           <FileText className="h-4 w-4 text-emerald-400" />
           <h2 className="text-sm font-semibold uppercase tracking-wider text-emerald-300">
-            NWS MPX Forecast Discussion
+            NWS {nwsOffice} Forecast Discussion
           </h2>
         </div>
         {afd && (

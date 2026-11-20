@@ -70,11 +70,22 @@ export const ALLOWED_STATION_IDS = MINNEAPOLIS_LOCATION.stations.map(
 ) as [string, ...string[]];
 
 export const coordinatesSchema = z.object({
-  lat: z.coerce.number().min(24).max(50),
-  lon: z.coerce.number().min(-125).max(-66),
+  lat: z.coerce.number().min(18).max(72),
+  lon: z.coerce.number().min(-179).max(-64),
 });
 
 export const stationIdSchema = z.enum(ALLOWED_STATION_IDS);
+
+/** Strict 4-character ICAO/NWS station ID (e.g., KMSP, KORD, PANC). */
+export const icaoStationSchema = z.string().regex(/^[A-Z0-9]{4}$/);
+
+/** Strict 3-letter NWS WFO / CWA office code (e.g., MPX, LOT, BOU). */
+export const nwsOfficeSchema = z.string().regex(/^[A-Z]{3}$/);
+
+/** Safe IANA timezone identifier (e.g., America/Chicago, Pacific/Honolulu). */
+export const timezoneSchema = z
+  .string()
+  .regex(/^[A-Za-z_]+\/[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)?$/);
 
 export const ALLOWED_NWP_MODELS = [
   "ncep_nbm_conus",
