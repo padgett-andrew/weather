@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type {
   AfdApiResponse,
+  ClimateApiResponse,
   ConvectiveApiResponse,
   EnsembleApiResponse,
   ModelsApiResponse,
@@ -26,6 +27,7 @@ interface AiInterpreterProps {
   readonly models: ModelsApiResponse | null;
   readonly afd: AfdApiResponse | null;
   readonly convective: ConvectiveApiResponse | null;
+  readonly climate: ClimateApiResponse | null;
   readonly degradedSources: readonly string[];
   readonly dataLoading: boolean;
 }
@@ -47,6 +49,7 @@ export function AiInterpreter({
   models,
   afd,
   convective,
+  climate,
   degradedSources,
   dataLoading,
 }: AiInterpreterProps) {
@@ -67,6 +70,7 @@ export function AiInterpreter({
       models,
       afd,
       convective,
+      climate,
       degradedSources,
     });
   }

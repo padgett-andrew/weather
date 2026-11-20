@@ -6,6 +6,7 @@ import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
 import {
   formatClockTime,
   type AfdApiResponse,
+  type ClimateApiResponse,
   type ConvectiveApiResponse,
   type EnsembleApiResponse,
   type ModelsApiResponse,
@@ -14,6 +15,7 @@ import {
 import { AfdViewer } from "./AfdViewer";
 import { AiInterpreter } from "./AiInterpreter";
 import { AlertBanner } from "./AlertBanner";
+import { ClimateStrip } from "./ClimateStrip";
 import { EnsembleChart } from "./EnsembleChart";
 import { MetroStrip } from "./MetroStrip";
 import { ModelComparison } from "./ModelComparison";
@@ -37,6 +39,7 @@ export function DashboardClient() {
   const [convective, setConvective] = useState<ConvectiveApiResponse | null>(
     null
   );
+  const [climate, setClimate] = useState<ClimateApiResponse | null>(null);
   const [clientErrors, setClientErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [lastRefreshed, setLastRefreshed] = useState<string | null>(null);
@@ -45,13 +48,15 @@ export function DashboardClient() {
     setLoading(true);
     const errors: string[] = [];
 
-    const [obsRes, ensRes, modRes, afdRes, convRes] = await Promise.allSettled([
-      fetchEndpoint<ObservationsApiResponse>("/api/weather/observations"),
-      fetchEndpoint<EnsembleApiResponse>("/api/weather/ensemble"),
-      fetchEndpoint<ModelsApiResponse>("/api/weather/models"),
-      fetchEndpoint<AfdApiResponse>("/api/weather/afd"),
-      fetchEndpoint<ConvectiveApiResponse>("/api/weather/convective"),
-    ]);
+    const [obsRes, ensRes, modRes, afdRes, convRes, climRes] =
+      await Promise.allSettled([
+        fetchEndpoint<ObservationsApiResponse>("/api/weather/observations"),
+        fetchEndpoint<EnsembleApiResponse>("/api/weather/ensemble"),
+        fetchEndpoint<ModelsApiResponse>("/api/weather/models"),
+        fetchEndpoint<AfdApiResponse>("/api/weather/afd"),
+        fetchEndpoint<ConvectiveApiResponse>("/api/weather/convective"),
+        fetchEndpoint<ClimateApiResponse>("/api/weather/climate"),
+      ]);
 
     if (obsRes.status === "fulfilled") setObservations(obsRes.value);
     else errors.push("Observations API failed");
@@ -67,6 +72,9 @@ export function DashboardClient() {
 
     if (convRes.status === "fulfilled") setConvective(convRes.value);
     else errors.push("Convective API failed");
+
+    if (climRes.status === "fulfilled") setClimate(climRes.value);
+    else errors.push("Climate API failed");
 
     setClientErrors(errors);
     setLastRefreshed(new Date().toISOString());
@@ -85,8 +93,9 @@ export function DashboardClient() {
       ...(models?.degradedSources ?? []),
       ...(afd?.degradedSources ?? []),
       ...(convective?.degradedSources ?? []),
+      ...(climate?.degradedSources ?? []),
     ];
-  }, [clientErrors, observations, ensemble, models, afd, convective]);
+  }, [clientErrors, observations, ensemble, models, afd, convective, climate]);
 
   const { name, state, nwsOffice, nexradSite } = MINNEAPOLIS_LOCATION;
 
@@ -139,6 +148,14 @@ export function DashboardClient() {
         />
       </PanelErrorBoundary>
 
+      <PanelErrorBoundary title="Daily Climatology">
+        <ClimateStrip
+          climateData={climate}
+          observations={observations}
+          models={models}
+        />
+      </PanelErrorBoundary>
+
       <PanelErrorBoundary title="AI Meteorologist Briefing">
         <AiInterpreter
           observations={observations}
@@ -146,6 +163,7 @@ export function DashboardClient() {
           models={models}
           afd={afd}
           convective={convective}
+          climate={climate}
           degradedSources={degradedSources}
           dataLoading={loading}
         />

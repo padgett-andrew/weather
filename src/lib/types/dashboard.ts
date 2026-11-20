@@ -9,6 +9,7 @@ import type {
   PrimaryAtmosphereSeries,
 } from "@/providers/open-meteo/models";
 import type { ParsedAfd } from "@/services/afd-parser";
+import type { DailyClimateNormalsAndRecords } from "@/services/climate-context";
 import type {
   HourlyEnsemblePoint,
   WindowAgreementSummary,
@@ -18,6 +19,12 @@ import type {
   StationObservation,
 } from "@/services/metro-spread";
 import type { WinterRealitySummary } from "@/services/winter-metrics";
+
+export interface ClimateApiResponse {
+  readonly climate: DailyClimateNormalsAndRecords;
+  readonly degradedSources: readonly string[];
+  readonly fetchedAt: string;
+}
 
 export interface ObservationsApiResponse {
   readonly location: string;

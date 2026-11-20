@@ -1,11 +1,13 @@
 import { z } from "zod";
 import type {
   AfdApiResponse,
+  ClimateApiResponse,
   ConvectiveApiResponse,
   EnsembleApiResponse,
   ModelsApiResponse,
   ObservationsApiResponse,
 } from "@/lib/types/dashboard";
+import { compareWithClimatology } from "@/services/climate-context";
 import { deconstructPop } from "@/services/pop-deconstruct";
 
 export const aiHistoryTurnSchema = z.object({
@@ -48,6 +50,7 @@ export function buildMeteorologicalSnapshot(input: {
   models: ModelsApiResponse | null;
   afd: AfdApiResponse | null;
   convective: ConvectiveApiResponse | null;
+  climate?: ClimateApiResponse | null;
   degradedSources: readonly string[];
 }): string {
   const lines: string[] = [
@@ -57,6 +60,42 @@ export function buildMeteorologicalSnapshot(input: {
 
   if (input.degradedSources.length > 0) {
     lines.push(`DEGRADED_SOURCES: ${input.degradedSources.join("; ")}`);
+  }
+
+  // 0. Daily Climatology & Records (MSPthr)
+  const c = input.climate?.climate;
+  if (c) {
+    const kmspTemp =
+      input.observations?.observations?.find((o) => o.stationId === "KMSP")
+        ?.tempF ?? null;
+    const nbm =
+      input.models?.models?.find(
+        (m) => m.modelId === "ncep_nbm_conus" && m.status === "ok"
+      ) ?? input.models?.models?.find((m) => m.status === "ok");
+    const highCandidates = [kmspTemp, nbm?.maxTemp24hF ?? null].filter(
+      (v): v is number => v !== null
+    );
+    const lowCandidates = [kmspTemp, nbm?.minTemp24hF ?? null].filter(
+      (v): v is number => v !== null
+    );
+    const cmp = compareWithClimatology(
+      c,
+      highCandidates.length > 0 ? Math.max(...highCandidates) : null,
+      lowCandidates.length > 0 ? Math.min(...lowCandidates) : null
+    );
+
+    lines.push(
+      `\n[DAILY CLIMATOLOGY & RECORDS (${c.dateLabel}, ${c.stationId}, ${c.periodStartYear ?? 1872}–present)]`
+    );
+    lines.push(
+      `- Normal High/Low (1991-2020): ${fmt(c.normalHighF, "°F")} / ${fmt(c.normalLowF, "°F")} | High Departure: ${cmp.highDepartureF !== null ? `${cmp.highDepartureF > 0 ? "+" : ""}${cmp.highDepartureF}°F` : "unavailable"}`
+    );
+    lines.push(
+      `- Record High: ${fmt(c.recordHighF, "°F")} (${c.recordHighYear ?? "unknown"}) [status: ${cmp.recordHighStatus}] | Record Low: ${fmt(c.recordLowF, "°F")} (${c.recordLowYear ?? "unknown"}) [status: ${cmp.recordLowStatus}]`
+    );
+    if (cmp.headline) {
+      lines.push(`- RECORD CALLOUT: ${cmp.headline}`);
+    }
   }
 
   // 1. Live Observations & Alerts
@@ -171,6 +210,7 @@ Rules:
 - Ground every claim strictly in the provided LIVE METEOROLOGICAL SNAPSHOT. Never invent numbers, alerts, or model runs not in the snapshot.
 - If a field says "unavailable" or a source is listed under DEGRADED_SOURCES, acknowledge the gap briefly rather than guessing.
 - Translate meteorological jargon into practical human meaning: explain WHY the forecast looks the way it does (e.g., separate % ensemble agreement from conditional intensity, explain rain/snow line sensitivity via 850 hPa temp & SLR, highlight model disagreements between HRRR/NBM/GFS/ECMWF/ICON, and connect with NWS MPX forecaster reasoning).
+- If [DAILY CLIMATOLOGY & RECORDS] shows a RECORD CALLOUT (near, tied, or broken daily record high/low) or a major temperature departure from normal (±15°F+), prominently mention it in the bottom line!
 - Be concise, direct, and avoid consumer-app fluff. Use US units (°F, inches, mph) plus °C for 850 hPa temps.`;
 
 export function buildBriefingPrompt(snapshotText: string): string {
