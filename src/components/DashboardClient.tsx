@@ -12,6 +12,7 @@ import {
   type ClimateApiResponse,
   type ConvectiveApiResponse,
   type EnsembleApiResponse,
+  type ForecastApiResponse,
   type ModelsApiResponse,
   type ObservationsApiResponse,
 } from "@/lib/types/dashboard";
@@ -25,6 +26,7 @@ import { MetroStrip } from "./MetroStrip";
 import { ModelComparison } from "./ModelComparison";
 import { PanelErrorBoundary } from "./PanelErrorBoundary";
 import { RadarMap } from "./RadarMap";
+import { TenDayForecast } from "./TenDayForecast";
 import { WhyForecastCard } from "./WhyForecastCard";
 import { WinterRealityPanel } from "./WinterRealityPanel";
 
@@ -58,6 +60,7 @@ export function DashboardClient() {
 
   const [observations, setObservations] =
     useState<ObservationsApiResponse | null>(null);
+  const [forecast, setForecast] = useState<ForecastApiResponse | null>(null);
   const [ensemble, setEnsemble] = useState<EnsembleApiResponse | null>(null);
   const [models, setModels] = useState<ModelsApiResponse | null>(null);
   const [afd, setAfd] = useState<AfdApiResponse | null>(null);
@@ -132,10 +135,13 @@ export function DashboardClient() {
       climParams.set("station", loc.stations[0].id);
     }
 
-    const [obsRes, ensRes, modRes, afdRes, convRes, climRes] =
+    const [obsRes, fcRes, ensRes, modRes, afdRes, convRes, climRes] =
       await Promise.allSettled([
         fetchEndpoint<ObservationsApiResponse>(
           `/api/weather/observations?${obsParams.toString()}`
+        ),
+        fetchEndpoint<ForecastApiResponse>(
+          `/api/weather/forecast?${coordParams.toString()}`
         ),
         fetchEndpoint<EnsembleApiResponse>(
           `/api/weather/ensemble?${coordParams.toString()}`
@@ -156,6 +162,9 @@ export function DashboardClient() {
 
     if (obsRes.status === "fulfilled") setObservations(obsRes.value);
     else errors.push("Observations API failed");
+
+    if (fcRes.status === "fulfilled") setForecast(fcRes.value);
+    else errors.push("10-Day Forecast API failed");
 
     if (ensRes.status === "fulfilled") setEnsemble(ensRes.value);
     else errors.push("Ensemble API failed");
@@ -186,13 +195,28 @@ export function DashboardClient() {
     return [
       ...clientErrors,
       ...(observations?.degradedSources ?? []),
+      ...(forecast?.degradedSources ?? []),
       ...(ensemble?.degradedSources ?? []),
       ...(models?.degradedSources ?? []),
       ...(afd?.degradedSources ?? []),
       ...(convective?.degradedSources ?? []),
       ...(climate?.degradedSources ?? []),
     ];
-  }, [clientErrors, observations, ensemble, models, afd, convective, climate]);
+  }, [
+    clientErrors,
+    observations,
+    forecast,
+    ensemble,
+    models,
+    afd,
+    convective,
+    climate,
+  ]);
+
+  const primaryObsTempF = useMemo(() => {
+    const primary = observations?.observations.find((o) => o.role === "primary");
+    return primary?.tempF ?? null;
+  }, [observations]);
 
   const { name, state, nwsOffice, nexradSite } = activeLocation;
 
@@ -210,8 +234,8 @@ export function DashboardClient() {
               </span>
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              Ensemble PoP deconstruction · Winter SLR &amp; 850 hPa thermal profile ·
-              Multi-model guidance · Animated {nexradSite} NEXRAD
+              10-day &amp; hourly forecast · Ensemble PoP deconstruction · Winter
+              SLR &amp; 850 hPa thermal profile · Animated {nexradSite} NEXRAD
             </p>
           </div>
 
@@ -257,6 +281,14 @@ export function DashboardClient() {
         </PanelErrorBoundary>
         <ClimateStrip climateData={climate} />
       </div>
+
+      <PanelErrorBoundary title="10-Day Forecast">
+        <TenDayForecast
+          forecast={forecast}
+          currentTempF={primaryObsTempF}
+          loading={loading}
+        />
+      </PanelErrorBoundary>
 
       <PanelErrorBoundary title="AI Meteorologist Briefing">
         <AiInterpreter

@@ -8,6 +8,10 @@ import type {
   ModelSummaryRow,
   PrimaryAtmosphereSeries,
 } from "@/providers/open-meteo/models";
+import type {
+  DailyForecastPoint,
+  HourlyForecastPoint,
+} from "@/providers/open-meteo/forecast";
 import type { ParsedAfd } from "@/services/afd-parser";
 import type { DailyClimateNormalsAndRecords } from "@/services/climate-context";
 import type {
@@ -77,6 +81,17 @@ export interface ConvectiveApiResponse {
   readonly spcDay1GeoJson: unknown | null;
   readonly localStormReports: readonly LocalStormReport[];
   readonly nexradFrames: readonly NexradFrame[];
+  readonly degradedSources: readonly string[];
+  readonly fetchedAt: string;
+}
+
+export interface ForecastApiResponse {
+  readonly lat: number;
+  readonly lon: number;
+  readonly timezone: string;
+  readonly sourceModel: string;
+  readonly daily: readonly DailyForecastPoint[];
+  readonly hourly: readonly HourlyForecastPoint[];
   readonly degradedSources: readonly string[];
   readonly fetchedAt: string;
 }
