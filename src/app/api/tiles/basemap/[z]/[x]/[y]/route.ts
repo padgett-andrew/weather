@@ -40,13 +40,19 @@ export async function GET(
 
   const apiKey = process.env.CARTO_API_KEY?.trim();
   if (apiKey) {
-    upstreamUrl.searchParams.set("api_key", apiKey);
+    upstreamUrl.searchParams.set("key", apiKey);
+  }
+
+  const upstreamHeaders: Record<string, string> = { Accept: "image/png" };
+  const referer = request.headers.get("referer");
+  if (referer) {
+    upstreamHeaders.Referer = referer;
   }
 
   try {
     const upstreamRes = await fetch(upstreamUrl.toString(), {
       signal: AbortSignal.timeout(7000),
-      headers: { Accept: "image/png" },
+      headers: upstreamHeaders,
     });
 
     if (!upstreamRes.ok) {
@@ -61,7 +67,9 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": upstreamRes.headers.get("Content-Type") || "image/png",
-        "Cache-Control": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400",
+        "Cache-Control": apiKey
+          ? "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400"
+          : "no-store",
       },
     });
   } catch {

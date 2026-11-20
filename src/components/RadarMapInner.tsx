@@ -45,7 +45,7 @@ export default function RadarMapInner({
       zoomControl: true,
     });
 
-    L.tileLayer("/api/tiles/basemap/{z}/{x}/{y}?r={r}", {
+    L.tileLayer("/api/tiles/basemap/{z}/{x}/{y}?r={r}&v=2", {
       attribution: "&copy; OpenStreetMap &copy; CARTO · Radar: IEM NEXRAD",
       maxZoom: 15,
     }).addTo(map);
