@@ -45,13 +45,10 @@ export default function RadarMapInner({
       zoomControl: true,
     });
 
-    L.tileLayer(
-      "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-      {
-        attribution: "&copy; OpenStreetMap &copy; CARTO · Radar: IEM NEXRAD",
-        maxZoom: 15,
-      }
-    ).addTo(map);
+    L.tileLayer("/api/tiles/basemap/{z}/{x}/{y}?r={r}", {
+      attribution: "&copy; OpenStreetMap &copy; CARTO · Radar: IEM NEXRAD",
+      maxZoom: 15,
+    }).addTo(map);
 
     // Plot Twin Cities METAR stations
     for (const st of MINNEAPOLIS_LOCATION.stations) {

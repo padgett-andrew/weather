@@ -1,0 +1,55 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET } from "@/app/api/tiles/basemap/[z]/[x]/[y]/route";
+
+describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
+  const originalKey = process.env.CARTO_API_KEY;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (originalKey === undefined) delete process.env.CARTO_API_KEY;
+    else process.env.CARTO_API_KEY = originalKey;
+  });
+
+  it("rejects out-of-bounds zoom, tile coordinates, and invalid retina params", async () => {
+    const badZoom = await GET(
+      new Request("http://localhost/api/tiles/basemap/22/0/0"),
+      { params: Promise.resolve({ z: "22", x: "0", y: "0" }) }
+    );
+    expect(badZoom.status).toBe(400);
+
+    const outOfBounds = await GET(
+      new Request("http://localhost/api/tiles/basemap/2/99/0"),
+      { params: Promise.resolve({ z: "2", x: "99", y: "0" }) }
+    );
+    expect(outOfBounds.status).toBe(400);
+
+    const badRetina = await GET(
+      new Request("http://localhost/api/tiles/basemap/8/61/91?r=../../evil"),
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+    );
+    expect(badRetina.status).toBe(400);
+  });
+
+  it("attaches CARTO_API_KEY server-side and returns cached PNG", async () => {
+    process.env.CARTO_API_KEY = "test-secret-key";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(new Uint8Array([137, 80, 78, 71]), {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      })
+    );
+
+    const res = await GET(
+      new Request("http://localhost/api/tiles/basemap/8/61/91?r=@2x"),
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("image/png");
+    expect(res.headers.get("Cache-Control")).toContain("s-maxage=604800");
+
+    const calledUrl = String(fetchSpy.mock.calls[0][0]);
+    expect(calledUrl).toContain("basemaps.cartocdn.com/dark_all/8/61/91@2x.png");
+    expect(calledUrl).toContain("api_key=test-secret-key");
+  });
+});
