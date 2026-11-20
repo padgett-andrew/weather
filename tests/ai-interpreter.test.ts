@@ -109,7 +109,7 @@ describe("AI meteorologist interpreter", () => {
     };
     expect(body.briefing.bottomLine).toContain("clipper snow");
     expect(body.briefing.suggestedQuestions).toHaveLength(2);
-    expect(body.model).toBe("gemini-3.8-flash");
+    expect(body.model).toBe("gemini-3.5-flash-lite");
 
     const calledUrl = String(fetchSpy.mock.calls[0][0]);
     const calledInit = fetchSpy.mock.calls[0][1] as RequestInit;

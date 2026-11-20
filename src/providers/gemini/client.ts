@@ -7,7 +7,7 @@ import {
   type AiBriefing,
 } from "@/services/ai-context";
 
-const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const geminiResponseSchema = z.object({
   candidates: z
@@ -62,7 +62,7 @@ async function callGemini(
         "x-goog-api-key": apiKey,
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(45000),
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Network error";
@@ -122,6 +122,7 @@ export async function generateForecastBriefing(
     generationConfig: {
       maxOutputTokens: 2048,
       responseMimeType: "application/json",
+      thinkingConfig: { thinkingLevel: "low" },
     },
   });
 
@@ -153,24 +154,7 @@ export async function answerForecastQuestion(
   question: string,
   history: readonly { role: "user" | "assistant"; text: string }[] = []
 ): Promise<{ answer: string; model: string }> {
-  const contents: { role: "user" | "model"; parts: { text: string }[] }[] = [
-    {
-      role: "user",
-      parts: [
-        {
-          text: `Here is the current LIVE METEOROLOGICAL SNAPSHOT for Minneapolis:\n\n${snapshotText}`,
-        },
-      ],
-    },
-    {
-      role: "model",
-      parts: [
-        {
-          text: "Understood. I have reviewed the live Minneapolis meteorological snapshot and will answer strictly from this data.",
-        },
-      ],
-    },
-  ];
+  const contents: { role: "user" | "model"; parts: { text: string }[] }[] = [];
 
   for (const turn of history.slice(-6)) {
     contents.push({
@@ -186,11 +170,16 @@ export async function answerForecastQuestion(
 
   const { text, model } = await callGemini({
     system_instruction: {
-      parts: [{ text: METEOROLOGIST_SYSTEM_PROMPT }],
+      parts: [
+        {
+          text: `${METEOROLOGIST_SYSTEM_PROMPT}\n\nLIVE METEOROLOGICAL SNAPSHOT:\n${snapshotText}`,
+        },
+      ],
     },
     contents,
     generationConfig: {
       maxOutputTokens: 1024,
+      thinkingConfig: { thinkingLevel: "low" },
     },
   });
 
