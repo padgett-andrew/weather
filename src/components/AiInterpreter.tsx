@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   AlertCircle,
   Loader2,
@@ -60,23 +60,22 @@ export function AiInterpreter({
 
   const hasAnyData = Boolean(observations || ensemble || models || afd);
 
-  const snapshotText = useMemo(
-    () =>
-      buildMeteorologicalSnapshot({
-        observations,
-        ensemble,
-        models,
-        afd,
-        convective,
-        degradedSources,
-      }),
-    [observations, ensemble, models, afd, convective, degradedSources]
-  );
+  function getSnapshotText(): string {
+    return buildMeteorologicalSnapshot({
+      observations,
+      ensemble,
+      models,
+      afd,
+      convective,
+      degradedSources,
+    });
+  }
 
   async function handleGenerateBriefing() {
     setBriefingLoading(true);
     setError(null);
     try {
+      const snapshotText = getSnapshotText();
       const res = await fetch("/api/weather/interpret", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -93,8 +92,12 @@ export function AiInterpreter({
         setBriefing(data.briefing);
         setModelUsed(data.model ?? null);
       }
-    } catch {
-      setError("Network error while contacting AI interpreter.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Network error while contacting AI interpreter."
+      );
     } finally {
       setBriefingLoading(false);
     }
@@ -111,6 +114,7 @@ export function AiInterpreter({
     setError(null);
 
     try {
+      const snapshotText = getSnapshotText();
       const res = await fetch("/api/weather/interpret", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

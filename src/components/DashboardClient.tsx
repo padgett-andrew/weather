@@ -17,6 +17,7 @@ import { AlertBanner } from "./AlertBanner";
 import { EnsembleChart } from "./EnsembleChart";
 import { MetroStrip } from "./MetroStrip";
 import { ModelComparison } from "./ModelComparison";
+import { PanelErrorBoundary } from "./PanelErrorBoundary";
 import { RadarMap } from "./RadarMap";
 import { WhyForecastCard } from "./WhyForecastCard";
 import { WinterRealityPanel } from "./WinterRealityPanel";
@@ -130,53 +131,69 @@ export function DashboardClient() {
         degradedSources={degradedSources}
       />
 
-      <MetroStrip
-        observations={observations?.observations ?? []}
-        spread={observations?.spread ?? null}
-        loading={loading}
-      />
+      <PanelErrorBoundary title="Twin Cities METAR Network">
+        <MetroStrip
+          observations={observations?.observations ?? []}
+          spread={observations?.spread ?? null}
+          loading={loading}
+        />
+      </PanelErrorBoundary>
 
-      <AiInterpreter
-        observations={observations}
-        ensemble={ensemble}
-        models={models}
-        afd={afd}
-        convective={convective}
-        degradedSources={degradedSources}
-        dataLoading={loading}
-      />
+      <PanelErrorBoundary title="AI Meteorologist Briefing">
+        <AiInterpreter
+          observations={observations}
+          ensemble={ensemble}
+          models={models}
+          afd={afd}
+          convective={convective}
+          degradedSources={degradedSources}
+          dataLoading={loading}
+        />
+      </PanelErrorBoundary>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <WhyForecastCard
-            ensemble={ensemble}
-            models={models}
-            loading={loading}
-          />
+          <PanelErrorBoundary title="Why This Forecast">
+            <WhyForecastCard
+              ensemble={ensemble}
+              models={models}
+              loading={loading}
+            />
+          </PanelErrorBoundary>
         </div>
         <div className="lg:col-span-5">
-          <AfdViewer afd={afd?.afd ?? null} loading={loading} />
+          <PanelErrorBoundary title="NWS MPX Forecast Discussion">
+            <AfdViewer afd={afd?.afd ?? null} loading={loading} />
+          </PanelErrorBoundary>
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <EnsembleChart ensemble={ensemble} loading={loading} />
-        <WinterRealityPanel
-          winter={models?.winter ?? null}
-          sourceModel={models?.primarySeries?.sourceModel ?? null}
-          loading={loading}
-        />
+        <PanelErrorBoundary title="72h Ensemble Spread">
+          <EnsembleChart ensemble={ensemble} loading={loading} />
+        </PanelErrorBoundary>
+        <PanelErrorBoundary title="Winter Thermal Profile">
+          <WinterRealityPanel
+            winter={models?.winter ?? null}
+            sourceModel={models?.primarySeries?.sourceModel ?? null}
+            loading={loading}
+          />
+        </PanelErrorBoundary>
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="lg:col-span-6">
-          <RadarMap
-            convective={convective}
-            alerts={observations?.alerts ?? []}
-          />
+          <PanelErrorBoundary title="KMPX NEXRAD Radar">
+            <RadarMap
+              convective={convective}
+              alerts={observations?.alerts ?? []}
+            />
+          </PanelErrorBoundary>
         </div>
         <div className="lg:col-span-6">
-          <ModelComparison modelsData={models} loading={loading} />
+          <PanelErrorBoundary title="Multi-Model Guidance">
+            <ModelComparison modelsData={models} loading={loading} />
+          </PanelErrorBoundary>
         </div>
       </div>
 

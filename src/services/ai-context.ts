@@ -61,9 +61,11 @@ export function buildMeteorologicalSnapshot(input: {
 
   // 1. Live Observations & Alerts
   if (input.observations) {
-    const { observations, spread, alerts } = input.observations;
+    const observations = input.observations.observations ?? [];
+    const spread = input.observations.spread;
+    const alerts = input.observations.alerts ?? [];
     lines.push(
-      `\n[TWIN CITIES METARs] (${spread.reportingStations}/${spread.totalStations} online, Metro ΔT: ${fmt(spread.tempSpreadF, "°F")}, Peak Gust: ${fmt(spread.maxGustMph, " mph")})`
+      `\n[TWIN CITIES METARs] (${spread?.reportingStations ?? 0}/${spread?.totalStations ?? observations.length} online, Metro ΔT: ${fmt(spread?.tempSpreadF, "°F")}, Peak Gust: ${fmt(spread?.maxGustMph, " mph")})`
     );
     for (const o of observations) {
       if (o.status === "degraded") {
@@ -84,7 +86,7 @@ export function buildMeteorologicalSnapshot(input: {
   }
 
   // 2. Ensemble PoP Deconstruction
-  if (input.ensemble) {
+  if (input.ensemble?.windows) {
     const { windows, totalMembers, modelCounts } = input.ensemble;
     const ps = input.models?.primarySeries;
     const pop = deconstructPop({
@@ -96,7 +98,7 @@ export function buildMeteorologicalSnapshot(input: {
     });
 
     lines.push(
-      `\n[ENSEMBLE SPREAD] (${totalMembers} members: GEFS=${modelCounts.gfs_seamless ?? 0}, ECMWF=${modelCounts.ecmwf_ifs025 ?? 0}, ICON=${modelCounts.icon_seamless ?? 0})`
+      `\n[ENSEMBLE SPREAD] (${totalMembers ?? 0} members: GEFS=${modelCounts?.gfs_seamless ?? 0}, ECMWF=${modelCounts?.ecmwf_ifs025 ?? 0}, ICON=${modelCounts?.icon_seamless ?? 0})`
     );
     lines.push(
       `- 24h Deconstruction: ${pop.headline} | Regime: ${pop.regime} | Convective Share: ${fmt(pop.convectiveSharePct, "%")} | Peak CAPE: ${fmt(pop.peakCapeJKg, " J/kg")} | 6h MSLP Trend: ${fmt(pop.pressureDelta6hHpa, " hPa")} (${pop.pressureTrend})`
@@ -106,8 +108,9 @@ export function buildMeteorologicalSnapshot(input: {
       ["48h", windows.h48],
       ["72h", windows.h72],
     ] as const) {
+      if (!w) continue;
       lines.push(
-        `- ${label}: Agreement ${fmt(w.agreementPct, "%")} (${w.wetMembers}/${w.validMembers} wet) | Uncond QPF P10/P50/P90: ${fmt(w.qpfIn.p10)}/${fmt(w.qpfIn.p50)}/${fmt(w.qpfIn.p90)} in | Wet-Only QPF P50/P90: ${fmt(w.conditionalQpfIn.p50)}/${fmt(w.conditionalQpfIn.p90)} in | Snow P10/P50/P90: ${fmt(w.snowIn.p10)}/${fmt(w.snowIn.p50)}/${fmt(w.snowIn.p90)} in`
+        `- ${label}: Agreement ${fmt(w.agreementPct, "%")} (${w.wetMembers}/${w.validMembers} wet) | Uncond QPF P10/P50/P90: ${fmt(w.qpfIn?.p10)}/${fmt(w.qpfIn?.p50)}/${fmt(w.qpfIn?.p90)} in | Wet-Only QPF P50/P90: ${fmt(w.conditionalQpfIn?.p50)}/${fmt(w.conditionalQpfIn?.p90)} in | Snow P10/P50/P90: ${fmt(w.snowIn?.p10)}/${fmt(w.snowIn?.p50)}/${fmt(w.snowIn?.p90)} in`
       );
     }
   }
@@ -123,7 +126,7 @@ export function buildMeteorologicalSnapshot(input: {
     }
 
     lines.push(`\n[MULTI-MODEL COMPARISON]`);
-    for (const m of input.models.models) {
+    for (const m of input.models.models ?? []) {
       if (m.status === "degraded") {
         lines.push(`- ${m.label}: unavailable`);
       } else {
@@ -136,10 +139,11 @@ export function buildMeteorologicalSnapshot(input: {
 
   // 4. Convective / SPC / LSRs
   if (input.convective) {
+    const lsrs = input.convective.localStormReports ?? [];
     lines.push(
-      `\n[CONVECTIVE / SPC]: Day 1 Category: ${input.convective.spcDay1Category ?? "unavailable"} | 24h Local Storm Reports (~100 mi): ${input.convective.localStormReports.length}`
+      `\n[CONVECTIVE / SPC]: Day 1 Category: ${input.convective.spcDay1Category ?? "unavailable"} | 24h Local Storm Reports (~100 mi): ${lsrs.length}`
     );
-    for (const r of input.convective.localStormReports.slice(0, 6)) {
+    for (const r of lsrs.slice(0, 6)) {
       lines.push(
         `- LSR: ${r.type}${r.magnitude ? ` (${r.magnitude})` : ""} at ${r.location} (${r.validAt ?? ""})`
       );
