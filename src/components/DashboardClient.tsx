@@ -12,6 +12,7 @@ import {
   type ObservationsApiResponse,
 } from "@/lib/types/dashboard";
 import { AfdViewer } from "./AfdViewer";
+import { AiInterpreter } from "./AiInterpreter";
 import { AlertBanner } from "./AlertBanner";
 import { EnsembleChart } from "./EnsembleChart";
 import { MetroStrip } from "./MetroStrip";
@@ -133,6 +134,16 @@ export function DashboardClient() {
         observations={observations?.observations ?? []}
         spread={observations?.spread ?? null}
         loading={loading}
+      />
+
+      <AiInterpreter
+        observations={observations}
+        ensemble={ensemble}
+        models={models}
+        afd={afd}
+        convective={convective}
+        degradedSources={degradedSources}
+        dataLoading={loading}
       />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

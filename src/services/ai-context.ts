@@ -1,0 +1,182 @@
+import { z } from "zod";
+import type {
+  AfdApiResponse,
+  ConvectiveApiResponse,
+  EnsembleApiResponse,
+  ModelsApiResponse,
+  ObservationsApiResponse,
+} from "@/lib/types/dashboard";
+import { deconstructPop } from "@/services/pop-deconstruct";
+
+export const aiHistoryTurnSchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  text: z.string().min(1).max(1500),
+});
+
+export const aiInterpretRequestSchema = z.object({
+  mode: z.enum(["briefing", "qa"]),
+  snapshotText: z.string().min(20).max(12000),
+  question: z.string().trim().min(2).max(500).optional(),
+  history: z.array(aiHistoryTurnSchema).max(6).optional(),
+});
+
+export type AiInterpretRequest = z.infer<typeof aiInterpretRequestSchema>;
+
+export const aiBriefingSchema = z.object({
+  bottomLine: z.string(),
+  confidenceAndSpread: z.string(),
+  hazardsAndTiming: z.string(),
+  whatToWatch: z.string(),
+  suggestedQuestions: z.array(z.string()).max(4).default([]),
+});
+
+export type AiBriefing = z.infer<typeof aiBriefingSchema>;
+
+function fmt(val: number | string | null | undefined, suffix = ""): string {
+  if (val === null || val === undefined || val === "") return "unavailable";
+  return `${val}${suffix}`;
+}
+
+/**
+ * Serializes the live Minneapolis dashboard state into a compact, deterministic
+ * meteorological briefing snapshot for LLM interpretation. Strictly distinguishes
+ * missing values ("unavailable") from zero.
+ */
+export function buildMeteorologicalSnapshot(input: {
+  observations: ObservationsApiResponse | null;
+  ensemble: EnsembleApiResponse | null;
+  models: ModelsApiResponse | null;
+  afd: AfdApiResponse | null;
+  convective: ConvectiveApiResponse | null;
+  degradedSources: readonly string[];
+}): string {
+  const lines: string[] = [
+    `LOCATION: Minneapolis, MN (NWS MPX | NEXRAD KMPX | Primary: KMSP)`,
+    `SNAPSHOT_GENERATED_UTC: ${new Date().toISOString()}`,
+  ];
+
+  if (input.degradedSources.length > 0) {
+    lines.push(`DEGRADED_SOURCES: ${input.degradedSources.join("; ")}`);
+  }
+
+  // 1. Live Observations & Alerts
+  if (input.observations) {
+    const { observations, spread, alerts } = input.observations;
+    lines.push(
+      `\n[TWIN CITIES METARs] (${spread.reportingStations}/${spread.totalStations} online, Metro ΔT: ${fmt(spread.tempSpreadF, "°F")}, Peak Gust: ${fmt(spread.maxGustMph, " mph")})`
+    );
+    for (const o of observations) {
+      if (o.status === "degraded") {
+        lines.push(`- ${o.stationId}: degraded/unavailable`);
+      } else {
+        lines.push(
+          `- ${o.stationId}: Temp ${fmt(o.tempF, "°F")}, DP ${fmt(o.dewpointF, "°F")}, Wind ${fmt(o.windMph, " mph")} (Gust ${fmt(o.windGustMph, " mph")}), Pres ${fmt(o.pressureHpa, " hPa")}, Sky: ${o.textDescription ?? "unavailable"}`
+        );
+      }
+    }
+    lines.push(
+      alerts.length > 0
+        ? `[ACTIVE NWS ALERTS]: ${alerts.map((a) => `${a.event} (${a.severity}): ${a.headline ?? ""}`).join(" | ")}`
+        : `[ACTIVE NWS ALERTS]: None`
+    );
+  } else {
+    lines.push(`\n[TWIN CITIES METARs]: unavailable`);
+  }
+
+  // 2. Ensemble PoP Deconstruction
+  if (input.ensemble) {
+    const { windows, totalMembers, modelCounts } = input.ensemble;
+    const ps = input.models?.primarySeries;
+    const pop = deconstructPop({
+      window24h: windows.h24,
+      rainMm: ps?.rainMm ?? [],
+      showersMm: ps?.showersMm ?? [],
+      capeJKg: ps?.capeJKg ?? [],
+      pressureMslHpa: ps?.pressureMslHpa ?? [],
+    });
+
+    lines.push(
+      `\n[ENSEMBLE SPREAD] (${totalMembers} members: GEFS=${modelCounts.gfs_seamless ?? 0}, ECMWF=${modelCounts.ecmwf_ifs025 ?? 0}, ICON=${modelCounts.icon_seamless ?? 0})`
+    );
+    lines.push(
+      `- 24h Deconstruction: ${pop.headline} | Regime: ${pop.regime} | Convective Share: ${fmt(pop.convectiveSharePct, "%")} | Peak CAPE: ${fmt(pop.peakCapeJKg, " J/kg")} | 6h MSLP Trend: ${fmt(pop.pressureDelta6hHpa, " hPa")} (${pop.pressureTrend})`
+    );
+    for (const [label, w] of [
+      ["24h", windows.h24],
+      ["48h", windows.h48],
+      ["72h", windows.h72],
+    ] as const) {
+      lines.push(
+        `- ${label}: Agreement ${fmt(w.agreementPct, "%")} (${w.wetMembers}/${w.validMembers} wet) | Uncond QPF P10/P50/P90: ${fmt(w.qpfIn.p10)}/${fmt(w.qpfIn.p50)}/${fmt(w.qpfIn.p90)} in | Wet-Only QPF P50/P90: ${fmt(w.conditionalQpfIn.p50)}/${fmt(w.conditionalQpfIn.p90)} in | Snow P10/P50/P90: ${fmt(w.snowIn.p10)}/${fmt(w.snowIn.p50)}/${fmt(w.snowIn.p90)} in`
+      );
+    }
+  }
+
+  // 3. Winter Thermal Profile & Multi-Model Comparison
+  if (input.models) {
+    const w = input.models.winter;
+    if (w) {
+      lines.push(`\n[THERMAL / WINTER PROFILE] (source: ${input.models.primarySeries?.sourceModel ?? "NWP"})`);
+      lines.push(
+        `- Dominant P-Type: ${w.dominantPType} | Rain/Snow Line Risk: ${w.rainSnowLineRisk ? "YES" : "no"} | Implied SLR: ${fmt(w.estimatedSlr, ":1")} (${w.slrSource}) | 850 hPa Range: ${fmt(w.minTemp850C, "°C")} to ${fmt(w.maxTemp850C, "°C")} | Min Freezing Level: ${fmt(w.minFreezingLevelFt, " ft")} | Refreeze Risk: ${w.refreezeRisk}${w.refreezeReason ? ` (${w.refreezeReason})` : ""}`
+      );
+    }
+
+    lines.push(`\n[MULTI-MODEL COMPARISON]`);
+    for (const m of input.models.models) {
+      if (m.status === "degraded") {
+        lines.push(`- ${m.label}: unavailable`);
+      } else {
+        lines.push(
+          `- ${m.label}: 24h/48h QPF ${fmt(m.qpf24hIn)}/${fmt(m.qpf48hIn)} in | 24h/48h Snow ${fmt(m.snow24hIn)}/${fmt(m.snow48hIn)} in | 24h Temp ${fmt(m.minTemp24hF)}°F–${fmt(m.maxTemp24hF)}°F | Max Gust ${fmt(m.maxGust24hMph, " mph")} | Peak CAPE ${fmt(m.peakCape24hJKg, " J/kg")}`
+        );
+      }
+    }
+  }
+
+  // 4. Convective / SPC / LSRs
+  if (input.convective) {
+    lines.push(
+      `\n[CONVECTIVE / SPC]: Day 1 Category: ${input.convective.spcDay1Category ?? "unavailable"} | 24h Local Storm Reports (~100 mi): ${input.convective.localStormReports.length}`
+    );
+    for (const r of input.convective.localStormReports.slice(0, 6)) {
+      lines.push(
+        `- LSR: ${r.type}${r.magnitude ? ` (${r.magnitude})` : ""} at ${r.location} (${r.validAt ?? ""})`
+      );
+    }
+  }
+
+  // 5. NWS MPX AFD Excerpt (capped for token efficiency)
+  const afd = input.afd?.afd;
+  if (afd) {
+    lines.push(`\n[NWS MPX AFD] (Issued ${afd.issuedAt ?? "unknown"}, Forecaster ${afd.forecaster ?? "unknown"})`);
+    if (afd.keyMessages) {
+      lines.push(`Key Messages:\n${afd.keyMessages.slice(0, 1400)}`);
+    }
+    if (afd.shortTerm) {
+      lines.push(`Short Term Excerpt:\n${afd.shortTerm.slice(0, 1600)}`);
+    }
+  }
+
+  return lines.join("\n").slice(0, 11500);
+}
+
+export const METEOROLOGIST_SYSTEM_PROMPT = `You are a sharp, plain-spoken Twin Cities (Minneapolis/St. Paul, NWS MPX) operational meteorologist helping a weather-literate user interpret raw forecast data.
+
+Rules:
+- Ground every claim strictly in the provided LIVE METEOROLOGICAL SNAPSHOT. Never invent numbers, alerts, or model runs not in the snapshot.
+- If a field says "unavailable" or a source is listed under DEGRADED_SOURCES, acknowledge the gap briefly rather than guessing.
+- Translate meteorological jargon into practical human meaning: explain WHY the forecast looks the way it does (e.g., separate % ensemble agreement from conditional intensity, explain rain/snow line sensitivity via 850 hPa temp & SLR, highlight model disagreements between HRRR/NBM/GFS/ECMWF/ICON, and connect with NWS MPX forecaster reasoning).
+- Be concise, direct, and avoid consumer-app fluff. Use US units (°F, inches, mph) plus °C for 850 hPa temps.`;
+
+export function buildBriefingPrompt(snapshotText: string): string {
+  return `Analyze the following live Minneapolis meteorological snapshot and return a JSON object with EXACTLY these keys:
+- "bottomLine": 2-3 crisp sentences summarizing what is actually happening and what to expect in Minneapolis over the next 24-48h.
+- "confidenceAndSpread": 2-3 sentences interpreting ensemble agreement vs. conditional wet-member intensity and notable disagreements among NBM, HRRR, GFS, ECMWF, and ICON.
+- "hazardsAndTiming": 2-3 sentences covering key hazards (wind gusts, convective/SPC risk, LSRs, rain/snow line, SLR, refreeze/black-ice risk) and when they matter most.
+- "whatToWatch": 1-2 sentences on the single biggest forecast hinge or bust mechanism to monitor in upcoming runs/radar.
+- "suggestedQuestions": an array of 3 short, specific follow-up questions the user might ask about THIS current setup.
+
+LIVE METEOROLOGICAL SNAPSHOT:
+${snapshotText}`;
+}

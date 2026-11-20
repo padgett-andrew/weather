@@ -129,7 +129,8 @@ export function EnsembleChart({ ensemble, loading }: EnsembleChartProps) {
               <XAxis
                 dataKey="label"
                 tick={{ fill: "#94a3b8", fontSize: 10 }}
-                interval={4}
+                minTickGap={36}
+                interval="preserveStartEnd"
               />
               <YAxis
                 yAxisId="left"

@@ -153,7 +153,8 @@ export function WinterRealityPanel({
               <XAxis
                 dataKey="label"
                 tick={{ fill: "#94a3b8", fontSize: 10 }}
-                interval={3}
+                minTickGap={36}
+                interval="preserveStartEnd"
               />
               <YAxis
                 yAxisId="sfc"

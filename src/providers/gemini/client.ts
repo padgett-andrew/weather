@@ -1,0 +1,176 @@
+import { z } from "zod";
+import { ProviderError } from "@/providers/http";
+import {
+  METEOROLOGIST_SYSTEM_PROMPT,
+  aiBriefingSchema,
+  buildBriefingPrompt,
+  type AiBriefing,
+} from "@/services/ai-context";
+
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+
+const geminiResponseSchema = z.object({
+  candidates: z
+    .array(
+      z.object({
+        content: z
+          .object({
+            parts: z.array(z.object({ text: z.string().optional() })).optional(),
+          })
+          .optional(),
+      })
+    )
+    .optional(),
+});
+
+function getGeminiConfig(): { apiKey: string; model: string } {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new ProviderError(
+      "gemini",
+      "GEMINI_API_KEY is not configured in runtime secrets.",
+      503
+    );
+  }
+  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  return { apiKey, model };
+}
+
+async function callGemini(
+  payload: Record<string, unknown>
+): Promise<{ text: string; model: string }> {
+  const { apiKey, model } = getGeminiConfig();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Network error";
+    throw new ProviderError("gemini", `Gemini request failed: ${msg}`, 502);
+  }
+
+  if (!res.ok) {
+    throw new ProviderError(
+      "gemini",
+      `Gemini API returned HTTP ${res.status}`,
+      res.status === 429 ? 429 : 502
+    );
+  }
+
+  const raw = await res.json();
+  const parsed = geminiResponseSchema.safeParse(raw);
+  const text = parsed.success
+    ? parsed.data.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text ?? "")
+        .join("")
+        .trim()
+    : "";
+
+  if (!text) {
+    throw new ProviderError("gemini", "Gemini returned an empty response", 502);
+  }
+
+  return { text, model };
+}
+
+export async function generateForecastBriefing(
+  snapshotText: string
+): Promise<{ briefing: AiBriefing; model: string }> {
+  const { text, model } = await callGemini({
+    systemInstruction: {
+      parts: [{ text: METEOROLOGIST_SYSTEM_PROMPT }],
+    },
+    contents: [
+      {
+        role: "user",
+        parts: [{ text: buildBriefingPrompt(snapshotText) }],
+      },
+    ],
+    generationConfig: {
+      temperature: 0.3,
+      maxOutputTokens: 1024,
+      responseMimeType: "application/json",
+    },
+  });
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(text);
+  } catch {
+    throw new ProviderError(
+      "gemini",
+      "Gemini briefing response was not valid JSON",
+      502
+    );
+  }
+
+  const validated = aiBriefingSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw new ProviderError(
+      "gemini",
+      "Gemini briefing JSON did not match expected schema",
+      502
+    );
+  }
+
+  return { briefing: validated.data, model };
+}
+
+export async function answerForecastQuestion(
+  snapshotText: string,
+  question: string,
+  history: readonly { role: "user" | "assistant"; text: string }[] = []
+): Promise<{ answer: string; model: string }> {
+  const contents: { role: "user" | "model"; parts: { text: string }[] }[] = [
+    {
+      role: "user",
+      parts: [
+        {
+          text: `Here is the current LIVE METEOROLOGICAL SNAPSHOT for Minneapolis:\n\n${snapshotText}`,
+        },
+      ],
+    },
+    {
+      role: "model",
+      parts: [
+        {
+          text: "Understood. I have reviewed the live Minneapolis meteorological snapshot and will answer strictly from this data.",
+        },
+      ],
+    },
+  ];
+
+  for (const turn of history.slice(-6)) {
+    contents.push({
+      role: turn.role === "assistant" ? "model" : "user",
+      parts: [{ text: turn.text }],
+    });
+  }
+
+  contents.push({
+    role: "user",
+    parts: [{ text: question }],
+  });
+
+  const { text, model } = await callGemini({
+    systemInstruction: {
+      parts: [{ text: METEOROLOGIST_SYSTEM_PROMPT }],
+    },
+    contents,
+    generationConfig: {
+      temperature: 0.35,
+      maxOutputTokens: 700,
+    },
+  });
+
+  return { answer: text, model };
+}
