@@ -58,4 +58,28 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
       "https://weather.apadgett.dev/"
     );
   });
+
+  it("works in keyless mode when CARTO_API_KEY is unset and sets Cache-Control: no-store", async () => {
+    delete process.env.CARTO_API_KEY;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(new Uint8Array([137, 80, 78, 71]), {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      })
+    );
+
+    const res = await GET(
+      new Request("http://localhost/api/tiles/basemap/8/61/91"),
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("image/png");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("X-Cache")).toBe("BYPASS");
+
+    const calledUrl = String(fetchSpy.mock.calls[0][0]);
+    expect(calledUrl).toContain("basemaps.cartocdn.com/dark_all/8/61/91.png");
+    expect(calledUrl).not.toContain("key=");
+  });
 });

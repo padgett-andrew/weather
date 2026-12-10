@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { tileCache } from "@/services/server-cache";
 
 const SUBDOMAINS = ["a", "b", "c", "d"] as const;
 
@@ -10,6 +11,15 @@ const tileParamsSchema = z.object({
 });
 
 const retinaSchema = z.enum(["", "@2x"]);
+
+class UpstreamTileStatusError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Basemap upstream HTTP ${status}`);
+    this.status = status;
+  }
+}
 
 export async function GET(
   request: Request,
@@ -39,6 +49,7 @@ export async function GET(
   );
 
   const apiKey = process.env.CARTO_API_KEY?.trim();
+  const hasKey = Boolean(apiKey);
   if (apiKey) {
     upstreamUrl.searchParams.set("key", apiKey);
   }
@@ -49,30 +60,47 @@ export async function GET(
     upstreamHeaders.Referer = referer;
   }
 
+  const cacheKey = `${zoom}/${x}/${y}/${retinaParsed.data}/${hasKey ? "1" : "0"}`;
+
   try {
-    const upstreamRes = await fetch(upstreamUrl.toString(), {
-      signal: AbortSignal.timeout(7000),
-      headers: upstreamHeaders,
-    });
+    const { value: tile, cacheStatus } = await tileCache.getOrFetch(
+      cacheKey,
+      {
+        ttlMs: 86_400_000,
+        swrMs: 86_400_000,
+      },
+      async () => {
+        const upstreamRes = await fetch(upstreamUrl.toString(), {
+          signal: AbortSignal.timeout(7000),
+          headers: upstreamHeaders,
+        });
 
-    if (!upstreamRes.ok) {
-      return NextResponse.json(
-        { error: `Basemap upstream HTTP ${upstreamRes.status}` },
-        { status: 502 }
-      );
-    }
+        if (!upstreamRes.ok) {
+          throw new UpstreamTileStatusError(upstreamRes.status);
+        }
 
-    const bytes = await upstreamRes.arrayBuffer();
-    return new NextResponse(bytes, {
+        const bytes = new Uint8Array(await upstreamRes.arrayBuffer());
+        return {
+          bytes,
+          contentType: upstreamRes.headers.get("Content-Type") || "image/png",
+        };
+      }
+    );
+
+    return new NextResponse(new Uint8Array(tile.bytes), {
       status: 200,
       headers: {
-        "Content-Type": upstreamRes.headers.get("Content-Type") || "image/png",
-        "Cache-Control": apiKey
+        "Content-Type": tile.contentType,
+        "Cache-Control": hasKey
           ? "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400"
           : "no-store",
+        "X-Cache": cacheStatus,
       },
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof UpstreamTileStatusError) {
+      return NextResponse.json({ error: err.message }, { status: 502 });
+    }
     return NextResponse.json(
       { error: "Basemap tile upstream unavailable" },
       { status: 502 }

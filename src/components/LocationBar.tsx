@@ -102,6 +102,13 @@ export function LocationBar({
   }
 
   function handleGeolocate() {
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setError(
+        "Browser GPS requires HTTPS or localhost. Use 'Change Location' to search manually, or access this server over HTTPS."
+      );
+      return;
+    }
+
     if (typeof navigator === "undefined" || !navigator.geolocation) {
       setError("Geolocation is not supported by this browser.");
       return;

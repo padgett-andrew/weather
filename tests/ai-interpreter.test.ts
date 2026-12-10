@@ -4,11 +4,14 @@ import { buildMeteorologicalSnapshot } from "@/services/ai-context";
 
 describe("AI meteorologist interpreter", () => {
   const originalKey = process.env.GEMINI_API_KEY;
+  const originalModel = process.env.GEMINI_MODEL;
 
   afterEach(() => {
     vi.restoreAllMocks();
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
+    if (originalModel === undefined) delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = originalModel;
   });
 
   it("serializes missing data as unavailable rather than 0", () => {
@@ -42,6 +45,7 @@ describe("AI meteorologist interpreter", () => {
     expect(res.status).toBe(503);
     const body = (await res.json()) as { error: string };
     expect(body.error).toContain("GEMINI_API_KEY");
+    expect(body.error).toContain("server environment");
   });
 
   it("returns 400 when qa mode is missing a question", async () => {
@@ -62,6 +66,7 @@ describe("AI meteorologist interpreter", () => {
 
   it("calls Gemini with x-goog-api-key header and returns structured briefing JSON", async () => {
     process.env.GEMINI_API_KEY = "secret-gemini-key";
+    delete process.env.GEMINI_MODEL;
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -117,6 +122,46 @@ describe("AI meteorologist interpreter", () => {
     expect((calledInit.headers as Record<string, string>)["x-goog-api-key"]).toBe(
       "secret-gemini-key"
     );
+  });
+
+  it("honors GEMINI_MODEL override and strips leading models/ prefix", async () => {
+    process.env.GEMINI_API_KEY = "secret-gemini-key";
+    process.env.GEMINI_MODEL = "models/gemini-2.5-flash";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: "Expect light snow showers through 9 PM." }],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+
+    const res = await POST(
+      new Request("http://localhost/api/weather/interpret", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "qa",
+          snapshotText: "LOCATION: Minneapolis, MN — sample live snapshot text.",
+          question: "When will snow end?",
+        }),
+      })
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { answer: string; model: string };
+    expect(body.model).toBe("gemini-2.5-flash");
+    expect(body.answer).toContain("9 PM");
+
+    const calledUrl = String(fetchSpy.mock.calls[0][0]);
+    expect(calledUrl).toContain("/v1beta/models/gemini-2.5-flash:generateContent");
+    expect(calledUrl).not.toContain("models%2F");
   });
 
   it("surfaces sanitized Gemini 400 error message without leaking the API key", async () => {

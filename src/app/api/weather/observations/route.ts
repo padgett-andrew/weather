@@ -11,6 +11,7 @@ import {
   type ActiveAlert,
 } from "@/providers/nws/client";
 import { summarizeMetroSpread } from "@/services/metro-spread";
+import { withJsonRouteCache } from "@/services/server-cache";
 
 function parseStationsParam(
   raw: string | null,
@@ -41,9 +42,6 @@ function parseStationsParam(
 }
 
 export async function GET(request: Request) {
-  const fetchedAt = new Date().toISOString();
-  const degradedSources: string[] = [];
-
   const coords = parseLocationQuery(request.url);
   if (!coords.ok) {
     return NextResponse.json({ error: coords.error }, { status: 400 });
@@ -66,42 +64,56 @@ export async function GET(request: Request) {
   }
 
   const primaryStationId = stations[0]?.id ?? "KMSP";
+  const cacheKey = `obs:${lat.toFixed(4)},${lon.toFixed(4)}:${rawStations ? "custom" : "default"}:${stations.map((s) => s.id).join(",")}`;
 
-  const [obsRes, alertsRes] = await Promise.allSettled([
-    fetchMetroObservations(stations),
-    fetchActiveAlerts(lat, lon),
-  ]);
-
-  const observations =
-    obsRes.status === "fulfilled" ? obsRes.value.observations : [];
-  if (obsRes.status === "fulfilled") {
-    degradedSources.push(...obsRes.value.degradedSources);
-  } else {
-    degradedSources.push("NWS Metro Observations (unavailable)");
-  }
-
-  let alerts: ActiveAlert[] = [];
-  if (alertsRes.status === "fulfilled") {
-    alerts = alertsRes.value;
-  } else {
-    degradedSources.push(
-      `NWS Active Alerts (${alertsRes.reason instanceof Error ? alertsRes.reason.message : "unavailable"})`
-    );
-  }
-
-  return NextResponse.json(
+  const { value: payload, cacheStatus } = await withJsonRouteCache(
+    cacheKey,
     {
-      location: `${lat.toFixed(4)},${lon.toFixed(4)}`,
-      observations,
-      spread: summarizeMetroSpread(observations, primaryStationId),
-      alerts,
-      degradedSources,
-      fetchedAt,
+      ttlMs: 180_000,
+      swrMs: 300_000,
+      shouldCache: (v) => v.degradedSources.length === 0,
     },
-    {
-      headers: {
-        "Cache-Control": "public, s-maxage=180, stale-while-revalidate=300",
-      },
+    async () => {
+      const fetchedAt = new Date().toISOString();
+      const degradedSources: string[] = [];
+
+      const [obsRes, alertsRes] = await Promise.allSettled([
+        fetchMetroObservations(stations),
+        fetchActiveAlerts(lat, lon),
+      ]);
+
+      const observations =
+        obsRes.status === "fulfilled" ? obsRes.value.observations : [];
+      if (obsRes.status === "fulfilled") {
+        degradedSources.push(...obsRes.value.degradedSources);
+      } else {
+        degradedSources.push("NWS Metro Observations (unavailable)");
+      }
+
+      let alerts: ActiveAlert[] = [];
+      if (alertsRes.status === "fulfilled") {
+        alerts = alertsRes.value;
+      } else {
+        degradedSources.push(
+          `NWS Active Alerts (${alertsRes.reason instanceof Error ? alertsRes.reason.message : "unavailable"})`
+        );
+      }
+
+      return {
+        location: `${lat.toFixed(4)},${lon.toFixed(4)}`,
+        observations,
+        spread: summarizeMetroSpread(observations, primaryStationId),
+        alerts,
+        degradedSources,
+        fetchedAt,
+      };
     }
   );
+
+  return NextResponse.json(payload, {
+    headers: {
+      "Cache-Control": "public, s-maxage=180, stale-while-revalidate=300",
+      "X-Cache": cacheStatus,
+    },
+  });
 }

@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Typecheck, Test, Size Check & CF Dry-Run
+    name: Typecheck, Test, Size Check, CF Dry-Run & Docker Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -50,3 +50,6 @@ jobs:
 
       - name: Build Next.js & Cloudflare Workers dry-run
         run: npm run cf:dry-run
+
+      - name: Verify Docker image build
+        run: docker build --tag weather:ci .

@@ -38,7 +38,7 @@ function getGeminiConfig(): { apiKey: string; model: string } {
   if (!apiKey) {
     throw new ProviderError(
       "gemini",
-      "GEMINI_API_KEY is not configured in runtime secrets.",
+      "GEMINI_API_KEY is not configured in the server environment.",
       503
     );
   }

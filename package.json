@@ -12,7 +12,10 @@
     "check:sizes": "node scripts/check-sizes.mjs",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare preview",
-    "cf:dry-run": "opennextjs-cloudflare build && wrangler deploy --dry-run --outdir=.open-next/dry-run"
+    "cf:dry-run": "opennextjs-cloudflare build && wrangler deploy --dry-run --outdir=.open-next/dry-run",
+    "docker:build": "docker compose build",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.20.18",

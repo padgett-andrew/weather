@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { MINNEAPOLIS_LOCATION, nwsOfficeSchema } from "@/lib/config/locations";
 import { fetchLatestAfd } from "@/providers/nws/client";
+import { withJsonRouteCache } from "@/services/server-cache";
 
 export async function GET(request: Request) {
-  const fetchedAt = new Date().toISOString();
   let office = MINNEAPOLIS_LOCATION.nwsOffice;
 
   const { searchParams } = new URL(request.url);
@@ -20,31 +20,42 @@ export async function GET(request: Request) {
   }
 
   try {
-    const afd = await fetchLatestAfd(office);
-    return NextResponse.json(
+    const { value: payload, cacheStatus } = await withJsonRouteCache(
+      `afd:${office}`,
       {
-        afd,
-        degradedSources: [],
-        fetchedAt,
+        ttlMs: 900_000,
+        swrMs: 1_800_000,
+        shouldCache: (v) => v.afd !== null && v.degradedSources.length === 0,
       },
-      {
-        headers: {
-          "Cache-Control": "public, s-maxage=900, stale-while-revalidate=1800",
-        },
+      async () => {
+        const afd = await fetchLatestAfd(office);
+        return {
+          afd,
+          degradedSources: [] as string[],
+          fetchedAt: new Date().toISOString(),
+        };
       }
     );
+
+    return NextResponse.json(payload, {
+      headers: {
+        "Cache-Control": "public, s-maxage=900, stale-while-revalidate=1800",
+        "X-Cache": cacheStatus,
+      },
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "AFD unavailable";
     return NextResponse.json(
       {
         afd: null,
         degradedSources: [`NWS ${office} AFD (${message})`],
-        fetchedAt,
+        fetchedAt: new Date().toISOString(),
       },
       {
         status: 200,
         headers: {
           "Cache-Control": "public, s-maxage=120, stale-while-revalidate=300",
+          "X-Cache": "BYPASS",
         },
       }
     );

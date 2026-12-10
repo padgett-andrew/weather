@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   return NextResponse.json(
     {
@@ -13,7 +15,7 @@ export async function GET() {
     },
     {
       headers: {
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+        "Cache-Control": "no-store",
       },
     }
   );

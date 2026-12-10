@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { parseLocationQuery } from "@/lib/config/query-coords";
 import { fetchIemConvectiveContext } from "@/providers/iem/client";
+import { withJsonRouteCache } from "@/services/server-cache";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
@@ -8,18 +9,28 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: coords.error }, { status: 400 });
   }
 
-  const convective = await fetchIemConvectiveContext(coords.lat, coords.lon);
-
-  return NextResponse.json(
+  const cacheKey = `convective:${coords.lat.toFixed(4)},${coords.lon.toFixed(4)}`;
+  const { value: payload, cacheStatus } = await withJsonRouteCache(
+    cacheKey,
     {
-      lat: coords.lat,
-      lon: coords.lon,
-      ...convective,
+      ttlMs: 300_000,
+      swrMs: 600_000,
+      shouldCache: (v) => v.degradedSources.length === 0,
     },
-    {
-      headers: {
-        "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
-      },
+    async () => {
+      const convective = await fetchIemConvectiveContext(coords.lat, coords.lon);
+      return {
+        lat: coords.lat,
+        lon: coords.lon,
+        ...convective,
+      };
     }
   );
+
+  return NextResponse.json(payload, {
+    headers: {
+      "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
+      "X-Cache": cacheStatus,
+    },
+  });
 }

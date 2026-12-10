@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { icaoStationSchema } from "@/lib/config/locations";
 import { parseLocationQuery } from "@/lib/config/query-coords";
-import { fetchDailyClimateForLocation } from "@/providers/acis/client";
+import {
+  fetchDailyClimateForLocation,
+  getLocalDateForTimezone,
+} from "@/providers/acis/client";
+import { withJsonRouteCache } from "@/services/server-cache";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
@@ -17,16 +21,37 @@ export async function GET(request: Request) {
     if (parsed.success) stationId = parsed.data;
   }
 
-  const result = await fetchDailyClimateForLocation({
-    lat: coords.lat,
-    lon: coords.lon,
-    timezone: coords.timezone,
-    stationId,
-  });
+  let localIsoDate: string;
+  try {
+    localIsoDate = getLocalDateForTimezone(coords.timezone).isoDate;
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid timezone identifier." },
+      { status: 400 }
+    );
+  }
+
+  const cacheKey = `climate:${coords.lat.toFixed(4)},${coords.lon.toFixed(4)}:${coords.timezone}:${localIsoDate}:${stationId ?? "auto"}`;
+  const { value: result, cacheStatus } = await withJsonRouteCache(
+    cacheKey,
+    {
+      ttlMs: 21_600_000,
+      swrMs: 43_200_000,
+      shouldCache: (v) => v.degradedSources.length === 0,
+    },
+    () =>
+      fetchDailyClimateForLocation({
+        lat: coords.lat,
+        lon: coords.lon,
+        timezone: coords.timezone,
+        stationId,
+      })
+  );
 
   return NextResponse.json(result, {
     headers: {
       "Cache-Control": "public, s-maxage=21600, stale-while-revalidate=43200",
+      "X-Cache": cacheStatus,
     },
   });
 }
