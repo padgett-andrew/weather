@@ -7,8 +7,7 @@ interface ClimateStripProps {
 }
 
 /**
- * Quiet, unobtrusive single-line climatology footnote. Full record/departure
- * context is passed to the AI Meteorologist briefing for narrative callouts.
+ * Quiet, editorial climatology footnote showing ACIS date normals and records.
  */
 export function ClimateStrip({ climateData }: ClimateStripProps) {
   const climate = climateData?.climate;
@@ -21,23 +20,39 @@ export function ClimateStrip({ climateData }: ClimateStripProps) {
   if (!hasNormals && !hasRecords) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 font-mono text-[11px] text-slate-500">
-      <span>{climate.dateLabel} climo ({climate.stationId}):</span>
-      {hasNormals && (
-        <span>
-          Normal{" "}
-          {climate.normalHighF !== null ? `${Math.round(climate.normalHighF)}°` : "—"}/
-          {climate.normalLowF !== null ? `${Math.round(climate.normalLowF)}°F` : "—"}
-        </span>
-      )}
-      {hasRecords && (
-        <span>
-          · Rec {climate.recordHighF !== null ? `${climate.recordHighF}°` : "—"}
-          {climate.recordHighYear ? ` (${climate.recordHighYear})` : ""} /{" "}
-          {climate.recordLowF !== null ? `${climate.recordLowF}°F` : "—"}
-          {climate.recordLowYear ? ` (${climate.recordLowYear})` : ""}
-        </span>
-      )}
+    <div className="num flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-border bg-surface-calm/70 px-4 py-2.5 text-xs text-muted">
+      <span className="font-medium text-text-secondary">
+        {climate.dateLabel} Climatology ({climate.stationId})
+      </span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {hasNormals && (
+          <span>
+            Normal{" "}
+            <strong className="font-semibold text-text">
+              {climate.normalHighF !== null
+                ? `${Math.round(climate.normalHighF)}°`
+                : "—"}{" "}
+              /{" "}
+              {climate.normalLowF !== null
+                ? `${Math.round(climate.normalLowF)}°F`
+                : "—"}
+            </strong>
+          </span>
+        )}
+        {hasRecords && (
+          <span>
+            Records{" "}
+            <strong className="font-semibold text-text">
+              {climate.recordHighF !== null ? `${climate.recordHighF}°` : "—"}
+            </strong>
+            {climate.recordHighYear ? ` (${climate.recordHighYear})` : ""} ·{" "}
+            <strong className="font-semibold text-text">
+              {climate.recordLowF !== null ? `${climate.recordLowF}°F` : "—"}
+            </strong>
+            {climate.recordLowYear ? ` (${climate.recordLowYear})` : ""}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

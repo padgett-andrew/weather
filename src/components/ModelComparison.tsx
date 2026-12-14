@@ -16,25 +16,34 @@ import {
   formatShortHour,
   type ModelsApiResponse,
 } from "@/lib/types/dashboard";
+import {
+  Badge,
+  InfoHint,
+  SegmentedControl,
+  useChartTheme,
+} from "@/components/ui/Primitives";
 
 interface ModelComparisonProps {
   readonly modelsData: ModelsApiResponse | null;
   readonly loading: boolean;
+  readonly onExplain?: () => void;
 }
-
-const MODEL_COLORS: Record<string, string> = {
-  ncep_nbm_conus: "#38bdf8",
-  ncep_hrrr_conus: "#f43f5e",
-  gfs_seamless: "#10b981",
-  ecmwf_ifs025: "#f59e0b",
-  icon_seamless: "#a78bfa",
-};
 
 export function ModelComparison({
   modelsData,
   loading,
+  onExplain,
 }: ModelComparisonProps) {
   const [chartVar, setChartVar] = useState<"temp" | "precip">("temp");
+  const ct = useChartTheme();
+
+  const modelColors: Record<string, string> = {
+    ncep_nbm_conus: ct.accent,
+    ncep_hrrr_conus: ct.rose,
+    gfs_seamless: ct.sage,
+    ecmwf_ifs025: ct.amber,
+    icon_seamless: ct.violet,
+  };
 
   const chartData = useMemo(() => {
     if (!modelsData || modelsData.times.length === 0) return [];
@@ -58,108 +67,104 @@ export function ModelComparison({
 
   if (loading && !modelsData) {
     return (
-      <div className="h-80 animate-pulse rounded-xl border border-slate-800 bg-slate-900/60" />
+      <div className="h-80 animate-pulse rounded-2xl border border-border bg-surface/70" />
     );
   }
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/75 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="sanctuary-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <GitCompare className="h-4 w-4 text-violet-400" />
+          <GitCompare className="h-4 w-4 text-violet-bright" />
           <div>
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-violet-300">
-              Multi-Model Guidance Comparison
-            </h2>
-            <p className="text-xs text-slate-400">
+            <div className="flex items-center gap-1.5">
+              <h2 className="font-display text-base font-semibold tracking-tight text-text">
+                Multi-Model Guidance Comparison
+              </h2>
+              {onExplain && (
+                <InfoHint
+                  label="How NBM, HRRR, GFS, ECMWF, and ICON differ"
+                  onClick={onExplain}
+                />
+              )}
+            </div>
+            <p className="text-xs text-muted">
               NOAA NBM · HRRR · GFS · ECMWF IFS · ICON side-by-side
             </p>
           </div>
         </div>
 
-        <div className="flex rounded-lg border border-slate-800 bg-slate-950/60 p-0.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setChartVar("temp")}
-            className={`rounded-md px-2.5 py-1 transition-colors ${
-              chartVar === "temp"
-                ? "bg-violet-500/20 text-violet-300"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            Temp (°F)
-          </button>
-          <button
-            type="button"
-            onClick={() => setChartVar("precip")}
-            className={`rounded-md px-2.5 py-1 transition-colors ${
-              chartVar === "precip"
-                ? "bg-sky-500/20 text-sky-300"
-                : "text-slate-400 hover:text-slate-200"
-            }`}
-          >
-            Hourly QPF (in)
-          </button>
-        </div>
+        <SegmentedControl
+          value={chartVar}
+          onChange={setChartVar}
+          ariaLabel="Model comparison metric"
+          options={[
+            { value: "temp", label: "Temp (°F)" },
+            { value: "precip", label: "Hourly QPF (in)" },
+          ]}
+        />
       </div>
 
       {/* Comparison Table */}
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full text-left font-mono text-xs">
+        <table className="num w-full text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-800 text-[11px] uppercase text-slate-400">
-              <th className="pb-2 pr-3 font-sans">Model</th>
-              <th className="pb-2 px-2 text-right">24h QPF</th>
-              <th className="pb-2 px-2 text-right">48h QPF</th>
-              <th className="pb-2 px-2 text-right">24h Snow</th>
-              <th className="pb-2 px-2 text-right">48h Snow</th>
-              <th className="pb-2 px-2 text-right">24h Min/Max</th>
-              <th className="pb-2 px-2 text-right">Max Gust</th>
-              <th className="pb-2 pl-2 text-right">Peak CAPE</th>
+            <tr className="border-b border-border text-[11px] uppercase tracking-wide text-muted">
+              <th className="pb-2 pr-3 font-medium">Model</th>
+              <th className="px-2 pb-2 text-right font-medium">24h QPF</th>
+              <th className="px-2 pb-2 text-right font-medium">48h QPF</th>
+              <th className="px-2 pb-2 text-right font-medium">24h Snow</th>
+              <th className="px-2 pb-2 text-right font-medium">48h Snow</th>
+              <th className="px-2 pb-2 text-right font-medium">24h Min/Max</th>
+              <th className="px-2 pb-2 text-right font-medium">Max Gust</th>
+              <th className="pb-2 pl-2 text-right font-medium">Peak CAPE</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/70">
+          <tbody className="divide-y divide-border">
             {(modelsData?.models ?? []).map((m) => (
-              <tr key={m.modelId} className="hover:bg-slate-800/30">
-                <td className="py-2 pr-3 font-sans font-medium text-slate-200">
+              <tr
+                key={m.modelId}
+                className="transition-colors hover:bg-surface-calm/70"
+              >
+                <td className="py-2.5 pr-3 font-medium text-text">
                   <span className="inline-flex items-center gap-2">
                     <span
                       className="h-2 w-2 rounded-full"
                       style={{
-                        backgroundColor: MODEL_COLORS[m.modelId] ?? "#94a3b8",
+                        backgroundColor: modelColors[m.modelId] ?? ct.muted,
                       }}
                     />
                     {m.label}
                     {m.status === "degraded" && (
-                      <span className="rounded bg-amber-500/15 px-1 text-[10px] text-amber-300">
+                      <Badge tone="amber" className="px-1.5 py-0 text-[10px]">
                         off
-                      </span>
+                      </Badge>
                     )}
                   </span>
                 </td>
-                <td className="py-2 px-2 text-right text-slate-200">
+                <td className="px-2 py-2.5 text-right text-text">
                   {m.qpf24hIn !== null ? `${m.qpf24hIn.toFixed(2)}"` : "—"}
                 </td>
-                <td className="py-2 px-2 text-right text-slate-300">
+                <td className="px-2 py-2.5 text-right text-text-secondary">
                   {m.qpf48hIn !== null ? `${m.qpf48hIn.toFixed(2)}"` : "—"}
                 </td>
-                <td className="py-2 px-2 text-right text-cyan-300">
+                <td className="px-2 py-2.5 text-right text-teal-bright">
                   {m.snow24hIn !== null ? `${m.snow24hIn.toFixed(1)}"` : "—"}
                 </td>
-                <td className="py-2 px-2 text-right text-cyan-200">
+                <td className="px-2 py-2.5 text-right text-teal">
                   {m.snow48hIn !== null ? `${m.snow48hIn.toFixed(1)}"` : "—"}
                 </td>
-                <td className="py-2 px-2 text-right text-slate-300">
+                <td className="px-2 py-2.5 text-right text-text-secondary">
                   {m.minTemp24hF !== null && m.maxTemp24hF !== null
                     ? `${Math.round(m.minTemp24hF)}° / ${Math.round(m.maxTemp24hF)}°`
                     : "—"}
                 </td>
-                <td className="py-2 px-2 text-right text-amber-300">
+                <td className="px-2 py-2.5 text-right text-amber-bright">
                   {m.maxGust24hMph !== null
                     ? `${Math.round(m.maxGust24hMph)} mph`
                     : "—"}
                 </td>
-                <td className="py-2 pl-2 text-right text-slate-300">
+                <td className="py-2.5 pl-2 text-right text-text-secondary">
                   {m.peakCape24hJKg !== null ? `${m.peakCape24hJKg}` : "—"}
                 </td>
               </tr>
@@ -176,22 +181,23 @@ export function ModelComparison({
               data={chartData}
               margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
             >
-              <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
+              <CartesianGrid stroke={ct.grid} strokeDasharray="3 3" />
               <XAxis
                 dataKey="label"
-                tick={{ fill: "#94a3b8", fontSize: 10 }}
+                tick={{ fill: ct.axis, fontSize: 10 }}
                 minTickGap={36}
                 interval="preserveStartEnd"
               />
               <YAxis
-                tick={{ fill: "#94a3b8", fontSize: 10 }}
+                tick={{ fill: ct.axis, fontSize: 10 }}
                 unit={chartVar === "temp" ? "°" : '"'}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "#0f172a",
-                  borderColor: "#334155",
-                  borderRadius: "8px",
+                  backgroundColor: ct.tooltipBg,
+                  borderColor: ct.tooltipBorder,
+                  color: ct.tooltipText,
+                  borderRadius: "12px",
                   fontSize: "12px",
                 }}
               />
@@ -204,8 +210,8 @@ export function ModelComparison({
                     type="monotone"
                     dataKey={m.modelId}
                     name={m.label}
-                    stroke={MODEL_COLORS[m.modelId] ?? "#94a3b8"}
-                    strokeWidth={1.8}
+                    stroke={modelColors[m.modelId] ?? ct.muted}
+                    strokeWidth={1.9}
                     dot={false}
                     connectNulls
                   />

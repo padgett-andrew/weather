@@ -23,16 +23,16 @@ interface WeatherIconProps {
 }
 
 const CATEGORY_COLORS: Record<WeatherCategory, string> = {
-  sunny: "text-amber-300",
-  "partly-cloudy": "text-amber-200",
-  cloudy: "text-slate-300",
-  fog: "text-slate-400",
-  drizzle: "text-sky-300",
-  rain: "text-sky-400",
-  freezing: "text-indigo-300",
-  snow: "text-cyan-300",
-  storm: "text-rose-400",
-  unknown: "text-slate-500",
+  sunny: "text-amber-bright",
+  "partly-cloudy": "text-amber",
+  cloudy: "text-text-secondary",
+  fog: "text-muted",
+  drizzle: "text-accent-bright",
+  rain: "text-accent",
+  freezing: "text-violet-bright",
+  snow: "text-teal-bright",
+  storm: "text-rose-bright",
+  unknown: "text-muted",
 };
 
 export function WeatherIcon({
@@ -41,7 +41,10 @@ export function WeatherIcon({
   className = "h-4 w-4",
 }: WeatherIconProps) {
   const info = describeWmoCode(code, isDay);
-  const color = !isDay && info.category === "sunny" ? "text-indigo-200" : CATEGORY_COLORS[info.category];
+  const color =
+    !isDay && info.category === "sunny"
+      ? "text-violet-bright"
+      : CATEGORY_COLORS[info.category];
   const combined = `${className} ${color} shrink-0`;
 
   switch (info.category) {

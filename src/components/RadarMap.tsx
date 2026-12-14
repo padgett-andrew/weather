@@ -6,11 +6,12 @@ import { Pause, Play, Radar } from "lucide-react";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { ConvectiveApiResponse } from "@/lib/types/dashboard";
 import type { ActiveAlert } from "@/providers/nws/client";
+import { Badge } from "@/components/ui/Primitives";
 
 const RadarMapInner = dynamic(() => import("./RadarMapInner"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-80 w-full items-center justify-center rounded-lg border border-slate-800 bg-slate-950 text-xs text-slate-500">
+    <div className="flex h-80 w-full items-center justify-center rounded-2xl border border-border bg-surface-calm text-xs text-muted">
       Loading NEXRAD radar...
     </div>
   ),
@@ -42,17 +43,17 @@ export function RadarMap({ location, convective, alerts }: RadarMapProps) {
   const activeFrame = frames[safeIdx];
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/75 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="sanctuary-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Radar className="h-4 w-4 text-emerald-400" />
+          <Radar className="h-4 w-4 text-teal-bright" />
           <div>
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-emerald-300">
+            <h2 className="font-display text-base font-semibold tracking-tight text-text">
               {location.nexradSite} NEXRAD Radar &amp; Convective Awareness
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-muted">
               IEM composite reflectivity loop · SPC Day 1:{" "}
-              <strong className="font-mono text-slate-200">
+              <strong className="num font-semibold text-text">
                 {convective?.spcDay1Category ?? "—"}
               </strong>{" "}
               · {convective?.localStormReports.length ?? 0} LSRs (24h)
@@ -79,7 +80,7 @@ export function RadarMap({ location, convective, alerts }: RadarMapProps) {
         </div>
       </div>
 
-      <div className="mt-3">
+      <div className="mt-4 overflow-hidden rounded-2xl border border-border">
         <RadarMapInner
           location={location}
           frames={frames}
@@ -95,19 +96,19 @@ export function RadarMap({ location, convective, alerts }: RadarMapProps) {
 
       {/* Radar loop controls */}
       {frames.length > 0 && (
-        <div className="mt-3 flex items-center gap-3">
+        <div className="mt-3.5 flex items-center gap-3">
           <button
             type="button"
             onClick={() => setPlaying((p) => !p)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-700"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-text transition hover:bg-surface-hover"
           >
             {playing ? (
               <>
-                <Pause className="h-3.5 w-3.5" /> Pause
+                <Pause className="h-3.5 w-3.5 text-accent-bright" /> Pause
               </>
             ) : (
               <>
-                <Play className="h-3.5 w-3.5" /> Loop 50m
+                <Play className="h-3.5 w-3.5 text-accent-bright" /> Loop 50m
               </>
             )}
           </button>
@@ -121,31 +122,31 @@ export function RadarMap({ location, convective, alerts }: RadarMapProps) {
               setFrameIdx(Number(e.target.value));
             }}
             aria-label="Radar frame timeline"
-            className="h-1.5 flex-1 cursor-pointer accent-emerald-400"
+            className="h-1.5 flex-1 cursor-pointer accent-teal"
           />
-          <span className="w-12 text-right font-mono text-xs text-emerald-300">
+          <Badge tone="teal" className="num w-14 justify-center">
             {activeFrame?.label ?? "Live"}
-          </span>
+          </Badge>
         </div>
       )}
 
       {/* Nearby Local Storm Reports */}
       {convective && convective.localStormReports.length > 0 && (
-        <div className="mt-3 border-t border-slate-800/80 pt-3">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+        <div className="mt-4 border-t border-border pt-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
             Recent Local Storm Reports (24h, ~100 mi radius)
           </div>
-          <ul className="mt-2 max-h-28 space-y-1 overflow-y-auto text-xs text-slate-300">
+          <ul className="mt-2 max-h-36 space-y-1.5 overflow-y-auto text-xs text-text-secondary">
             {convective.localStormReports.slice(0, 8).map((r, i) => (
               <li
                 key={`${r.validAt}-${i}`}
-                className="flex items-baseline justify-between gap-2 rounded bg-slate-950/50 px-2.5 py-1"
+                className="sanctuary-subcard flex items-baseline justify-between gap-2 px-3 py-1.5"
               >
                 <span className="truncate">
-                  <strong className="text-amber-300">{r.type}</strong>
+                  <strong className="text-amber-bright">{r.type}</strong>
                   {r.magnitude ? ` (${r.magnitude})` : ""} — {r.location}
                 </span>
-                <span className="shrink-0 font-mono text-[10px] text-slate-500">
+                <span className="num shrink-0 text-[10px] text-muted">
                   {r.validAt ?? ""}
                 </span>
               </li>
@@ -162,18 +163,18 @@ function LayerToggle({
   label,
   onClick,
 }: {
-  active: boolean;
-  label: string;
-  onClick: () => void;
+  readonly active: boolean;
+  readonly label: string;
+  readonly onClick: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-md border px-2 py-1 font-medium transition-colors ${
+      className={`cursor-pointer rounded-full border px-3 py-1 font-medium transition-colors ${
         active
-          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-          : "border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200"
+          ? "border-teal/35 bg-teal-soft text-teal-bright"
+          : "border-border bg-surface-calm text-muted hover:text-text"
       }`}
     >
       {label}
