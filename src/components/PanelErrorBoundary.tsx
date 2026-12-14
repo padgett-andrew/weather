@@ -30,22 +30,22 @@ export class PanelErrorBoundary extends React.Component<
   render() {
     if (this.state.errorMessage) {
       return (
-        <section className="rounded-xl border border-rose-500/40 bg-rose-950/25 p-5 text-xs text-rose-200">
+        <section className="rounded-2xl border border-rose/35 bg-rose-soft p-5 text-xs text-rose-bright">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-semibold">
-              <AlertTriangle className="h-4 w-4 text-rose-400" />
+              <AlertTriangle className="h-4 w-4" />
               <span>{this.props.title} failed to render</span>
             </div>
             <button
               type="button"
               onClick={() => this.setState({ errorMessage: null })}
-              className="inline-flex items-center gap-1 rounded-md border border-rose-400/30 bg-rose-500/15 px-2.5 py-1 text-[11px] hover:bg-rose-500/25"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-rose/30 bg-surface/60 px-3 py-1 text-[11px] font-medium text-text hover:bg-surface"
             >
               <RotateCcw className="h-3 w-3" />
               Retry
             </button>
           </div>
-          <p className="mt-2 font-mono text-[11px] text-rose-300/80">
+          <p className="mt-2 font-mono text-[11px] opacity-85">
             {this.state.errorMessage}
           </p>
         </section>

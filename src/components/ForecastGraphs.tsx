@@ -20,6 +20,7 @@ import type {
 } from "@/providers/open-meteo/forecast";
 import { degToCompass16, formatHourTick } from "@/services/forecast-utils";
 import { describeWmoCode } from "@/services/wmo-codes";
+import { SegmentedControl, useChartTheme } from "@/components/ui/Primitives";
 import { ForecastDaySummary } from "./ForecastDaySummary";
 
 export type ForecastChartMetric = "temp" | "precip" | "wind" | "clouds";
@@ -49,9 +50,9 @@ interface ChartDatum {
 }
 
 const METRIC_TABS: readonly {
-  id: ForecastChartMetric;
-  label: string;
-  icon: typeof Thermometer;
+  readonly id: ForecastChartMetric;
+  readonly label: string;
+  readonly icon: typeof Thermometer;
 }[] = [
   { id: "temp", label: "Temp", icon: Thermometer },
   { id: "precip", label: "Precip", icon: CloudRain },
@@ -66,10 +67,10 @@ export function ForecastGraphs({
 }: ForecastGraphsProps) {
   const [metric, setMetric] = useState<ForecastChartMetric>("temp");
   const [scope, setScope] = useState<ForecastChartScope>("day");
+  const ct = useChartTheme();
 
   const chartData = useMemo<ChartDatum[]>(() => {
     if (hourly.length === 0) return [];
-
     let slice: readonly HourlyForecastPoint[];
     if (scope === "day" && selectedDay) {
       slice = hourly.filter((pt) => pt.date === selectedDay.date);
@@ -113,15 +114,15 @@ export function ForecastGraphs({
   );
 
   return (
-    <div className="flex h-full flex-col justify-between gap-4 rounded-xl border border-slate-800/90 bg-slate-950/55 p-4">
+    <div className="sanctuary-subcard flex h-full flex-col justify-between gap-4 p-4">
       {selectedDay && (
         <ForecastDaySummary day={selectedDay} dayIndex={selectedDayIndex} />
       )}
 
-      {/* Graph Controls */}
+      {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
-          className="flex rounded-lg border border-slate-800 bg-slate-900/90 p-0.5 text-xs"
+          className="inline-flex rounded-full border border-border bg-surface p-0.5 text-xs"
           role="tablist"
           aria-label="Forecast graph metric"
         >
@@ -132,10 +133,10 @@ export function ForecastGraphs({
               role="tab"
               aria-selected={metric === id}
               onClick={() => setMetric(id)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 font-medium transition-colors ${
                 metric === id
-                  ? "bg-sky-500/20 text-sky-300"
-                  : "text-slate-400 hover:text-slate-200"
+                  ? "bg-accent-soft text-accent-bright"
+                  : "text-muted hover:text-text"
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -144,34 +145,22 @@ export function ForecastGraphs({
           ))}
         </div>
 
-        <div className="flex rounded-lg border border-slate-800 bg-slate-900/90 p-0.5 font-mono text-[11px]">
-          {(
-            [
-              { id: "day", label: "Day" },
-              { id: "48h", label: "48h" },
-              { id: "10d", label: "10-Day" },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setScope(item.id)}
-              className={`rounded-md px-2 py-1 transition-colors ${
-                scope === item.id
-                  ? "bg-slate-700/80 text-slate-100"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          value={scope}
+          onChange={setScope}
+          ariaLabel="Forecast chart timeframe"
+          options={[
+            { value: "day", label: "Day" },
+            { value: "48h", label: "48h" },
+            { value: "10d", label: "10-Day" },
+          ]}
+        />
       </div>
 
-      {/* Interactive Recharts Canvas */}
+      {/* Recharts Canvas */}
       <div className="h-64 w-full">
         {chartData.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-xs text-slate-500">
+          <div className="flex h-full items-center justify-center text-xs text-muted">
             Hourly forecast graph data unavailable.
           </div>
         ) : (
@@ -182,23 +171,23 @@ export function ForecastGraphs({
             >
               <defs>
                 <linearGradient id="fcTempGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#f59e0b" stopOpacity={0.32} />
-                  <stop offset="100%" stopColor="#38bdf8" stopOpacity={0.03} />
+                  <stop offset="0%" stopColor={ct.amber} stopOpacity={0.28} />
+                  <stop offset="100%" stopColor={ct.accent} stopOpacity={0.03} />
                 </linearGradient>
                 <linearGradient id="fcWindGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#22d3ee" stopOpacity={0.28} />
-                  <stop offset="100%" stopColor="#22d3ee" stopOpacity={0.02} />
+                  <stop offset="0%" stopColor={ct.teal} stopOpacity={0.25} />
+                  <stop offset="100%" stopColor={ct.teal} stopOpacity={0.02} />
                 </linearGradient>
                 <linearGradient id="fcCloudGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#94a3b8" stopOpacity={0.35} />
-                  <stop offset="100%" stopColor="#94a3b8" stopOpacity={0.04} />
+                  <stop offset="0%" stopColor={ct.muted} stopOpacity={0.28} />
+                  <stop offset="100%" stopColor={ct.muted} stopOpacity={0.03} />
                 </linearGradient>
               </defs>
 
-              <CartesianGrid stroke="#1e293b" strokeDasharray="3 3" />
+              <CartesianGrid stroke={ct.grid} strokeDasharray="3 3" />
               <XAxis
                 dataKey="tick"
-                tick={{ fill: "#94a3b8", fontSize: 10 }}
+                tick={{ fill: ct.axis, fontSize: 10 }}
                 minTickGap={28}
                 interval="preserveStartEnd"
               />
@@ -206,20 +195,20 @@ export function ForecastGraphs({
               {metric === "temp" && (
                 <>
                   <YAxis
-                    tick={{ fill: "#94a3b8", fontSize: 10 }}
+                    tick={{ fill: ct.axis, fontSize: 10 }}
                     unit="°"
                     domain={["auto", "auto"]}
                   />
                   {showFreezingLine && (
                     <ReferenceLine
                       y={32}
-                      stroke="#38bdf8"
+                      stroke={ct.accent}
                       strokeDasharray="4 4"
                       strokeOpacity={0.55}
                       label={{
                         value: "32°F",
                         position: "insideTopRight",
-                        fill: "#38bdf8",
+                        fill: ct.accentBright,
                         fontSize: 10,
                       }}
                     />
@@ -228,7 +217,7 @@ export function ForecastGraphs({
                     type="monotone"
                     dataKey="tempF"
                     name="Temp (°F)"
-                    stroke="#f59e0b"
+                    stroke={ct.amber}
                     strokeWidth={2.2}
                     fill="url(#fcTempGrad)"
                     connectNulls
@@ -237,7 +226,7 @@ export function ForecastGraphs({
                     type="monotone"
                     dataKey="feelsLikeF"
                     name="Feels Like (°F)"
-                    stroke="#38bdf8"
+                    stroke={ct.accent}
                     strokeWidth={1.6}
                     strokeDasharray="4 3"
                     dot={false}
@@ -247,8 +236,8 @@ export function ForecastGraphs({
                     type="monotone"
                     dataKey="dewpointF"
                     name="Dewpoint (°F)"
-                    stroke="#10b981"
-                    strokeWidth={1.3}
+                    stroke={ct.sage}
+                    strokeWidth={1.4}
                     strokeDasharray="2 3"
                     dot={false}
                     connectNulls
@@ -261,13 +250,13 @@ export function ForecastGraphs({
                   <YAxis
                     yAxisId="pct"
                     domain={[0, 100]}
-                    tick={{ fill: "#94a3b8", fontSize: 10 }}
+                    tick={{ fill: ct.axis, fontSize: 10 }}
                     unit="%"
                   />
                   <YAxis
                     yAxisId="amt"
                     orientation="right"
-                    tick={{ fill: "#64748b", fontSize: 10 }}
+                    tick={{ fill: ct.muted, fontSize: 10 }}
                     unit='"'
                   />
                   <Area
@@ -275,9 +264,9 @@ export function ForecastGraphs({
                     type="monotone"
                     dataKey="precipProbPct"
                     name="Precip Chance (%)"
-                    stroke="#38bdf8"
+                    stroke={ct.accent}
                     strokeWidth={2}
-                    fill="#38bdf8"
+                    fill={ct.accent}
                     fillOpacity={0.16}
                     connectNulls
                   />
@@ -285,7 +274,7 @@ export function ForecastGraphs({
                     yAxisId="amt"
                     dataKey="precipIn"
                     name="Liquid QPF (in)"
-                    fill="#0ea5e9"
+                    fill={ct.accentBright}
                     fillOpacity={0.75}
                     barSize={scope === "day" ? 10 : 6}
                   />
@@ -294,7 +283,7 @@ export function ForecastGraphs({
                       yAxisId="amt"
                       dataKey="snowfallIn"
                       name="Snowfall (in)"
-                      fill="#67e8f9"
+                      fill={ct.teal}
                       fillOpacity={0.85}
                       barSize={scope === "day" ? 10 : 6}
                     />
@@ -305,7 +294,7 @@ export function ForecastGraphs({
               {metric === "wind" && (
                 <>
                   <YAxis
-                    tick={{ fill: "#94a3b8", fontSize: 10 }}
+                    tick={{ fill: ct.axis, fontSize: 10 }}
                     unit=" mph"
                     width={48}
                   />
@@ -313,7 +302,7 @@ export function ForecastGraphs({
                     type="monotone"
                     dataKey="windMph"
                     name="Sustained (mph)"
-                    stroke="#22d3ee"
+                    stroke={ct.teal}
                     strokeWidth={2}
                     fill="url(#fcWindGrad)"
                     connectNulls
@@ -322,7 +311,7 @@ export function ForecastGraphs({
                     type="monotone"
                     dataKey="windGustMph"
                     name="Gusts (mph)"
-                    stroke="#f59e0b"
+                    stroke={ct.amber}
                     strokeWidth={1.7}
                     strokeDasharray="4 3"
                     dot={false}
@@ -335,14 +324,14 @@ export function ForecastGraphs({
                 <>
                   <YAxis
                     domain={[0, 100]}
-                    tick={{ fill: "#94a3b8", fontSize: 10 }}
+                    tick={{ fill: ct.axis, fontSize: 10 }}
                     unit="%"
                   />
                   <Area
                     type="monotone"
                     dataKey="cloudCoverPct"
                     name="Cloud Cover (%)"
-                    stroke="#94a3b8"
+                    stroke={ct.muted}
                     strokeWidth={2}
                     fill="url(#fcCloudGrad)"
                     connectNulls
@@ -351,7 +340,7 @@ export function ForecastGraphs({
                     type="monotone"
                     dataKey="humidityPct"
                     name="Humidity (%)"
-                    stroke="#38bdf8"
+                    stroke={ct.accent}
                     strokeWidth={1.7}
                     strokeDasharray="4 3"
                     dot={false}
@@ -374,66 +363,49 @@ function ForecastTooltip({
   payload,
   metric,
 }: {
-  active?: boolean;
-  payload?: readonly { payload: ChartDatum }[];
-  metric: ForecastChartMetric;
+  readonly active?: boolean;
+  readonly payload?: readonly { payload: ChartDatum }[];
+  readonly metric: ForecastChartMetric;
 }) {
   if (!active || !payload || payload.length === 0) return null;
   const d = payload[0].payload;
+  const rows: Array<{ label: string; value: string; cls: string }> =
+    metric === "temp"
+      ? [
+          { label: "Temp", value: d.tempF !== null ? `${d.tempF.toFixed(1)}°F` : "—", cls: "text-amber-bright" },
+          { label: "Feels Like", value: d.feelsLikeF !== null ? `${d.feelsLikeF.toFixed(1)}°F` : "—", cls: "text-accent-bright" },
+          { label: "Dewpoint", value: d.dewpointF !== null ? `${d.dewpointF.toFixed(1)}°F` : "—", cls: "text-sage-bright" },
+        ]
+      : metric === "precip"
+        ? [
+            { label: "Chance", value: d.precipProbPct !== null ? `${d.precipProbPct}%` : "—", cls: "text-accent-bright" },
+            { label: "Liquid QPF", value: d.precipIn !== null ? `${d.precipIn.toFixed(2)}"` : "—", cls: "text-accent" },
+            { label: "Snowfall", value: d.snowfallIn !== null ? `${d.snowfallIn.toFixed(1)}"` : "—", cls: "text-teal-bright" },
+          ]
+        : metric === "wind"
+          ? [
+              { label: "Sustained", value: d.windMph !== null ? `${d.windCompass} ${d.windMph.toFixed(0)} mph` : "—", cls: "text-teal-bright" },
+              { label: "Gusts", value: d.windGustMph !== null ? `${d.windGustMph.toFixed(0)} mph` : "—", cls: "text-amber-bright" },
+            ]
+          : [
+              { label: "Cloud Cover", value: d.cloudCoverPct !== null ? `${d.cloudCoverPct}%` : "—", cls: "text-text" },
+              { label: "Humidity", value: d.humidityPct !== null ? `${d.humidityPct}%` : "—", cls: "text-accent-bright" },
+            ];
 
   return (
-    <div className="rounded-lg border border-slate-700 bg-slate-950/95 px-3 py-2 text-xs shadow-xl">
-      <div className="flex items-center justify-between gap-4 border-b border-slate-800 pb-1">
-        <span className="font-mono font-semibold text-slate-200">
-          {d.fullTime}
-        </span>
-        <span className="text-[11px] text-slate-400">{d.condition}</span>
+    <div className="rounded-xl border border-border-strong bg-surface px-3 py-2 text-xs shadow-lg">
+      <div className="flex items-center justify-between gap-4 border-b border-border pb-1">
+        <span className="num font-semibold text-text">{d.fullTime}</span>
+        <span className="text-[11px] text-muted">{d.condition}</span>
       </div>
-      <div className="mt-1.5 space-y-1 font-mono text-[11px]">
-        {metric === "temp" && (
-          <>
-            <TooltipRow label="Temp" value={d.tempF !== null ? `${d.tempF.toFixed(1)}°F` : "—"} color="text-amber-300" />
-            <TooltipRow label="Feels Like" value={d.feelsLikeF !== null ? `${d.feelsLikeF.toFixed(1)}°F` : "—"} color="text-sky-300" />
-            <TooltipRow label="Dewpoint" value={d.dewpointF !== null ? `${d.dewpointF.toFixed(1)}°F` : "—"} color="text-emerald-300" />
-          </>
-        )}
-        {metric === "precip" && (
-          <>
-            <TooltipRow label="Chance" value={d.precipProbPct !== null ? `${d.precipProbPct}%` : "—"} color="text-sky-300" />
-            <TooltipRow label="Liquid QPF" value={d.precipIn !== null ? `${d.precipIn.toFixed(2)}"` : "—"} color="text-sky-400" />
-            <TooltipRow label="Snowfall" value={d.snowfallIn !== null ? `${d.snowfallIn.toFixed(1)}"` : "—"} color="text-cyan-300" />
-          </>
-        )}
-        {metric === "wind" && (
-          <>
-            <TooltipRow label="Sustained" value={d.windMph !== null ? `${d.windCompass} ${d.windMph.toFixed(0)} mph` : "—"} color="text-cyan-300" />
-            <TooltipRow label="Gusts" value={d.windGustMph !== null ? `${d.windGustMph.toFixed(0)} mph` : "—"} color="text-amber-300" />
-          </>
-        )}
-        {metric === "clouds" && (
-          <>
-            <TooltipRow label="Cloud Cover" value={d.cloudCoverPct !== null ? `${d.cloudCoverPct}%` : "—"} color="text-slate-200" />
-            <TooltipRow label="Humidity" value={d.humidityPct !== null ? `${d.humidityPct}%` : "—"} color="text-sky-300" />
-          </>
-        )}
+      <div className="num mt-1.5 space-y-1 text-[11px]">
+        {rows.map((r) => (
+          <div key={r.label} className="flex items-center justify-between gap-4">
+            <span className="text-muted">{r.label}</span>
+            <span className={`font-semibold ${r.cls}`}>{r.value}</span>
+          </div>
+        ))}
       </div>
-    </div>
-  );
-}
-
-function TooltipRow({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: string;
-  color: string;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <span className="text-slate-400">{label}</span>
-      <span className={`font-semibold ${color}`}>{value}</span>
     </div>
   );
 }

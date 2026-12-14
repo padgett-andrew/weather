@@ -13,12 +13,12 @@ interface AlertBannerProps {
 function severityStyle(severity: string): string {
   const s = severity.toLowerCase();
   if (s === "extreme" || s === "severe") {
-    return "border-rose-500/50 bg-rose-950/50 text-rose-200";
+    return "border-rose/35 bg-rose-soft text-rose-bright";
   }
   if (s === "moderate") {
-    return "border-amber-500/50 bg-amber-950/40 text-amber-200";
+    return "border-amber/35 bg-amber-soft text-amber-bright";
   }
-  return "border-sky-500/40 bg-sky-950/40 text-sky-200";
+  return "border-accent/30 bg-accent-soft text-accent-bright";
 }
 
 export function AlertBanner({ alerts, degradedSources }: AlertBannerProps) {
@@ -33,18 +33,20 @@ export function AlertBanner({ alerts, degradedSources }: AlertBannerProps) {
         return (
           <div
             key={alert.id}
-            className={`rounded-xl border px-4 py-3 ${severityStyle(alert.severity)}`}
+            className={`rounded-2xl border px-4 py-3 ${severityStyle(alert.severity)}`}
           >
             <button
               type="button"
               onClick={() => setExpandedId(isOpen ? null : alert.id)}
-              className="flex w-full items-center justify-between gap-3 text-left"
+              className="flex w-full cursor-pointer items-center justify-between gap-3 text-left"
             >
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0" />
-                <span className="font-semibold">{alert.event}</span>
+                <span className="font-display text-sm font-semibold">
+                  {alert.event}
+                </span>
                 {alert.expires && (
-                  <span className="font-mono text-xs opacity-80">
+                  <span className="num text-xs opacity-80">
                     until {formatClockTime(alert.expires)}
                   </span>
                 )}
@@ -56,13 +58,17 @@ export function AlertBanner({ alerts, degradedSources }: AlertBannerProps) {
               )}
             </button>
             {isOpen && (
-              <div className="mt-3 space-y-2 border-t border-white/10 pt-3 text-xs leading-relaxed opacity-90">
-                {alert.headline && <p className="font-medium">{alert.headline}</p>}
+              <div className="mt-3 space-y-2 border-t border-border pt-3 text-xs leading-relaxed text-text-secondary">
+                {alert.headline && (
+                  <p className="font-semibold text-text">{alert.headline}</p>
+                )}
                 {alert.description && (
                   <p className="whitespace-pre-line">{alert.description}</p>
                 )}
                 {alert.instruction && (
-                  <p className="font-medium">Action: {alert.instruction}</p>
+                  <p className="font-medium text-text">
+                    Action: {alert.instruction}
+                  </p>
                 )}
               </div>
             )}
@@ -71,12 +77,10 @@ export function AlertBanner({ alerts, degradedSources }: AlertBannerProps) {
       })}
 
       {degradedSources.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-950/20 px-3 py-2 text-xs text-amber-200/90">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-          <span className="font-medium">Partial data:</span>
-          <span className="text-amber-200/75">
-            {degradedSources.join(" · ")}
-          </span>
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber/30 bg-amber-soft px-3.5 py-2 text-xs text-amber-bright">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span className="font-semibold">Partial upstream data:</span>
+          <span className="opacity-90">{degradedSources.join(" · ")}</span>
         </div>
       )}
     </div>

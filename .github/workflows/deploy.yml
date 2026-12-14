@@ -1,0 +1,77 @@
+name: Deploy Cloudflare Worker
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: deploy-weather-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Verify & Deploy (weather.apadgett.com)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://weather.apadgett.com
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Validate Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN secret. Add it in GitHub repository/environment settings."
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Missing CLOUDFLARE_ACCOUNT_ID secret or variable. Add it in GitHub repository/environment settings."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify sizes, types & unit tests
+        run: |
+          npm run check:sizes
+          npm run typecheck
+          npm test
+
+      - name: Build & deploy OpenNext Cloudflare Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm run cf:build
+          npx wrangler deploy
+
+      - name: Post-deploy /api/health smoke check
+        run: |
+          for i in 1 2 3 4 5; do
+            STATUS=$(curl -sS -o /dev/null -w "%{http_code}" https://weather.apadgett.com/api/health || true)
+            if [ "$STATUS" = "200" ]; then
+              echo "https://weather.apadgett.com/api/health responded with HTTP 200."
+              exit 0
+            fi
+            echo "Attempt $i returned HTTP $STATUS; retrying in 3s..."
+            sleep 3
+          done
+          echo "::error::Post-deploy smoke check failed for https://weather.apadgett.com/api/health (last status: $STATUS)"
+          exit 1

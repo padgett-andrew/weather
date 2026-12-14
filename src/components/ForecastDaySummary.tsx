@@ -23,32 +23,32 @@ export function ForecastDaySummary({
   const condition = describeWmoCode(day.weatherCode, true);
 
   return (
-    <div className="space-y-3 border-b border-slate-800/80 pb-3.5">
+    <div className="space-y-3 border-b border-border pb-3.5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-800 bg-slate-900/90">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-surface">
             <WeatherIcon code={day.weatherCode} className="h-6 w-6" />
           </div>
           <div>
-            <div className="text-xs font-medium text-sky-300">
+            <div className="text-xs font-medium text-accent-bright">
               {dayMeta.fullDate}
             </div>
-            <div className="text-base font-semibold text-slate-100">
+            <div className="font-display text-base font-semibold text-text">
               {condition.label}
             </div>
           </div>
         </div>
 
-        <div className="text-right font-mono">
-          <div className="flex items-baseline justify-end gap-2">
-            <span className="text-xl font-semibold text-slate-100">
+        <div className="num text-right">
+          <div className="flex items-baseline justify-end gap-1.5">
+            <span className="font-display text-xl font-semibold text-text">
               {day.tempMaxF !== null ? `${Math.round(day.tempMaxF)}°` : "—"}
             </span>
-            <span className="text-sm text-slate-400">
+            <span className="text-sm text-muted">
               / {day.tempMinF !== null ? `${Math.round(day.tempMinF)}°F` : "—"}
             </span>
           </div>
-          <div className="text-[11px] text-slate-500">
+          <div className="text-[11px] text-muted">
             Feels{" "}
             {day.feelsLikeMaxF !== null && day.feelsLikeMinF !== null
               ? `${Math.round(day.feelsLikeMinF)}°–${Math.round(day.feelsLikeMaxF)}°`
@@ -59,7 +59,7 @@ export function ForecastDaySummary({
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <DetailStat
-          icon={<Droplets className="h-3 w-3 text-sky-400" />}
+          icon={<Droplets className="h-3 w-3 text-accent-bright" />}
           label="Precip"
           value={
             day.precipProbMaxPct !== null ? `${day.precipProbMaxPct}%` : "—"
@@ -73,7 +73,7 @@ export function ForecastDaySummary({
           }
         />
         <DetailStat
-          icon={<Wind className="h-3 w-3 text-cyan-400" />}
+          icon={<Wind className="h-3 w-3 text-teal-bright" />}
           label="Wind"
           value={
             day.windMaxMph !== null
@@ -87,26 +87,22 @@ export function ForecastDaySummary({
           }
         />
         <DetailStat
-          icon={<Cloud className="h-3 w-3 text-slate-300" />}
+          icon={<Cloud className="h-3 w-3 text-muted" />}
           label="Sky / UV"
           value={
             day.cloudCoverMeanPct !== null
               ? `${day.cloudCoverMeanPct}% cloud`
               : "—"
           }
-          sub={
-            day.uvIndexMax !== null
-              ? `UV ${day.uvIndexMax.toFixed(1)}`
-              : "UV —"
-          }
+          sub={day.uvIndexMax !== null ? `UV ${day.uvIndexMax.toFixed(1)}` : "UV —"}
         />
         <DetailStat
-          icon={<Sun className="h-3 w-3 text-amber-300" />}
+          icon={<Sun className="h-3 w-3 text-amber-bright" />}
           label="Daylight"
           value={formatLocalTimeHm(day.sunrise)}
           sub={`Set ${formatLocalTimeHm(day.sunset)}`}
-          valIcon={<Sunrise className="h-2.5 w-2.5 text-amber-300/80" />}
-          subIcon={<Sunset className="h-2.5 w-2.5 text-amber-400/70" />}
+          valIcon={<Sunrise className="h-2.5 w-2.5 text-amber-bright" />}
+          subIcon={<Sunset className="h-2.5 w-2.5 text-amber" />}
         />
       </div>
     </div>
@@ -121,24 +117,24 @@ function DetailStat({
   valIcon,
   subIcon,
 }: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  sub: string;
-  valIcon?: React.ReactNode;
-  subIcon?: React.ReactNode;
+  readonly icon: React.ReactNode;
+  readonly label: string;
+  readonly value: string;
+  readonly sub: string;
+  readonly valIcon?: React.ReactNode;
+  readonly subIcon?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-slate-800/80 bg-slate-900/70 px-2.5 py-2">
-      <div className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-slate-400">
+    <div className="rounded-xl border border-border bg-surface px-2.5 py-2">
+      <div className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-muted">
         {icon}
         <span>{label}</span>
       </div>
-      <div className="mt-1 flex items-center gap-1 font-mono text-xs font-semibold text-slate-100">
+      <div className="num mt-1 flex items-center gap-1 text-xs font-semibold text-text">
         {valIcon}
         <span className="truncate">{value}</span>
       </div>
-      <div className="mt-0.5 flex items-center gap-1 truncate font-mono text-[10px] text-slate-500">
+      <div className="num mt-0.5 flex items-center gap-1 truncate text-[10px] text-muted">
         {subIcon}
         <span className="truncate">{sub}</span>
       </div>
