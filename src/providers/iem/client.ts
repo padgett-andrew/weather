@@ -10,20 +10,21 @@ export interface NexradFrame {
 
 /**
  * Iowa Environmental Mesonet (IEM) NEXRAD CONUS composite base reflectivity
+ * (`nexrad-n0r`, which clips sub-5 dBZ clear-air ground clutter)
  * TMS/XYZ tile layers for a 50-minute animated loop (5-minute intervals).
  */
 export const NEXRAD_LOOP_FRAMES: readonly NexradFrame[] = [
-  { id: "m50m", label: "-50m", minutesAgo: 50, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m50m/{z}/{x}/{y}.png" },
-  { id: "m45m", label: "-45m", minutesAgo: 45, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m45m/{z}/{x}/{y}.png" },
-  { id: "m40m", label: "-40m", minutesAgo: 40, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m40m/{z}/{x}/{y}.png" },
-  { id: "m35m", label: "-35m", minutesAgo: 35, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m35m/{z}/{x}/{y}.png" },
-  { id: "m30m", label: "-30m", minutesAgo: 30, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m30m/{z}/{x}/{y}.png" },
-  { id: "m25m", label: "-25m", minutesAgo: 25, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m25m/{z}/{x}/{y}.png" },
-  { id: "m20m", label: "-20m", minutesAgo: 20, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m20m/{z}/{x}/{y}.png" },
-  { id: "m15m", label: "-15m", minutesAgo: 15, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m15m/{z}/{x}/{y}.png" },
-  { id: "m10m", label: "-10m", minutesAgo: 10, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m10m/{z}/{x}/{y}.png" },
-  { id: "m05m", label: "-5m", minutesAgo: 5, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m05m/{z}/{x}/{y}.png" },
-  { id: "live", label: "Live", minutesAgo: 0, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png" },
+  { id: "m50m", label: "-50m", minutesAgo: 50, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m50m/{z}/{x}/{y}.png" },
+  { id: "m45m", label: "-45m", minutesAgo: 45, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m45m/{z}/{x}/{y}.png" },
+  { id: "m40m", label: "-40m", minutesAgo: 40, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m40m/{z}/{x}/{y}.png" },
+  { id: "m35m", label: "-35m", minutesAgo: 35, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m35m/{z}/{x}/{y}.png" },
+  { id: "m30m", label: "-30m", minutesAgo: 30, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m30m/{z}/{x}/{y}.png" },
+  { id: "m25m", label: "-25m", minutesAgo: 25, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m25m/{z}/{x}/{y}.png" },
+  { id: "m20m", label: "-20m", minutesAgo: 20, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m20m/{z}/{x}/{y}.png" },
+  { id: "m15m", label: "-15m", minutesAgo: 15, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m15m/{z}/{x}/{y}.png" },
+  { id: "m10m", label: "-10m", minutesAgo: 10, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m10m/{z}/{x}/{y}.png" },
+  { id: "m05m", label: "-5m", minutesAgo: 5, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m05m/{z}/{x}/{y}.png" },
+  { id: "live", label: "Live", minutesAgo: 0, tileUrlTemplate: "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913/{z}/{x}/{y}.png" },
 ];
 
 const spcOutlookGeoJsonSchema = z.object({
