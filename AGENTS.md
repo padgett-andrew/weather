@@ -10,7 +10,7 @@ This file defines non-negotiable maintainability, modularity, reliability, and s
 - **UI modules**: Split CSS, charts/visualizations, map layers, and client components into focused feature files under `src/components/` rather than monolithic components or template literals.
 
 ## 2. Layering & Single Responsibility
-- **Routes (`src/app/api/**/route.ts`)**: Thin HTTP adapters only — validate inputs with `zod` (lat/lon bounds, allowlisted models/stations), call `src/services/` or `src/providers/`, set appropriate `Cache-Control` headers, and return JSON. Do not put meteorological math, ensemble aggregation, or upstream payload parsing in route handlers.
+- **Routes (`src/app/api/**/route.ts`) & Server (`src/server/`)**: Thin Web-standard `Response` HTTP adapters wired into Hono (`src/server/app.ts`, deployed via `src/server/worker.ts` on Cloudflare Workers and `src/server/node.ts` in Docker) — validate inputs with `zod` (lat/lon bounds, allowlisted models/stations), call `src/services/` or `src/providers/`, set appropriate `Cache-Control` headers, and return JSON. Do not put meteorological math, ensemble aggregation, or upstream payload parsing in route handlers.
 - **Providers (`src/providers/`)**: Isolate each external weather API in its own adapter module (e.g., `open-meteo/`, `nws/`, `iem/`, `synoptic/`):
   - Every upstream request must set an explicit timeout (`AbortSignal.timeout`) and, where required (e.g., `api.weather.gov`), an identifying `User-Agent` header.
   - Validate/normalize upstream responses defensively (`zod` or strict parsers) so upstream schema quirks fail gracefully.
@@ -21,15 +21,17 @@ This file defines non-negotiable maintainability, modularity, reliability, and s
 ## 3. Caching, Performance & Runtime Compatibility
 - **Upstream caching**: Cache external weather API responses with source-appropriate TTLs (e.g., 3–5 min for observations/alerts/radar, 15–30 min for NWP models/ensembles/AFDs) to respect free-tier rate limits and keep responses fast. On Cloudflare Workers, rely on HTTP `Cache-Control` headers (`s-maxage`, `stale-while-revalidate`) and/or Cloudflare's Cache API (`caches.default`) rather than ephemeral module-level in-memory `Map`s alone.
 - **Concurrency**: Fetch independent upstream providers and client endpoints concurrently (`Promise.allSettled`) rather than in serial waterfalls.
-- **Cloudflare Workers & SSR compatibility**:
-  - Keep Worker-bundled code (`src/`) free of Node-only APIs (`fs`, `child_process`, native binaries, etc.); place CLI/CI helper scripts in top-level `scripts/`.
-  - Isolate browser-only libraries (e.g., `leaflet`, `window`, `document`) in `"use client"` components loaded via `next/dynamic(..., { ssr: false })` so Worker SSR never crashes.
+- **Cloudflare Workers, SolidJS 2.0 & Design System compatibility**:
+  - Keep Worker-bundled code (`src/`, excluding `src/server/node.ts`) free of Node-only APIs (`fs`, `child_process`, native binaries, etc.); place CLI/CI helper scripts in top-level `scripts/`.
+  - Lazily load browser-only libraries (e.g., `leaflet`) via Solid `lazy()` (`RadarMapInner.tsx`) to keep the initial client bundle small.
+  - Follow SolidJS 2.0 rules: never destructure props, use `createEffect(compute, apply)`, `<Errored>` / `<Loading>` boundaries, and string ARIA booleans (`"true"` / `"false"`).
+  - Consume design tokens, self-hosted fonts, `theme-init.js`, and shared UI primitives (`Sheet`, `Badge`, `ThemeProvider`) from [`@apadgett/design`](https://github.com/padgett-andrew/padgett-design) (`data-accent="cerulean"` on `<html>`). Never duplicate base sanctuary tokens locally—update `@apadgett/design` and bump its tag in `package.json`.
   - Reuse per-request storage/DB connections if persistence is added later.
 
 ## 4. Security & Environment Hygiene
 - Never commit `.env`, `.env.*`, or `.dev.vars` files (only `.env.example` templates).
 - Validate all user-supplied inputs (coordinates, station IDs, model names) against strict schemas/allowlists. Never proxy arbitrary external URLs (SSRF prevention).
-- Include baseline security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`) in `next.config.ts`. If a Content-Security-Policy is added later, explicitly allowlist radar and basemap tile hosts (e.g., `mesonet.agron.iastate.edu`) in `img-src`.
+- Include baseline security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`) in `src/server/app.ts` and `src/server/worker.ts`. If a Content-Security-Policy is added later, explicitly allowlist radar and basemap tile hosts (e.g., `mesonet.agron.iastate.edu`) in `img-src`.
 - Apply rate limiting via Cloudflare WAF / Worker Rate Limiting rules on any public or LLM-backed endpoints rather than in-memory counters.
 
 ## 5. Testing & Required Verification Before Completing Work

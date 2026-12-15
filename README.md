@@ -7,7 +7,7 @@ A self-hosted, personal-use meteorological web app focused on **Minneapolis, MN*
 - **Twin Cities METAR Strip:** Live observations across `KMSP` (primary) and metro relievers (`KMIC`, `KSTP`, `KFCM`) with metro temperature spread (`ΔT`), peak gusts, and active NWS MPX alerts.
 - **"Why This Forecast?" PoP Deconstruction:** Separates ensemble member agreement (`%` of GEFS + ECMWF + ICON members with measurable precip) from conditional wet-member intensity (`P50` / `P90`), convective vs. stratiform signal (`CAPE`, `showers` vs. `rain`), and 6-hour MSLP pressure trend.
 - **NWS MPX Area Forecast Discussion Reader:** Parsed tabs for `.KEY MESSAGES`, `.SHORT TERM`, `.LONG TERM`, `.AVIATION`, and raw text with forecaster signature.
-- **72h Ensemble Spread (P10 / P50 / P90):** Recharts fan chart toggling between cumulative snowfall and liquid-equivalent QPF alongside hourly member agreement.
+- **72h Ensemble Spread (P10 / P50 / P90):** Interactive SVG fan chart toggling between cumulative snowfall and liquid-equivalent QPF alongside hourly member agreement.
 - **Winter Storm Reality Check:** Implied snow-to-liquid ratio (SLR), 850 hPa temperature vs. surface temperature profile with `0°C` reference line, minimum freezing level, rain/snow/freezing-rain risk, and 12-hour black-ice refreeze alerts.
 - **Interactive KMPX NEXRAD Radar & Convective Map:** 50-minute animated IEM NEXRAD base reflectivity loop, SPC Day 1 convective outlook polygons, active NWS alert polygons, and recent Local Storm Reports.
 - **Multi-Model Comparison:** Side-by-side table and hourly overlay chart for NOAA NBM, NOAA HRRR, GFS, ECMWF IFS, and ICON.
@@ -50,7 +50,7 @@ All settings are read at container runtime — you do **not** need to rebuild th
 ### 3. Home-Server LAN Notes (GPS, Reverse Proxy & Iframes)
 
 - **Browser GPS over LAN HTTP:** Modern browsers restrict `navigator.geolocation` ("Use My Location") to `localhost` or `HTTPS`. When accessing your server over plain HTTP on a LAN IP (e.g., `http://192.168.1.50:3000`), use **Change Location** (manual US city search + favorites saved in browser `localStorage`) or place the container behind a local HTTPS reverse proxy (Caddy, Nginx, Traefik, or Tailscale Serve).
-- **Embedding in Dashboards (Home Assistant / Homarr):** Baseline security headers in `next.config.ts` include `X-Frame-Options: DENY` to prevent clickjacking. If you intentionally want to embed the dashboard in a private LAN iframe, adjust that header in `next.config.ts` and rebuild the image.
+- **Embedding in Dashboards (Home Assistant / Homarr):** Baseline security headers in `src/server/app.ts` and `src/server/worker.ts` include `X-Frame-Options: DENY` to prevent clickjacking. If you intentionally want to embed the dashboard in a private LAN iframe, adjust that header and rebuild the image.
 - **Healthcheck Endpoint:** `GET /api/health` returns HTTP `200` with `Cache-Control: no-store` and zero external upstream API calls. The Docker `HEALTHCHECK` probes it automatically every 30 seconds.
 
 ### 4. Common Operations
@@ -74,10 +74,10 @@ Convenience npm scripts are also provided: `npm run docker:build`, `npm run dock
 
 ## Stack
 
-- **Next.js 15** (App Router, `output: "standalone"`, TypeScript) + **Tailwind CSS v4**
-- **Docker** (`node:22-alpine` multi-stage build, non-root runtime) + optional **Cloudflare Workers** (`@opennextjs/cloudflare` + `wrangler`)
-- **Recharts** + **Leaflet** (dynamically loaded client-side)
-- **Vitest** (fixture-based unit tests, no live API dependencies)
+- **SolidJS 2.0** (`solid-js`, `@solidjs/web`) + **Vite 8** + **Tailwind CSS v4** + **[`@apadgett/design`](https://github.com/padgett-andrew/padgett-design)** (`data-accent="cerulean"`, shared Warm Midnight Sanctuary / Alabaster Linen tokens, self-hosted fonts, `public/theme-init.js`, and SolidJS UI primitives)
+- **Hono** API router (`src/server/app.ts`) running natively on **Cloudflare Workers** (`@cloudflare/vite-plugin` + `wrangler`) and **Docker / Node** (`@hono/node-server` in `src/server/node.ts`, `node:22-alpine` multi-stage build, non-root runtime)
+- **Custom SolidJS SVG Charts** (`src/components/charts/SvgCharts.tsx`) + **Leaflet** (lazily loaded via Solid `lazy()`) + zero-dependency Lucide SVG icons (`src/components/ui/Icons.tsx`)
+- **Vitest 5** (fixture-based unit tests, no live API dependencies)
 
 ## Local Development & Verification
 
