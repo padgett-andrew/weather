@@ -134,7 +134,7 @@ export function RadarMap(props: RadarMapProps) {
       <Show when={props.convective && props.convective.localStormReports.length > 0}>
         <div class="border-t border-border/60 pt-4">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Recent Local Storm Reports (24h, ~100 mi radius)
+            Recent Local Storm Reports (24h, 100 mi radius)
           </div>
           <ul class="mt-2 max-h-40 divide-y divide-border/50 overflow-y-auto text-xs text-text-secondary">
             <For each={props.convective!.localStormReports.slice(0, 8)}>
@@ -144,7 +144,9 @@ export function RadarMap(props: RadarMapProps) {
                     <strong class="text-amber-bright">{r.type}</strong>
                     {r.magnitude ? ` (${r.magnitude})` : ""} — {r.location}
                   </span>
-                  <span class="num shrink-0 text-[11px] text-muted">{r.validAt ?? ""}</span>
+                  <span class="num shrink-0 text-[11px] text-muted">
+                    {formatLsrTime(r.validAt, props.location.timezone)}
+                  </span>
                 </li>
               )}
             </For>
@@ -153,6 +155,23 @@ export function RadarMap(props: RadarMapProps) {
       </Show>
     </section>
   );
+}
+
+function formatLsrTime(iso: string | null, timeZone: string): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+    }).format(new Date(ms));
+  } catch {
+    return iso;
+  }
 }
 
 function LayerToggle(props: {

@@ -91,6 +91,25 @@ const spcPointSchema = z.object({
     .optional(),
 });
 
+export const LSR_RADIUS_MILES = 100;
+
+const EARTH_RADIUS_MILES = 3958.7613;
+
+export function haversineMiles(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_RADIUS_MILES * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
 export interface LocalStormReport {
   readonly type: string;
   readonly magnitude: string | null;
@@ -99,6 +118,7 @@ export interface LocalStormReport {
   readonly remark: string | null;
   readonly lat: number | null;
   readonly lon: number | null;
+  readonly distanceMiles?: number;
 }
 
 export interface SpcDayOutlookSummary {
@@ -125,11 +145,6 @@ export async function fetchIemConvectiveContext(
   const fetchedAt = new Date().toISOString();
   const degradedSources: string[] = [];
 
-  const west = (lon - 1.6).toFixed(2);
-  const east = (lon + 1.6).toFixed(2);
-  const south = (lat - 1.2).toFixed(2);
-  const north = (lat + 1.2).toFixed(2);
-
   const [pointRes, geoRes, lsrRes] = await Promise.allSettled([
     fetchJson(
       "iem:spc-point",
@@ -143,7 +158,7 @@ export async function fetchIemConvectiveContext(
     ),
     fetchJson(
       "iem:lsr",
-      `https://mesonet.agron.iastate.edu/geojson/lsr.geojson?west=${west}&east=${east}&south=${south}&north=${north}&hours=24`,
+      "https://mesonet.agron.iastate.edu/geojson/lsr.geojson?hours=24",
       { timeoutMs: 7000 }
     ),
   ]);
@@ -188,22 +203,41 @@ export async function fetchIemConvectiveContext(
   if (lsrRes.status === "fulfilled") {
     const parsed = lsrGeoJsonSchema.safeParse(lsrRes.value);
     if (parsed.success) {
-      for (const f of parsed.data.features.slice(0, 25)) {
+      const nearby: LocalStormReport[] = [];
+      for (const f of parsed.data.features) {
+        const featureLat = f.geometry?.coordinates[1];
+        const featureLon = f.geometry?.coordinates[0];
+        if (featureLat === undefined || featureLon === undefined) continue;
+
+        const distanceMiles = haversineMiles(lat, lon, featureLat, featureLon);
+        if (distanceMiles > LSR_RADIUS_MILES) continue;
+
         const p = f.properties;
         const mag =
           p.magnitude !== null && p.magnitude !== undefined && String(p.magnitude) !== ""
             ? `${p.magnitude}${p.unit ? ` ${p.unit}` : ""}`
             : null;
-        localStormReports.push({
+        nearby.push({
           type: p.typetext ?? "Report",
           magnitude: mag,
-          location: [p.city, p.county, p.state].filter(Boolean).join(", ") || "Twin Cities area",
+          location: [p.city, p.county, p.state].filter(Boolean).join(", ") || "Nearby",
           validAt: p.valid ?? null,
           remark: p.remark ?? null,
-          lat: f.geometry?.coordinates[1] ?? null,
-          lon: f.geometry?.coordinates[0] ?? null,
+          lat: featureLat,
+          lon: featureLon,
+          distanceMiles: Math.round(distanceMiles),
         });
       }
+
+      nearby.sort((a, b) => {
+        const ta = a.validAt ? Date.parse(a.validAt) : Number.NaN;
+        const tb = b.validAt ? Date.parse(b.validAt) : Number.NaN;
+        const safeA = Number.isFinite(ta) ? ta : -Infinity;
+        const safeB = Number.isFinite(tb) ? tb : -Infinity;
+        return safeB - safeA;
+      });
+
+      localStormReports.push(...nearby.slice(0, 25));
     }
   } else {
     degradedSources.push(
