@@ -41,9 +41,9 @@ export interface WeatherSvgChartProps {
 export function WeatherSvgChart(props: WeatherSvgChartProps) {
   const [hoverIdx, setHoverIdx] = createSignal<number | null>(null);
 
-  const width = 640;
+  const width = 880;
   const height = () => props.height ?? 240;
-  const pad = { top: 14, right: 16, bottom: 28, left: 42 };
+  const pad = { top: 14, right: 18, bottom: 28, left: 52 };
   const plotW = width - pad.left - pad.right;
   const plotH = () => height() - pad.top - pad.bottom;
 
@@ -165,7 +165,13 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
   };
 
   const formatTick = (v: number) => {
-    const rounded = Math.abs(v) >= 10 ? Math.round(v) : Number(v.toFixed(1));
+    const { min, max } = bounds();
+    const step = Math.abs(max - min) / 4;
+    let decimals = 0;
+    if (step < 0.02) decimals = 3;
+    else if (step < 0.2) decimals = 2;
+    else if (step < 2) decimals = 1;
+    const rounded = decimals === 0 ? Math.round(v) : Number(v.toFixed(decimals));
     return `${rounded}${props.yUnit ?? ""}`;
   };
 
@@ -196,7 +202,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
                 y={tick.y + 3.5}
                 text-anchor="end"
                 fill="var(--pd-color-chart-axis)"
-                font-size="10"
+                font-size="11"
                 class="num"
               >
                 {formatTick(tick.val)}
@@ -310,7 +316,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
               y={height() - 6}
               text-anchor={idx === 0 ? "start" : idx === props.labels.length - 1 ? "end" : "middle"}
               fill="var(--pd-color-chart-axis)"
-              font-size="10"
+              font-size="11"
             >
               {props.labels[idx]}
             </text>
