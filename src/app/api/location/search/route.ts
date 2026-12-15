@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { searchUsLocations } from "@/providers/open-meteo/geocoding";
 import { withJsonRouteCache } from "@/services/server-cache";
@@ -9,7 +8,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const parsed = querySchema.safeParse(searchParams.get("q") ?? "");
   if (!parsed.success) {
-    return NextResponse.json(
+    return Response.json(
       { error: "Query must be 2–80 characters." },
       { status: 400 }
     );
@@ -27,7 +26,7 @@ export async function GET(request: Request) {
       })
     );
 
-    return NextResponse.json(payload, {
+    return Response.json(payload, {
       headers: {
         "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
         "X-Cache": cacheStatus,
@@ -35,6 +34,6 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Geocoding failed";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return Response.json({ error: message }, { status: 502 });
   }
 }

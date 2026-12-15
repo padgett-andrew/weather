@@ -30,15 +30,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Cache Next.js build artifacts
-        uses: actions/cache@v4
-        with:
-          path: .next/cache
-          key: nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**/*') }}
-          restore-keys: |
-            nextjs-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
-            nextjs-${{ runner.os }}-
-
       - name: Enforce file size limits (AGENTS.md)
         run: npm run check:sizes
 
@@ -48,7 +39,7 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      - name: Build Next.js & Cloudflare Workers dry-run
+      - name: Build Vite & Cloudflare Workers dry-run
         run: npm run cf:dry-run
 
       - name: Verify Docker image build

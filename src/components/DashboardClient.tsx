@@ -1,19 +1,5 @@
-"use client";
-
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  MINNEAPOLIS_LOCATION,
-  type LocationConfig,
-} from "@/lib/config/locations";
-import {
-  type AfdApiResponse,
-  type ClimateApiResponse,
-  type ConvectiveApiResponse,
-  type EnsembleApiResponse,
-  type ForecastApiResponse,
-  type ModelsApiResponse,
-  type ObservationsApiResponse,
-} from "@/lib/types/dashboard";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { MINNEAPOLIS_LOCATION, type LocationConfig } from "@/lib/config/locations";
 import {
   buildAfdExplainer,
   buildDewPointExplainer,
@@ -23,6 +9,15 @@ import {
   buildThermalSlrExplainer,
   type MeteorologyExplainer,
 } from "@/lib/explainers";
+import type {
+  AfdApiResponse,
+  ClimateApiResponse,
+  ConvectiveApiResponse,
+  EnsembleApiResponse,
+  ForecastApiResponse,
+  ModelsApiResponse,
+  ObservationsApiResponse,
+} from "@/lib/types/dashboard";
 import { buildWeatherNuanceSnapshot } from "@/services/nuance-synthesis";
 import { AfdViewer } from "./AfdViewer";
 import { AiInterpreter } from "./AiInterpreter";
@@ -63,81 +58,61 @@ function readStored<T>(key: string, fallback: T): T {
 }
 
 export function DashboardClient() {
-  const [activeTab, setActiveTab] = useState<WeatherTab>("today");
-  const handleSelectTab = useCallback((tab: WeatherTab) => {
+  const [activeTab, setActiveTab] = createSignal<WeatherTab>("today");
+  const handleSelectTab = (tab: WeatherTab) => {
     setActiveTab(tab);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "instant" });
     }
-  }, []);
-  const [locationSheetOpen, setLocationSheetOpen] = useState(false);
-  const [activeExplainer, setActiveExplainer] =
-    useState<MeteorologyExplainer | null>(null);
+  };
 
-  const [activeLocation, setActiveLocation] = useState<LocationConfig>(
-    MINNEAPOLIS_LOCATION
+  const [locationSheetOpen, setLocationSheetOpen] = createSignal(false);
+  const [activeExplainer, setActiveExplainer] = createSignal<MeteorologyExplainer | null>(null);
+
+  const initialFavs = readStored<LocationConfig[]>(FAVORITES_KEY, [MINNEAPOLIS_LOCATION]);
+  const initialLoc = readStored<LocationConfig>(ACTIVE_LOC_KEY, MINNEAPOLIS_LOCATION);
+
+  const [activeLocation, setActiveLocation] = createSignal<LocationConfig>(
+    initialLoc && typeof initialLoc.lat === "number" ? initialLoc : MINNEAPOLIS_LOCATION
   );
-  const [favorites, setFavorites] = useState<LocationConfig[]>([
-    MINNEAPOLIS_LOCATION,
-  ]);
-  const [hydratedPrefs, setHydratedPrefs] = useState(false);
-
-  const [observations, setObservations] =
-    useState<ObservationsApiResponse | null>(null);
-  const [forecast, setForecast] = useState<ForecastApiResponse | null>(null);
-  const [ensemble, setEnsemble] = useState<EnsembleApiResponse | null>(null);
-  const [models, setModels] = useState<ModelsApiResponse | null>(null);
-  const [afd, setAfd] = useState<AfdApiResponse | null>(null);
-  const [convective, setConvective] = useState<ConvectiveApiResponse | null>(
-    null
+  const [favorites, setFavorites] = createSignal<LocationConfig[]>(
+    Array.isArray(initialFavs) && initialFavs.length > 0 ? initialFavs : [MINNEAPOLIS_LOCATION]
   );
-  const [climate, setClimate] = useState<ClimateApiResponse | null>(null);
-  const [clientErrors, setClientErrors] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [lastRefreshed, setLastRefreshed] = useState<string | null>(null);
 
-  useEffect(() => {
-    const savedFavs = readStored<LocationConfig[]>(FAVORITES_KEY, [
-      MINNEAPOLIS_LOCATION,
-    ]);
-    const savedActive = readStored<LocationConfig>(
-      ACTIVE_LOC_KEY,
-      MINNEAPOLIS_LOCATION
-    );
-    if (Array.isArray(savedFavs) && savedFavs.length > 0) {
-      setFavorites(savedFavs);
-    }
-    if (savedActive && typeof savedActive.lat === "number") {
-      setActiveLocation(savedActive);
-    }
-    setHydratedPrefs(true);
-  }, []);
+  const [observations, setObservations] = createSignal<ObservationsApiResponse | null>(null);
+  const [forecast, setForecast] = createSignal<ForecastApiResponse | null>(null);
+  const [ensemble, setEnsemble] = createSignal<EnsembleApiResponse | null>(null);
+  const [models, setModels] = createSignal<ModelsApiResponse | null>(null);
+  const [afd, setAfd] = createSignal<AfdApiResponse | null>(null);
+  const [convective, setConvective] = createSignal<ConvectiveApiResponse | null>(null);
+  const [climate, setClimate] = createSignal<ClimateApiResponse | null>(null);
+  const [clientErrors, setClientErrors] = createSignal<string[]>([]);
+  const [loading, setLoading] = createSignal(true);
+  const [lastRefreshed, setLastRefreshed] = createSignal<string | null>(null);
 
-  const handleSelectLocation = useCallback((loc: LocationConfig) => {
+  const handleSelectLocation = (loc: LocationConfig) => {
     setActiveLocation(loc);
     try {
       window.localStorage.setItem(ACTIVE_LOC_KEY, JSON.stringify(loc));
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage errors
     }
-  }, []);
+  };
 
-  const handleToggleFavorite = useCallback((loc: LocationConfig) => {
+  const handleToggleFavorite = (loc: LocationConfig) => {
     setFavorites((prev) => {
       const exists = prev.some((f) => f.id === loc.id);
-      const next = exists
-        ? prev.filter((f) => f.id !== loc.id)
-        : [...prev, loc];
+      const next = exists ? prev.filter((f) => f.id !== loc.id) : [...prev, loc];
       try {
         window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
       } catch {
-        // Ignore storage quota errors
+        // Ignore storage errors
       }
       return next;
     });
-  }, []);
+  };
 
-  const loadAll = useCallback(async (loc: LocationConfig) => {
+  async function loadAll(loc: LocationConfig) {
     setLoading(true);
     const errors: string[] = [];
 
@@ -155,30 +130,15 @@ export function DashboardClient() {
       climParams.set("station", loc.stations[0].id);
     }
 
-    const [obsRes, fcRes, ensRes, modRes, afdRes, convRes, climRes] =
-      await Promise.allSettled([
-        fetchEndpoint<ObservationsApiResponse>(
-          `/api/weather/observations?${obsParams.toString()}`
-        ),
-        fetchEndpoint<ForecastApiResponse>(
-          `/api/weather/forecast?${coordParams.toString()}`
-        ),
-        fetchEndpoint<EnsembleApiResponse>(
-          `/api/weather/ensemble?${coordParams.toString()}`
-        ),
-        fetchEndpoint<ModelsApiResponse>(
-          `/api/weather/models?${coordParams.toString()}`
-        ),
-        fetchEndpoint<AfdApiResponse>(
-          `/api/weather/afd?office=${encodeURIComponent(loc.nwsOffice)}`
-        ),
-        fetchEndpoint<ConvectiveApiResponse>(
-          `/api/weather/convective?${coordParams.toString()}`
-        ),
-        fetchEndpoint<ClimateApiResponse>(
-          `/api/weather/climate?${climParams.toString()}`
-        ),
-      ]);
+    const [obsRes, fcRes, ensRes, modRes, afdRes, convRes, climRes] = await Promise.allSettled([
+      fetchEndpoint<ObservationsApiResponse>(`/api/weather/observations?${obsParams.toString()}`),
+      fetchEndpoint<ForecastApiResponse>(`/api/weather/forecast?${coordParams.toString()}`),
+      fetchEndpoint<EnsembleApiResponse>(`/api/weather/ensemble?${coordParams.toString()}`),
+      fetchEndpoint<ModelsApiResponse>(`/api/weather/models?${coordParams.toString()}`),
+      fetchEndpoint<AfdApiResponse>(`/api/weather/afd?office=${encodeURIComponent(loc.nwsOffice)}`),
+      fetchEndpoint<ConvectiveApiResponse>(`/api/weather/convective?${coordParams.toString()}`),
+      fetchEndpoint<ClimateApiResponse>(`/api/weather/climate?${climParams.toString()}`),
+    ]);
 
     if (obsRes.status === "fulfilled") setObservations(obsRes.value);
     else errors.push("Observations API failed");
@@ -198,121 +158,122 @@ export function DashboardClient() {
     setClientErrors(errors);
     setLastRefreshed(new Date().toISOString());
     setLoading(false);
-  }, []);
+  }
 
-  useEffect(() => {
-    if (!hydratedPrefs) return;
-    void loadAll(activeLocation);
-  }, [hydratedPrefs, activeLocation, loadAll]);
-
-  const degradedSources = useMemo(
-    () => [
-      ...clientErrors,
-      ...(observations?.degradedSources ?? []),
-      ...(forecast?.degradedSources ?? []),
-      ...(ensemble?.degradedSources ?? []),
-      ...(models?.degradedSources ?? []),
-      ...(afd?.degradedSources ?? []),
-      ...(convective?.degradedSources ?? []),
-      ...(climate?.degradedSources ?? []),
-    ],
-    [clientErrors, observations, forecast, ensemble, models, afd, convective, climate]
+  createEffect(
+    () => activeLocation(),
+    (loc) => {
+      void loadAll(loc);
+    }
   );
 
-  const primaryObsTempF = useMemo(() => {
-    const primary = observations?.observations.find((o) => o.role === "primary");
+  const degradedSources = createMemo(() => [
+    ...clientErrors(),
+    ...(observations()?.degradedSources ?? []),
+    ...(forecast()?.degradedSources ?? []),
+    ...(ensemble()?.degradedSources ?? []),
+    ...(models()?.degradedSources ?? []),
+    ...(afd()?.degradedSources ?? []),
+    ...(convective()?.degradedSources ?? []),
+    ...(climate()?.degradedSources ?? []),
+  ]);
+
+  const primaryObsTempF = createMemo(() => {
+    const primary = observations()?.observations.find((o) => o.role === "primary");
     return primary?.tempF ?? null;
-  }, [observations]);
+  });
 
-  const nuance = useMemo(
-    () =>
-      buildWeatherNuanceSnapshot({
-        observations,
-        forecast,
-        ensemble,
-        models,
-        climate,
-      }),
-    [observations, forecast, ensemble, models, climate]
+  const nuance = createMemo(() =>
+    buildWeatherNuanceSnapshot({
+      observations: observations(),
+      forecast: forecast(),
+      ensemble: ensemble(),
+      models: models(),
+      climate: climate(),
+    })
   );
 
-  const openPopExplainer = () =>
+  const openPopExplainer = () => {
+    const n = nuance();
     setActiveExplainer(
       buildPopRealityExplainer({
-        agreementPct: nuance.agreementPct,
-        wetMembers: nuance.wetMembers,
-        validMembers: nuance.validMembers,
-        conditionalP50In: nuance.conditionalP50In,
-        conditionalP90In: nuance.conditionalP90In,
+        agreementPct: n.agreementPct,
+        wetMembers: n.wetMembers,
+        validMembers: n.validMembers,
+        conditionalP50In: n.conditionalP50In,
+        conditionalP90In: n.conditionalP90In,
       })
     );
+  };
 
-  const openDewPointExplainer = () =>
+  const openDewPointExplainer = () => {
+    const n = nuance();
     setActiveExplainer(
       buildDewPointExplainer({
-        dewpointF: nuance.dewPointComfort.dewpointF,
-        comfortLabel: nuance.dewPointComfort.label,
+        dewpointF: n.dewPointComfort.dewpointF,
+        comfortLabel: n.dewPointComfort.label,
       })
     );
+  };
 
-  const openModelsExplainer = () =>
+  const openModelsExplainer = () => {
+    const n = nuance();
     setActiveExplainer(
       buildModelConsensusExplainer({
-        label: nuance.modelConsensus.label,
-        detail: nuance.modelConsensus.detail,
+        label: n.modelConsensus.label,
+        detail: n.modelConsensus.detail,
       })
     );
+  };
 
-  const openEnsembleExplainer = () =>
+  const openEnsembleExplainer = () => {
+    const e = ensemble();
     setActiveExplainer(
       buildEnsembleSpreadExplainer({
-        totalMembers: ensemble?.totalMembers ?? 0,
-        p10: ensemble?.windows.h72.qpfIn.p10 ?? null,
-        p50: ensemble?.windows.h72.qpfIn.p50 ?? null,
-        p90: ensemble?.windows.h72.qpfIn.p90 ?? null,
+        totalMembers: e?.totalMembers ?? 0,
+        p10: e?.windows.h72.qpfIn.p10 ?? null,
+        p50: e?.windows.h72.qpfIn.p50 ?? null,
+        p90: e?.windows.h72.qpfIn.p90 ?? null,
       })
     );
+  };
 
-  const openThermalExplainer = () =>
+  const openThermalExplainer = () => {
+    const m = models();
     setActiveExplainer(
       buildThermalSlrExplainer({
-        pTypeLabel: models?.winter?.dominantPType ?? "Unavailable",
-        slr: models?.winter?.estimatedSlr ?? null,
+        pTypeLabel: m?.winter?.dominantPType ?? "Unavailable",
+        slr: m?.winter?.estimatedSlr ?? null,
       })
     );
-
-  const { name, state, nwsOffice, nexradSite } = activeLocation;
+  };
 
   return (
-    <div data-active-tab={activeTab} className="relative min-h-screen bg-bg text-text">
-      <div className="ambient-glow" />
+    <div data-active-tab={activeTab()} class="relative min-h-screen bg-bg text-text">
+      <div class="ambient-glow" />
 
       <AppHeader
-        activeTab={activeTab}
+        activeTab={activeTab()}
         onSelectTab={handleSelectTab}
-        activeLocation={activeLocation}
+        activeLocation={activeLocation()}
         onOpenLocations={() => setLocationSheetOpen(true)}
-        onRefresh={() => void loadAll(activeLocation)}
-        loading={loading}
+        onRefresh={() => void loadAll(activeLocation())}
+        loading={loading()}
       />
 
-      <main className="relative z-10 mx-auto max-w-5xl space-y-5 px-4 pb-24 pt-5 sm:px-6 md:pb-12">
-        <AlertBanner
-          alerts={observations?.alerts ?? []}
-          degradedSources={degradedSources}
-        />
+      <main class="relative z-10 mx-auto max-w-5xl space-y-5 px-4 pb-24 pt-5 sm:px-6 md:pb-12">
+        <AlertBanner alerts={observations()?.alerts ?? []} degradedSources={degradedSources()} />
 
-        {/* TAB 1: TODAY — Glanceable Nuance Hero + PoP Deconstruction + 10-Day */}
-        {activeTab === "today" && (
-          <div className="space-y-5">
+        <Show when={activeTab() === "today"}>
+          <div class="space-y-5">
             <TodayHeroCard
-              location={activeLocation}
-              observations={observations}
-              forecast={forecast}
-              climate={climate}
-              nuance={nuance}
-              lastRefreshed={lastRefreshed}
-              loading={loading}
+              location={activeLocation()}
+              observations={observations()}
+              forecast={forecast()}
+              climate={climate()}
+              nuance={nuance()}
+              lastRefreshed={lastRefreshed()}
+              loading={loading()}
               onSelectTab={handleSelectTab}
               onExplainPop={openPopExplainer}
               onExplainDewPoint={openDewPointExplainer}
@@ -321,126 +282,120 @@ export function DashboardClient() {
 
             <PanelErrorBoundary title="Why This Forecast">
               <WhyForecastCard
-                ensemble={ensemble}
-                models={models}
-                loading={loading}
+                ensemble={ensemble()}
+                models={models()}
+                loading={loading()}
                 onExplain={openPopExplainer}
               />
             </PanelErrorBoundary>
 
             <PanelErrorBoundary title="10-Day Forecast">
               <TenDayForecast
-                forecast={forecast}
-                currentTempF={primaryObsTempF}
-                loading={loading}
+                forecast={forecast()}
+                currentTempF={primaryObsTempF()}
+                loading={loading()}
               />
             </PanelErrorBoundary>
 
-            <ClimateStrip climateData={climate} />
+            <ClimateStrip climateData={climate()} />
           </div>
-        )}
+        </Show>
 
-        {/* TAB 2: RADAR — Live Animated NEXRAD + SPC/Alerts + Metro METARs */}
-        {activeTab === "radar" && (
-          <div className="space-y-5">
-            <PanelErrorBoundary title={`${nexradSite} NEXRAD Radar`}>
+        <Show when={activeTab() === "radar"}>
+          <div class="space-y-5">
+            <PanelErrorBoundary title={`${activeLocation().nexradSite} NEXRAD Radar`}>
               <RadarMap
-                location={activeLocation}
-                convective={convective}
-                alerts={observations?.alerts ?? []}
+                location={activeLocation()}
+                convective={convective()}
+                alerts={observations()?.alerts ?? []}
               />
             </PanelErrorBoundary>
 
             <PanelErrorBoundary title="Local METAR Network">
               <MetroStrip
-                locationName={name}
-                observations={observations?.observations ?? []}
-                spread={observations?.spread ?? null}
-                loading={loading}
+                locationName={activeLocation().name}
+                observations={observations()?.observations ?? []}
+                spread={observations()?.spread ?? null}
+                loading={loading()}
               />
             </PanelErrorBoundary>
           </div>
-        )}
+        </Show>
 
-        {/* TAB 3: MODELS — Deep Meteorological Workbench */}
-        {activeTab === "models" && (
-          <div className="space-y-5">
+        <Show when={activeTab() === "models"}>
+          <div class="space-y-5">
             <PanelErrorBoundary title="72h Ensemble Spread">
               <EnsembleChart
-                ensemble={ensemble}
-                loading={loading}
+                ensemble={ensemble()}
+                loading={loading()}
                 onExplain={openEnsembleExplainer}
               />
             </PanelErrorBoundary>
 
             <PanelErrorBoundary title="Multi-Model Guidance">
               <ModelComparison
-                modelsData={models}
-                loading={loading}
+                modelsData={models()}
+                loading={loading()}
                 onExplain={openModelsExplainer}
               />
             </PanelErrorBoundary>
 
             <PanelErrorBoundary title="Vertical Thermal Profile">
               <WinterRealityPanel
-                winter={models?.winter ?? null}
-                sourceModel={models?.primarySeries?.sourceModel ?? null}
-                loading={loading}
+                winter={models()?.winter ?? null}
+                sourceModel={models()?.primarySeries?.sourceModel ?? null}
+                loading={loading()}
                 onExplain={openThermalExplainer}
               />
             </PanelErrorBoundary>
           </div>
-        )}
+        </Show>
 
-        {/* TAB 4: DISCUSSION — Deterministic Synthesis + NWS AFD + AI Meteorologist */}
-        {activeTab === "discussion" && (
-          <div className="space-y-5">
+        <Show when={activeTab() === "discussion"}>
+          <div class="space-y-5">
             <DeterministicBriefingCard
-              locationLabel={`${name}, ${state} · NWS ${nwsOffice}`}
-              nuance={nuance}
+              locationLabel={`${activeLocation().name}, ${activeLocation().state} · NWS ${activeLocation().nwsOffice}`}
+              nuance={nuance()}
             />
 
-            <PanelErrorBoundary title={`NWS ${nwsOffice} Forecast Discussion`}>
+            <PanelErrorBoundary title={`NWS ${activeLocation().nwsOffice} Forecast Discussion`}>
               <AfdViewer
-                nwsOffice={nwsOffice}
-                afd={afd?.afd ?? null}
-                loading={loading}
-                onExplain={() => setActiveExplainer(buildAfdExplainer(nwsOffice))}
+                nwsOffice={activeLocation().nwsOffice}
+                afd={afd()?.afd ?? null}
+                loading={loading()}
+                onExplain={() => setActiveExplainer(buildAfdExplainer(activeLocation().nwsOffice))}
               />
             </PanelErrorBoundary>
 
             <PanelErrorBoundary title="AI Meteorologist Briefing">
               <AiInterpreter
-                location={activeLocation}
-                observations={observations}
-                ensemble={ensemble}
-                models={models}
-                afd={afd}
-                convective={convective}
-                climate={climate}
-                degradedSources={degradedSources}
-                dataLoading={loading}
+                location={activeLocation()}
+                observations={observations()}
+                ensemble={ensemble()}
+                models={models()}
+                afd={afd()}
+                convective={convective()}
+                climate={climate()}
+                degradedSources={degradedSources()}
+                dataLoading={loading()}
               />
             </PanelErrorBoundary>
           </div>
-        )}
+        </Show>
       </main>
 
-      <MobileBottomNav activeTab={activeTab} onSelectTab={handleSelectTab} />
+      <MobileBottomNav activeTab={activeTab()} onSelectTab={handleSelectTab} />
 
       <LocationSheet
-        open={locationSheetOpen}
+        open={locationSheetOpen()}
         onClose={() => setLocationSheetOpen(false)}
-        activeLocation={activeLocation}
-        favorites={favorites}
+        activeLocation={activeLocation()}
+        favorites={favorites()}
         onSelectLocation={handleSelectLocation}
         onToggleFavorite={handleToggleFavorite}
       />
 
-      <ExplainerSheet
-        explainer={activeExplainer}
-        onClose={() => setActiveExplainer(null)}
-      />
+      <ExplainerSheet explainer={activeExplainer()} onClose={() => setActiveExplainer(null)} />
     </div>
   );
 }

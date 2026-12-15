@@ -1,10 +1,9 @@
-import { NextResponse } from "next/server";
 import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return NextResponse.json(
+  return Response.json(
     {
       status: "ok",
       location: MINNEAPOLIS_LOCATION.id,

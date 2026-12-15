@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { coordinatesSchema } from "@/lib/config/locations";
 import { resolveNwsLocation } from "@/providers/nws/points";
 import { withJsonRouteCache } from "@/services/server-cache";
@@ -11,7 +10,7 @@ export async function GET(request: Request) {
   });
 
   if (!parsed.success) {
-    return NextResponse.json(
+    return Response.json(
       { error: "Coordinates must be within US bounds (lat 18..72, lon -179..-64)." },
       { status: 400 }
     );
@@ -41,7 +40,7 @@ export async function GET(request: Request) {
       })
     );
 
-    return NextResponse.json(payload, {
+    return Response.json(payload, {
       headers: {
         "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=86400",
         "X-Cache": cacheStatus,
@@ -50,6 +49,6 @@ export async function GET(request: Request) {
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Could not resolve NWS location";
-    return NextResponse.json({ error: message }, { status: 502 });
+    return Response.json({ error: message }, { status: 502 });
   }
 }

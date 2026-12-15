@@ -54,7 +54,7 @@ jobs:
           npm run typecheck
           npm test
 
-      - name: Build & deploy OpenNext Cloudflare Worker
+      - name: Build & deploy Cloudflare Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}

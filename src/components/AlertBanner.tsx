@@ -1,9 +1,7 @@
-"use client";
-
-import { useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, ShieldAlert } from "lucide-react";
-import type { ActiveAlert } from "@/providers/nws/client";
+import { createSignal, For, Show } from "solid-js";
+import { AlertTriangle, ChevronDown, ChevronUp, ShieldAlert } from "@/components/ui/Icons";
 import { formatClockTime } from "@/lib/types/dashboard";
+import type { ActiveAlert } from "@/providers/nws/client";
 
 interface AlertBannerProps {
   readonly alerts: readonly ActiveAlert[];
@@ -21,68 +19,61 @@ function severityStyle(severity: string): string {
   return "border-accent/30 bg-accent-soft text-accent-bright";
 }
 
-export function AlertBanner({ alerts, degradedSources }: AlertBannerProps) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-
-  if (alerts.length === 0 && degradedSources.length === 0) return null;
+export function AlertBanner(props: AlertBannerProps) {
+  const [expandedId, setExpandedId] = createSignal<string | null>(null);
 
   return (
-    <div className="space-y-2">
-      {alerts.map((alert) => {
-        const isOpen = expandedId === alert.id;
-        return (
-          <div
-            key={alert.id}
-            className={`rounded-2xl border px-4 py-3 ${severityStyle(alert.severity)}`}
-          >
-            <button
-              type="button"
-              onClick={() => setExpandedId(isOpen ? null : alert.id)}
-              className="flex w-full cursor-pointer items-center justify-between gap-3 text-left"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <ShieldAlert className="h-4 w-4 shrink-0" />
-                <span className="font-display text-sm font-semibold">
-                  {alert.event}
-                </span>
-                {alert.expires && (
-                  <span className="num text-xs opacity-80">
-                    until {formatClockTime(alert.expires)}
-                  </span>
-                )}
+    <Show when={props.alerts.length > 0 || props.degradedSources.length > 0}>
+      <div class="space-y-2">
+        <For each={props.alerts}>
+          {(alert) => {
+            const isOpen = () => expandedId() === alert.id;
+            return (
+              <div class={`rounded-2xl border px-4 py-3 ${severityStyle(alert.severity)}`}>
+                <button
+                  type="button"
+                  onClick={() => setExpandedId(isOpen() ? null : alert.id)}
+                  class="flex w-full cursor-pointer items-center justify-between gap-3 text-left"
+                >
+                  <div class="flex flex-wrap items-center gap-2">
+                    <ShieldAlert class="h-4 w-4 shrink-0" />
+                    <span class="font-display text-sm font-semibold">{alert.event}</span>
+                    <Show when={alert.expires}>
+                      {(exp) => (
+                        <span class="num text-xs opacity-80">until {formatClockTime(exp())}</span>
+                      )}
+                    </Show>
+                  </div>
+                  <Show when={isOpen()} fallback={<ChevronDown class="h-4 w-4 shrink-0" />}>
+                    <ChevronUp class="h-4 w-4 shrink-0" />
+                  </Show>
+                </button>
+                <Show when={isOpen()}>
+                  <div class="mt-3 space-y-2 border-t border-border pt-3 text-xs leading-relaxed text-text-secondary">
+                    <Show when={alert.headline}>
+                      <p class="font-semibold text-text">{alert.headline}</p>
+                    </Show>
+                    <Show when={alert.description}>
+                      <p class="whitespace-pre-line">{alert.description}</p>
+                    </Show>
+                    <Show when={alert.instruction}>
+                      <p class="font-medium text-text">Action: {alert.instruction}</p>
+                    </Show>
+                  </div>
+                </Show>
               </div>
-              {isOpen ? (
-                <ChevronUp className="h-4 w-4 shrink-0" />
-              ) : (
-                <ChevronDown className="h-4 w-4 shrink-0" />
-              )}
-            </button>
-            {isOpen && (
-              <div className="mt-3 space-y-2 border-t border-border pt-3 text-xs leading-relaxed text-text-secondary">
-                {alert.headline && (
-                  <p className="font-semibold text-text">{alert.headline}</p>
-                )}
-                {alert.description && (
-                  <p className="whitespace-pre-line">{alert.description}</p>
-                )}
-                {alert.instruction && (
-                  <p className="font-medium text-text">
-                    Action: {alert.instruction}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        );
-      })}
+            );
+          }}
+        </For>
 
-      {degradedSources.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber/30 bg-amber-soft px-3.5 py-2 text-xs text-amber-bright">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-          <span className="font-semibold">Partial upstream data:</span>
-          <span className="opacity-90">{degradedSources.join(" · ")}</span>
-        </div>
-      )}
-    </div>
+        <Show when={props.degradedSources.length > 0}>
+          <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-amber/30 bg-amber-soft px-3.5 py-2 text-xs text-amber-bright">
+            <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
+            <span class="font-semibold">Partial upstream data:</span>
+            <span class="opacity-90">{props.degradedSources.join(" · ")}</span>
+          </div>
+        </Show>
+      </div>
+    </Show>
   );
 }

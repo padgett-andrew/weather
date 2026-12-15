@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import { tileCache } from "@/services/server-cache";
 
@@ -28,19 +27,19 @@ export async function GET(
   const rawParams = await context.params;
   const parsed = tileParamsSchema.safeParse(rawParams);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid tile coordinates" }, { status: 400 });
+    return Response.json({ error: "Invalid tile coordinates" }, { status: 400 });
   }
 
   const { z: zoom, x, y } = parsed.data;
   const maxIndex = (1 << zoom) - 1;
   if (x > maxIndex || y > maxIndex) {
-    return NextResponse.json({ error: "Tile coordinate out of bounds" }, { status: 400 });
+    return Response.json({ error: "Tile coordinate out of bounds" }, { status: 400 });
   }
 
   const { searchParams } = new URL(request.url);
   const retinaParsed = retinaSchema.safeParse(searchParams.get("r") ?? "");
   if (!retinaParsed.success) {
-    return NextResponse.json({ error: "Invalid retina parameter" }, { status: 400 });
+    return Response.json({ error: "Invalid retina parameter" }, { status: 400 });
   }
 
   const subdomain = SUBDOMAINS[(x + y) % SUBDOMAINS.length];
@@ -87,7 +86,7 @@ export async function GET(
       }
     );
 
-    return new NextResponse(new Uint8Array(tile.bytes), {
+    return new Response(new Uint8Array(tile.bytes), {
       status: 200,
       headers: {
         "Content-Type": tile.contentType,
@@ -99,9 +98,9 @@ export async function GET(
     });
   } catch (err) {
     if (err instanceof UpstreamTileStatusError) {
-      return NextResponse.json({ error: err.message }, { status: 502 });
+      return Response.json({ error: err.message }, { status: 502 });
     }
-    return NextResponse.json(
+    return Response.json(
       { error: "Basemap tile upstream unavailable" },
       { status: 502 }
     );

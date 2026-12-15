@@ -1,37 +1,24 @@
 import { describe, expect, it } from "vitest";
-import nextConfig from "../next.config";
+import { createWeatherApiApp } from "@/server/app";
 
-describe("next.config.ts", () => {
-  it("enables standalone output and unoptimized images for single-container deployment", () => {
-    expect(nextConfig.output).toBe("standalone");
-    expect(nextConfig.images?.unoptimized).toBe(true);
+describe("Hono weather server security & caching headers", () => {
+  it("configures baseline security headers (without HSTS) on API responses", async () => {
+    const app = createWeatherApiApp();
+    const res = await app.request("/api/health");
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(res.headers.get("Referrer-Policy")).toBe("same-origin");
+    expect(res.headers.get("Strict-Transport-Security")).toBeNull();
   });
 
-  it("configures baseline security headers (without HSTS) and root Cache-Control", async () => {
-    expect(typeof nextConfig.headers).toBe("function");
-    const rules = await nextConfig.headers!();
+  it("sets Cache-Control no-stale-HTML policy on root / requests", async () => {
+    const app = createWeatherApiApp();
+    app.get("/", (c) => c.html("<!doctype html><html></html>"));
+    const res = await app.request("/");
 
-    const globalRule = rules.find((rule) => rule.source === "/(.*)");
-    expect(globalRule).toBeDefined();
-    expect(globalRule?.headers).toEqual(
-      expect.arrayContaining([
-        { key: "X-Content-Type-Options", value: "nosniff" },
-        { key: "X-Frame-Options", value: "DENY" },
-        { key: "Referrer-Policy", value: "same-origin" },
-      ])
-    );
-    expect(
-      globalRule?.headers.some(
-        (h) => h.key.toLowerCase() === "strict-transport-security"
-      )
-    ).toBe(false);
-
-    const rootRule = rules.find((rule) => rule.source === "/");
-    expect(rootRule).toBeDefined();
-    expect(rootRule?.headers).toEqual(
-      expect.arrayContaining([
-        { key: "Cache-Control", value: "public, max-age=0, must-revalidate" },
-      ])
-    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
   });
 });

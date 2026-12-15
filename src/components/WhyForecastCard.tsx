@@ -1,18 +1,9 @@
-"use client";
-
-import { useMemo, useState } from "react";
-import { Activity, CloudRain, TrendingDown, TrendingUp, Zap } from "lucide-react";
-import type {
-  EnsembleApiResponse,
-  ModelsApiResponse,
-} from "@/lib/types/dashboard";
+import type { JSX } from "@solidjs/web";
+import { createMemo, createSignal, Show } from "solid-js";
+import { Activity, CloudRain, TrendingDown, TrendingUp, Zap } from "@/components/ui/Icons";
+import { Badge, InfoHint, SegmentedControl, type SemanticTone } from "@/components/ui/Primitives";
+import type { EnsembleApiResponse, ModelsApiResponse } from "@/lib/types/dashboard";
 import { deconstructPop } from "@/services/pop-deconstruct";
-import {
-  Badge,
-  InfoHint,
-  SegmentedControl,
-  type SemanticTone,
-} from "@/components/ui/Primitives";
 
 interface WhyForecastCardProps {
   readonly ensemble: EnsembleApiResponse | null;
@@ -32,196 +23,185 @@ const REGIME_LABELS: Record<string, { label: string; tone: SemanticTone }> = {
   unknown: { label: "Analyzing Regime", tone: "neutral" },
 };
 
-export function WhyForecastCard({
-  ensemble,
-  models,
-  loading,
-  onExplain,
-}: WhyForecastCardProps) {
-  const [horizon, setHorizon] = useState<HorizonKey>("h24");
+export function WhyForecastCard(props: WhyForecastCardProps) {
+  const [horizon, setHorizon] = createSignal<HorizonKey>("h24");
 
-  const activeWindow = ensemble?.windows[horizon] ?? null;
+  const activeWindow = () => props.ensemble?.windows[horizon()] ?? null;
 
-  const deconstruction = useMemo(() => {
-    if (!ensemble) return null;
-    const ps = models?.primarySeries;
+  const deconstruction = createMemo(() => {
+    if (!props.ensemble) return null;
+    const ps = props.models?.primarySeries;
     return deconstructPop({
-      window24h: ensemble.windows.h24,
+      window24h: props.ensemble.windows.h24,
       rainMm: ps?.rainMm ?? [],
       showersMm: ps?.showersMm ?? [],
       capeJKg: ps?.capeJKg ?? [],
       pressureMslHpa: ps?.pressureMslHpa ?? [],
     });
-  }, [ensemble, models]);
+  });
 
-  if (loading && !ensemble) {
-    return (
-      <div className="h-64 animate-pulse rounded-2xl border border-border bg-surface/70" />
-    );
-  }
-
-  const regimeBadge =
-    REGIME_LABELS[deconstruction?.regime ?? "unknown"] ?? REGIME_LABELS.unknown;
-  const agreement = activeWindow?.agreementPct;
+  const regimeBadge = () =>
+    REGIME_LABELS[deconstruction()?.regime ?? "unknown"] ?? REGIME_LABELS.unknown!;
+  const agreement = () => activeWindow()?.agreementPct;
 
   return (
-    <section className="sanctuary-card flex flex-col justify-between p-5">
-      <div>
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
-            <CloudRain className="h-4 w-4 text-accent-bright" />
-            <h2 className="font-display text-base font-semibold tracking-tight text-text">
-              Why This Forecast?
-            </h2>
-            {onExplain && (
-              <InfoHint
-                label="Explain ensemble agreement vs. conditional intensity"
-                onClick={onExplain}
-              />
-            )}
+    <Show
+      when={!(props.loading && !props.ensemble)}
+      fallback={<div class="h-64 animate-pulse rounded-2xl border border-border bg-surface/70" />}
+    >
+      <section class="sanctuary-card flex flex-col justify-between p-5">
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex items-center gap-2">
+              <CloudRain class="h-4 w-4 text-accent-bright" />
+              <h2 class="font-display text-base font-semibold tracking-tight text-text">
+                Why This Forecast?
+              </h2>
+              <Show when={props.onExplain}>
+                <InfoHint
+                  label="Explain ensemble agreement vs. conditional intensity"
+                  onClick={() => props.onExplain!()}
+                />
+              </Show>
+            </div>
+
+            <SegmentedControl
+              value={horizon()}
+              onChange={setHorizon}
+              ariaLabel="Precipitation deconstruction horizon"
+              options={[
+                { value: "h24", label: "24h" },
+                { value: "h48", label: "48h" },
+                { value: "h72", label: "72h" },
+              ]}
+            />
           </div>
 
-          <SegmentedControl
-            value={horizon}
-            onChange={setHorizon}
-            ariaLabel="Precipitation deconstruction horizon"
-            options={[
-              { value: "h24", label: "24h" },
-              { value: "h48", label: "48h" },
-              { value: "h72", label: "72h" },
-            ]}
-          />
-        </div>
+          <div class="mt-3 flex flex-wrap items-center gap-2">
+            <h3 class="text-sm font-semibold text-text">
+              {deconstruction()?.headline ?? "Loading ensemble breakdown..."}
+            </h3>
+            <Badge tone={regimeBadge().tone}>{regimeBadge().label}</Badge>
+          </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold text-text">
-            {deconstruction?.headline ?? "Loading ensemble breakdown..."}
-          </h3>
-          <Badge tone={regimeBadge.tone}>{regimeBadge.label}</Badge>
-        </div>
+          <p class="mt-1.5 text-xs leading-relaxed text-text-secondary">
+            {deconstruction()?.detail ??
+              "Comparing GEFS, ECMWF, and ICON individual members to separate probability of occurrence from conditional intensity."}
+          </p>
 
-        <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
-          {deconstruction?.detail ??
-            "Comparing GEFS, ECMWF, and ICON individual members to separate probability of occurrence from conditional intensity."}
-        </p>
-
-        {/* Agreement Bar */}
-        <div className="sanctuary-subcard mt-4 p-3.5">
-          <div className="flex items-baseline justify-between text-xs">
-            <span className="text-muted">
-              Ensemble Member Agreement ({horizon.slice(1)}h ≥ 0.01&quot;)
-            </span>
-            <span className="num font-semibold text-accent-bright">
-              {agreement !== null && agreement !== undefined ? `${agreement}%` : "—"}{" "}
-              <span className="font-normal text-muted">
-                ({activeWindow?.wetMembers ?? 0}/{activeWindow?.validMembers ?? 0} members)
+          <div class="sanctuary-subcard mt-4 p-3.5">
+            <div class="flex items-baseline justify-between text-xs">
+              <span class="text-muted">
+                Ensemble Member Agreement ({horizon().slice(1)}h ≥ 0.01&quot;)
               </span>
-            </span>
+              <span class="num font-semibold text-accent-bright">
+                {agreement() !== null && agreement() !== undefined ? `${agreement()}%` : "—"}{" "}
+                <span class="font-normal text-muted">
+                  ({activeWindow()?.wetMembers ?? 0}/{activeWindow()?.validMembers ?? 0} members)
+                </span>
+              </span>
+            </div>
+            <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-elevated">
+              <div
+                class="h-full rounded-full bg-accent transition-all duration-500"
+                style={{ width: `${agreement() ?? 0}%` }}
+              />
+            </div>
           </div>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-elevated">
-            <div
-              className="h-full rounded-full bg-accent transition-all duration-500"
-              style={{ width: `${agreement ?? 0}%` }}
+
+          <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <MetricTile
+              label="Unconditional QPF"
+              value={
+                activeWindow()?.qpfIn.p50 !== null && activeWindow()?.qpfIn.p50 !== undefined
+                  ? `${activeWindow()!.qpfIn.p50!.toFixed(2)}"`
+                  : "—"
+              }
+              sub={`P10 ${activeWindow()?.qpfIn.p10?.toFixed(2) ?? "—"} · P90 ${activeWindow()?.qpfIn.p90?.toFixed(2) ?? "—"}`}
+            />
+            <MetricTile
+              label="If It Hits (Wet P50)"
+              value={
+                activeWindow()?.conditionalQpfIn.p50 !== null &&
+                activeWindow()?.conditionalQpfIn.p50 !== undefined
+                  ? `${activeWindow()!.conditionalQpfIn.p50!.toFixed(2)}"`
+                  : "Dry"
+              }
+              sub={`Wet P90: ${activeWindow()?.conditionalQpfIn.p90?.toFixed(2) ?? "—"}"`}
+              accent="text-accent-bright"
+            />
+            <MetricTile
+              label="Convective / CAPE"
+              value={
+                deconstruction()?.peakCapeJKg !== null &&
+                deconstruction()?.peakCapeJKg !== undefined
+                  ? `${deconstruction()!.peakCapeJKg} J/kg`
+                  : "—"
+              }
+              sub={
+                deconstruction()?.convectiveSharePct !== null &&
+                deconstruction()?.convectiveSharePct !== undefined
+                  ? `${deconstruction()!.convectiveSharePct}% showery`
+                  : "No precip split"
+              }
+              icon={<Zap class="h-3 w-3 text-amber-bright" />}
+            />
+            <MetricTile
+              label="6h MSLP Trend"
+              value={
+                deconstruction()?.pressureDelta6hHpa !== null &&
+                deconstruction()?.pressureDelta6hHpa !== undefined
+                  ? `${deconstruction()!.pressureDelta6hHpa! > 0 ? "+" : ""}${deconstruction()!.pressureDelta6hHpa} hPa`
+                  : "—"
+              }
+              sub={deconstruction()?.pressureTrend.replace("-", " ") ?? "unknown"}
+              icon={
+                (deconstruction()?.pressureDelta6hHpa ?? 0) < 0 ? (
+                  <TrendingDown class="h-3 w-3 text-rose-bright" />
+                ) : (deconstruction()?.pressureDelta6hHpa ?? 0) > 0 ? (
+                  <TrendingUp class="h-3 w-3 text-sage-bright" />
+                ) : (
+                  <Activity class="h-3 w-3 text-muted" />
+                )
+              }
             />
           </div>
         </div>
 
-        {/* Key Deconstruction Metrics */}
-        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <MetricTile
-            label="Unconditional QPF"
-            value={
-              activeWindow?.qpfIn.p50 !== null &&
-              activeWindow?.qpfIn.p50 !== undefined
-                ? `${activeWindow.qpfIn.p50.toFixed(2)}"`
-                : "—"
-            }
-            sub={`P10 ${activeWindow?.qpfIn.p10?.toFixed(2) ?? "—"} · P90 ${activeWindow?.qpfIn.p90?.toFixed(2) ?? "—"}`}
-          />
-          <MetricTile
-            label="If It Hits (Wet P50)"
-            value={
-              activeWindow?.conditionalQpfIn.p50 !== null &&
-              activeWindow?.conditionalQpfIn.p50 !== undefined
-                ? `${activeWindow.conditionalQpfIn.p50.toFixed(2)}"`
-                : "Dry"
-            }
-            sub={`Wet P90: ${activeWindow?.conditionalQpfIn.p90?.toFixed(2) ?? "—"}"`}
-            accent="text-accent-bright"
-          />
-          <MetricTile
-            label="Convective / CAPE"
-            value={
-              deconstruction?.peakCapeJKg !== null &&
-              deconstruction?.peakCapeJKg !== undefined
-                ? `${deconstruction.peakCapeJKg} J/kg`
-                : "—"
-            }
-            sub={
-              deconstruction?.convectiveSharePct !== null &&
-              deconstruction?.convectiveSharePct !== undefined
-                ? `${deconstruction.convectiveSharePct}% showery`
-                : "No precip split"
-            }
-            icon={<Zap className="h-3 w-3 text-amber-bright" />}
-          />
-          <MetricTile
-            label="6h MSLP Trend"
-            value={
-              deconstruction?.pressureDelta6hHpa !== null &&
-              deconstruction?.pressureDelta6hHpa !== undefined
-                ? `${deconstruction.pressureDelta6hHpa > 0 ? "+" : ""}${deconstruction.pressureDelta6hHpa} hPa`
-                : "—"
-            }
-            sub={deconstruction?.pressureTrend.replace("-", " ") ?? "unknown"}
-            icon={
-              (deconstruction?.pressureDelta6hHpa ?? 0) < 0 ? (
-                <TrendingDown className="h-3 w-3 text-rose-bright" />
-              ) : (deconstruction?.pressureDelta6hHpa ?? 0) > 0 ? (
-                <TrendingUp className="h-3 w-3 text-sage-bright" />
-              ) : (
-                <Activity className="h-3 w-3 text-muted" />
-              )
-            }
-          />
-        </div>
-      </div>
-
-      {ensemble && (
-        <div className="num mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[11px] text-muted">
-          <span>
-            Suites: GEFS ({ensemble.modelCounts.gfs_seamless ?? 0}) · ECMWF (
-            {ensemble.modelCounts.ecmwf_ifs025 ?? 0}) · ICON (
-            {ensemble.modelCounts.icon_seamless ?? 0})
-          </span>
-          <span>Total {ensemble.totalMembers} members</span>
-        </div>
-      )}
-    </section>
+        <Show when={props.ensemble}>
+          {(ens) => (
+            <div class="num mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[11px] text-muted">
+              <span>
+                Suites: GEFS ({ens().modelCounts.gfs_seamless ?? 0}) · ECMWF (
+                {ens().modelCounts.ecmwf_ifs025 ?? 0}) · ICON ({ens().modelCounts.icon_seamless ?? 0}
+                )
+              </span>
+              <span>Total {ens().totalMembers} members</span>
+            </div>
+          )}
+        </Show>
+      </section>
+    </Show>
   );
 }
 
-function MetricTile({
-  label,
-  value,
-  sub,
-  accent = "text-text",
-  icon,
-}: {
+function MetricTile(props: {
   readonly label: string;
   readonly value: string;
   readonly sub: string;
   readonly accent?: string;
-  readonly icon?: React.ReactNode;
+  readonly icon?: JSX.Element;
 }) {
   return (
-    <div className="sanctuary-subcard px-3 py-2.5">
-      <div className="flex items-center gap-1 text-[11px] text-muted">
-        {icon}
-        <span className="truncate">{label}</span>
+    <div class="sanctuary-subcard px-3 py-2.5">
+      <div class="flex items-center gap-1 text-[11px] text-muted">
+        {props.icon}
+        <span class="truncate">{props.label}</span>
       </div>
-      <div className={`num mt-1 text-sm font-semibold ${accent}`}>{value}</div>
-      <div className="num mt-0.5 truncate text-[10px] text-muted">{sub}</div>
+      <div class={`num mt-1 text-sm font-semibold ${props.accent ?? "text-text"}`}>
+        {props.value}
+      </div>
+      <div class="num mt-0.5 truncate text-[10px] text-muted">{props.sub}</div>
     </div>
   );
 }

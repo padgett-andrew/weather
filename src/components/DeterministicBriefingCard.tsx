@@ -1,52 +1,42 @@
-"use client";
-
-import { Compass } from "lucide-react";
-import type { WeatherNuanceSnapshot } from "@/services/nuance-synthesis";
+import { For } from "solid-js";
+import { Compass } from "@/components/ui/Icons";
 import { Badge } from "@/components/ui/Primitives";
+import type { WeatherNuanceSnapshot } from "@/services/nuance-synthesis";
 
 interface DeterministicBriefingCardProps {
   readonly locationLabel: string;
   readonly nuance: WeatherNuanceSnapshot;
 }
 
-/**
- * Instant, deterministic meteorological synthesis rendered at the top of the
- * Discussion tab with zero external LLM latency or API-key dependency.
- */
-export function DeterministicBriefingCard({
-  locationLabel,
-  nuance,
-}: DeterministicBriefingCardProps) {
+export function DeterministicBriefingCard(props: DeterministicBriefingCardProps) {
   return (
-    <section className="hero-card space-y-4 p-5 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Compass className="h-4 w-4 text-accent-bright" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-accent-bright">
+    <section class="hero-card space-y-4 p-5 sm:p-6">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <Compass class="h-4 w-4 text-accent-bright" />
+          <span class="text-xs font-semibold uppercase tracking-wider text-accent-bright">
             Instant Deterministic Synthesis
           </span>
         </div>
-        <Badge tone="neutral">{locationLabel}</Badge>
+        <Badge tone="neutral">{props.locationLabel}</Badge>
       </div>
 
-      <div className="space-y-1">
-        <h2 className="font-display text-xl font-semibold tracking-tight text-text sm:text-2xl">
-          {nuance.decisionHeadline}
+      <div class="space-y-1">
+        <h2 class="font-display text-xl font-semibold tracking-tight text-text sm:text-2xl">
+          {props.nuance.decisionHeadline}
         </h2>
-        <p className="text-sm leading-relaxed text-text-secondary">
-          {nuance.decisionDetail}
-        </p>
+        <p class="text-sm leading-relaxed text-text-secondary">{props.nuance.decisionDetail}</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {nuance.bullets.map((b) => (
-          <div key={b.title} className="sanctuary-subcard space-y-1.5 p-3.5">
-            <Badge tone={b.tone}>{b.title}</Badge>
-            <p className="text-xs leading-relaxed text-text-secondary">
-              {b.detail}
-            </p>
-          </div>
-        ))}
+      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <For each={props.nuance.bullets}>
+          {(b) => (
+            <div class="sanctuary-subcard space-y-1.5 p-3.5">
+              <Badge tone={b.tone}>{b.title}</Badge>
+              <p class="text-xs leading-relaxed text-text-secondary">{b.detail}</p>
+            </div>
+          )}
+        </For>
       </div>
     </section>
   );

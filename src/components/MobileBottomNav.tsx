@@ -1,6 +1,6 @@
-"use client";
-
-import { CloudSun, FileText, Layers, Radar } from "lucide-react";
+import type { JSX } from "@solidjs/web";
+import { For } from "solid-js";
+import { CloudSun, FileText, Layers, Radar, type IconProps } from "@/components/ui/Icons";
 import type { WeatherTab } from "./AppHeader";
 
 interface MobileBottomNavProps {
@@ -11,7 +11,7 @@ interface MobileBottomNavProps {
 const ITEMS: readonly {
   readonly id: WeatherTab;
   readonly label: string;
-  readonly icon: typeof CloudSun;
+  readonly icon: (props: IconProps) => JSX.Element;
 }[] = [
   { id: "today", label: "Today", icon: CloudSun },
   { id: "radar", label: "Radar", icon: Radar },
@@ -19,36 +19,33 @@ const ITEMS: readonly {
   { id: "discussion", label: "Discussion", icon: FileText },
 ];
 
-export function MobileBottomNav({
-  activeTab,
-  onSelectTab,
-}: MobileBottomNavProps) {
+export function MobileBottomNav(props: MobileBottomNavProps) {
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-glass backdrop-blur-xl md:hidden"
-      style={{ paddingBottom: "var(--safe-bottom)" }}
+      class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-glass backdrop-blur-xl md:hidden"
+      style={{ "padding-bottom": "var(--safe-bottom)" }}
     >
-      <div className="mx-auto grid max-w-md grid-cols-4 gap-1 px-2 py-1.5">
-        {ITEMS.map(({ id, label, icon: Icon }) => {
-          const active = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              aria-current={active ? "page" : undefined}
-              onClick={() => onSelectTab(id)}
-              className={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[11px] font-medium transition-colors ${
-                active
-                  ? "bg-accent-soft text-accent-bright"
-                  : "text-muted hover:text-text"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
+      <div class="mx-auto grid max-w-md grid-cols-4 gap-1 px-2 py-1.5">
+        <For each={ITEMS}>
+          {(item) => {
+            const active = () => props.activeTab === item.id;
+            const Icon = item.icon;
+            return (
+              <button
+                type="button"
+                aria-current={active() ? "page" : undefined}
+                onClick={() => props.onSelectTab(item.id)}
+                class={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[11px] font-medium transition-colors ${
+                  active() ? "bg-accent-soft text-accent-bright" : "text-muted hover:text-text"
+                }`}
+              >
+                <Icon class="h-4 w-4" />
+                <span>{item.label}</span>
+              </button>
+            );
+          }}
+        </For>
       </div>
     </nav>
   );

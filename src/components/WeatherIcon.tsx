@@ -1,5 +1,4 @@
-"use client";
-
+import { Match, Switch } from "solid-js";
 import {
   Cloud,
   CloudDrizzle,
@@ -13,12 +12,13 @@ import {
   Moon,
   Snowflake,
   Sun,
-} from "lucide-react";
+} from "@/components/ui/Icons";
 import { describeWmoCode, type WeatherCategory } from "@/services/wmo-codes";
 
 interface WeatherIconProps {
   readonly code: number | null | undefined;
   readonly isDay?: boolean;
+  readonly class?: string;
   readonly className?: string;
 }
 
@@ -35,46 +35,50 @@ const CATEGORY_COLORS: Record<WeatherCategory, string> = {
   unknown: "text-muted",
 };
 
-export function WeatherIcon({
-  code,
-  isDay = true,
-  className = "h-4 w-4",
-}: WeatherIconProps) {
-  const info = describeWmoCode(code, isDay);
-  const color =
-    !isDay && info.category === "sunny"
+export function WeatherIcon(props: WeatherIconProps) {
+  const isDay = () => props.isDay ?? true;
+  const info = () => describeWmoCode(props.code, isDay());
+  const color = () =>
+    !isDay() && info().category === "sunny"
       ? "text-violet-bright"
-      : CATEGORY_COLORS[info.category];
-  const combined = `${className} ${color} shrink-0`;
+      : CATEGORY_COLORS[info().category];
+  const combined = () => `${props.class ?? props.className ?? "h-4 w-4"} ${color()} shrink-0`;
 
-  switch (info.category) {
-    case "sunny":
-      return isDay ? (
-        <Sun className={combined} aria-hidden="true" />
-      ) : (
-        <Moon className={combined} aria-hidden="true" />
-      );
-    case "partly-cloudy":
-      return isDay ? (
-        <CloudSun className={combined} aria-hidden="true" />
-      ) : (
-        <CloudMoon className={combined} aria-hidden="true" />
-      );
-    case "cloudy":
-      return <Cloud className={combined} aria-hidden="true" />;
-    case "fog":
-      return <CloudFog className={combined} aria-hidden="true" />;
-    case "drizzle":
-      return <CloudDrizzle className={combined} aria-hidden="true" />;
-    case "rain":
-      return <CloudRain className={combined} aria-hidden="true" />;
-    case "freezing":
-      return <Snowflake className={combined} aria-hidden="true" />;
-    case "snow":
-      return <CloudSnow className={combined} aria-hidden="true" />;
-    case "storm":
-      return <CloudLightning className={combined} aria-hidden="true" />;
-    default:
-      return <HelpCircle className={combined} aria-hidden="true" />;
-  }
+  return (
+    <Switch fallback={<HelpCircle class={combined()} />}>
+      <Match when={info().category === "sunny" && isDay()}>
+        <Sun class={combined()} />
+      </Match>
+      <Match when={info().category === "sunny" && !isDay()}>
+        <Moon class={combined()} />
+      </Match>
+      <Match when={info().category === "partly-cloudy" && isDay()}>
+        <CloudSun class={combined()} />
+      </Match>
+      <Match when={info().category === "partly-cloudy" && !isDay()}>
+        <CloudMoon class={combined()} />
+      </Match>
+      <Match when={info().category === "cloudy"}>
+        <Cloud class={combined()} />
+      </Match>
+      <Match when={info().category === "fog"}>
+        <CloudFog class={combined()} />
+      </Match>
+      <Match when={info().category === "drizzle"}>
+        <CloudDrizzle class={combined()} />
+      </Match>
+      <Match when={info().category === "rain"}>
+        <CloudRain class={combined()} />
+      </Match>
+      <Match when={info().category === "freezing"}>
+        <Snowflake class={combined()} />
+      </Match>
+      <Match when={info().category === "snow"}>
+        <CloudSnow class={combined()} />
+      </Match>
+      <Match when={info().category === "storm"}>
+        <CloudLightning class={combined()} />
+      </Match>
+    </Switch>
+  );
 }

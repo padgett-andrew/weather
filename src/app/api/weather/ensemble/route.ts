@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { parseLocationQuery } from "@/lib/config/query-coords";
 import { fetchOpenMeteoEnsembles } from "@/providers/open-meteo/ensemble";
 import {
@@ -10,7 +9,7 @@ import { withJsonRouteCache } from "@/services/server-cache";
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
   if (!coords.ok) {
-    return NextResponse.json({ error: coords.error }, { status: 400 });
+    return Response.json({ error: coords.error }, { status: 400 });
   }
 
   const cacheKey = `ensemble:${coords.lat.toFixed(4)},${coords.lon.toFixed(4)}:${coords.timezone}`;
@@ -50,7 +49,7 @@ export async function GET(request: Request) {
     }
   );
 
-  return NextResponse.json(payload, {
+  return Response.json(payload, {
     headers: {
       "Cache-Control": "public, s-maxage=900, stale-while-revalidate=1800",
       "X-Cache": cacheStatus,

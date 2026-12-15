@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import {
   MINNEAPOLIS_LOCATION,
   icaoStationSchema,
@@ -44,7 +43,7 @@ function parseStationsParam(
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
   if (!coords.ok) {
-    return NextResponse.json({ error: coords.error }, { status: 400 });
+    return Response.json({ error: coords.error }, { status: 400 });
   }
   const lat = coords.lat;
   const lon = coords.lon;
@@ -55,7 +54,7 @@ export async function GET(request: Request) {
   if (rawStations) {
     const customStations = parseStationsParam(rawStations, lat, lon);
     if (!customStations) {
-      return NextResponse.json(
+      return Response.json(
         { error: "Invalid station IDs in stations parameter." },
         { status: 400 }
       );
@@ -110,7 +109,7 @@ export async function GET(request: Request) {
     }
   );
 
-  return NextResponse.json(payload, {
+  return Response.json(payload, {
     headers: {
       "Cache-Control": "public, s-maxage=180, stale-while-revalidate=300",
       "X-Cache": cacheStatus,

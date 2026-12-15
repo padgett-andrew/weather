@@ -1,8 +1,6 @@
-"use client";
-
-import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { createEffect } from "solid-js";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { LocalStormReport, NexradFrame } from "@/providers/iem/client";
 import type { ActiveAlert } from "@/providers/nws/client";
@@ -19,221 +17,197 @@ interface RadarMapInnerProps {
   readonly localStormReports: readonly LocalStormReport[];
 }
 
-export default function RadarMapInner({
-  location,
-  frames,
-  activeFrameIndex,
-  showRadar,
-  showSpc,
-  showAlerts,
-  spcDay1GeoJson,
-  alerts,
-  localStormReports,
-}: RadarMapInnerProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const stationLayerRef = useRef<L.LayerGroup | null>(null);
-  const radarLayersRef = useRef<L.TileLayer[]>([]);
-  const spcLayerRef = useRef<L.GeoJSON | null>(null);
-  const alertsLayerRef = useRef<L.LayerGroup | null>(null);
-  const lsrLayerRef = useRef<L.LayerGroup | null>(null);
+export default function RadarMapInner(props: RadarMapInnerProps) {
+  let containerRef: HTMLDivElement | undefined;
+  let map: L.Map | null = null;
+  let stationLayer: L.LayerGroup | null = null;
+  let radarLayers: L.TileLayer[] = [];
+  let spcLayer: L.GeoJSON | null = null;
+  let alertsLayer: L.LayerGroup | null = null;
+  let lsrLayer: L.LayerGroup | null = null;
 
-  // Initialize Leaflet map once
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+  createEffect(
+    () => true,
+    () => {
+      if (!containerRef || map) return;
+      const instance = L.map(containerRef, {
+        center: [props.location.lat, props.location.lon],
+        zoom: 8,
+        zoomControl: true,
+      });
 
-    const map = L.map(containerRef.current, {
-      center: [location.lat, location.lon],
-      zoom: 8,
-      zoomControl: true,
-    });
+      L.tileLayer("/api/tiles/basemap/{z}/{x}/{y}?r={r}&v=2", {
+        attribution: "&copy; OpenStreetMap &copy; CARTO · Radar: IEM NEXRAD",
+        maxZoom: 15,
+      }).addTo(instance);
 
-    L.tileLayer("/api/tiles/basemap/{z}/{x}/{y}?r={r}&v=2", {
-      attribution: "&copy; OpenStreetMap &copy; CARTO · Radar: IEM NEXRAD",
-      maxZoom: 15,
-    }).addTo(map);
+      map = instance;
 
-    mapRef.current = map;
-
-    return () => {
-      map.remove();
-      mapRef.current = null;
-      radarLayersRef.current = [];
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Recenter map and redraw station markers when location changes
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    map.setView([location.lat, location.lon], 8);
-
-    if (stationLayerRef.current) {
-      map.removeLayer(stationLayerRef.current);
+      return () => {
+        instance.remove();
+        map = null;
+        radarLayers = [];
+      };
     }
+  );
 
-    const group = L.layerGroup();
-    if (location.stations.length > 0) {
-      for (const st of location.stations) {
-        const isPrimary = st.role === "primary";
-        L.circleMarker([st.lat, st.lon], {
-          radius: isPrimary ? 6 : 4,
-          color: isPrimary ? "#38bdf8" : "#94a3b8",
-          fillColor: isPrimary ? "#0ea5e9" : "#334155",
+  createEffect(
+    () => props.location,
+    (location) => {
+      if (!map) return;
+      map.setView([location.lat, location.lon], 8);
+
+      if (stationLayer) map.removeLayer(stationLayer);
+      const group = L.layerGroup();
+
+      if (location.stations.length > 0) {
+        for (const st of location.stations) {
+          const isPrimary = st.role === "primary";
+          L.circleMarker([st.lat, st.lon], {
+            radius: isPrimary ? 6 : 4,
+            color: isPrimary ? "#6aa0cc" : "#8e99ad",
+            fillColor: isPrimary ? "#2f6b99" : "#252c3b",
+            fillOpacity: 0.9,
+            weight: 1.5,
+          })
+            .bindTooltip(`${st.id} — ${st.name}`, { direction: "top" })
+            .addTo(group);
+        }
+      } else {
+        L.circleMarker([location.lat, location.lon], {
+          radius: 6,
+          color: "#6aa0cc",
+          fillColor: "#2f6b99",
           fillOpacity: 0.9,
           weight: 1.5,
         })
-          .bindTooltip(`${st.id} — ${st.name}`, { direction: "top" })
+          .bindTooltip(`${location.name}, ${location.state}`, { direction: "top" })
           .addTo(group);
       }
-    } else {
-      L.circleMarker([location.lat, location.lon], {
-        radius: 6,
-        color: "#38bdf8",
-        fillColor: "#0ea5e9",
-        fillOpacity: 0.9,
-        weight: 1.5,
-      })
-        .bindTooltip(`${location.name}, ${location.state}`, { direction: "top" })
-        .addTo(group);
+
+      group.addTo(map);
+      stationLayer = group;
     }
+  );
 
-    group.addTo(map);
-    stationLayerRef.current = group;
-  }, [location]);
-
-  // Build NEXRAD frame tile layers once frames arrive
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || frames.length === 0) return;
-
-    for (const layer of radarLayersRef.current) {
-      map.removeLayer(layer);
+  createEffect(
+    () => props.frames,
+    (frames) => {
+      if (!map || frames.length === 0) return;
+      for (const layer of radarLayers) map.removeLayer(layer);
+      radarLayers = frames.map((frame, idx) =>
+        L.tileLayer(frame.tileUrlTemplate, {
+          opacity: props.showRadar && idx === props.activeFrameIndex ? 0.72 : 0,
+          zIndex: 200 + idx,
+        }).addTo(map!)
+      );
     }
+  );
 
-    radarLayersRef.current = frames.map((frame, idx) =>
-      L.tileLayer(frame.tileUrlTemplate, {
-        opacity: showRadar && idx === activeFrameIndex ? 0.72 : 0,
-        zIndex: 200 + idx,
-      }).addTo(map)
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frames]);
-
-  // Update visible radar frame opacity smoothly
-  useEffect(() => {
-    radarLayersRef.current.forEach((layer, idx) => {
-      layer.setOpacity(showRadar && idx === activeFrameIndex ? 0.72 : 0);
-    });
-  }, [activeFrameIndex, showRadar]);
-
-  // SPC Day 1 GeoJSON overlay
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    if (spcLayerRef.current) {
-      map.removeLayer(spcLayerRef.current);
-      spcLayerRef.current = null;
+  createEffect(
+    () => ({ idx: props.activeFrameIndex, show: props.showRadar }),
+    ({ idx, show }) => {
+      radarLayers.forEach((layer, i) => {
+        layer.setOpacity(show && i === idx ? 0.72 : 0);
+      });
     }
+  );
 
-    if (!showSpc || !spcDay1GeoJson) return;
-
-    try {
-      const layer = L.geoJSON(spcDay1GeoJson as GeoJSON.GeoJsonObject, {
-        style: (feature) => {
-          const props = (feature?.properties ?? {}) as Record<string, string>;
-          return {
-            color: props.stroke || "#f59e0b",
-            fillColor: props.fill || "#f59e0b",
-            weight: 1.5,
-            fillOpacity: 0.14,
-          };
-        },
-        onEachFeature: (feature, lyr) => {
-          const props = (feature.properties ?? {}) as Record<string, string>;
-          if (props.LABEL2 || props.LABEL) {
-            lyr.bindTooltip(`SPC Day 1: ${props.LABEL2 ?? props.LABEL}`);
-          }
-        },
-      }).addTo(map);
-      spcLayerRef.current = layer;
-    } catch {
-      // Ignore malformed external GeoJSON gracefully
-    }
-  }, [showSpc, spcDay1GeoJson]);
-
-  // Active NWS Alert polygons
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    if (alertsLayerRef.current) {
-      map.removeLayer(alertsLayerRef.current);
-      alertsLayerRef.current = null;
-    }
-
-    if (!showAlerts) return;
-    const group = L.layerGroup();
-
-    for (const alert of alerts) {
-      if (!alert.geometry) continue;
+  createEffect(
+    () => ({ show: props.showSpc, geo: props.spcDay1GeoJson }),
+    ({ show, geo }) => {
+      if (!map) return;
+      if (spcLayer) {
+        map.removeLayer(spcLayer);
+        spcLayer = null;
+      }
+      if (!show || !geo) return;
       try {
-        L.geoJSON(alert.geometry as GeoJSON.GeoJsonObject, {
-          style: {
-            color: "#f43f5e",
-            fillColor: "#f43f5e",
-            weight: 2,
-            fillOpacity: 0.16,
+        spcLayer = L.geoJSON(geo as GeoJSON.GeoJsonObject, {
+          style: (feature) => {
+            const p = (feature?.properties ?? {}) as Record<string, string>;
+            return {
+              color: p.stroke || "#dfb267",
+              fillColor: p.fill || "#dfb267",
+              weight: 1.5,
+              fillOpacity: 0.14,
+            };
           },
-        })
-          .bindTooltip(alert.event)
-          .addTo(group);
+          onEachFeature: (feature, lyr) => {
+            const p = (feature.properties ?? {}) as Record<string, string>;
+            if (p.LABEL2 || p.LABEL) {
+              lyr.bindTooltip(`SPC Day 1: ${p.LABEL2 ?? p.LABEL}`);
+            }
+          },
+        }).addTo(map);
       } catch {
-        // Ignore non-polygon alerts
+        // Ignore malformed external GeoJSON
       }
     }
+  );
 
-    group.addTo(map);
-    alertsLayerRef.current = group;
-  }, [showAlerts, alerts]);
-
-  // Local Storm Report markers
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    if (lsrLayerRef.current) {
-      map.removeLayer(lsrLayerRef.current);
-      lsrLayerRef.current = null;
+  createEffect(
+    () => ({ show: props.showAlerts, alerts: props.alerts }),
+    ({ show, alerts }) => {
+      if (!map) return;
+      if (alertsLayer) {
+        map.removeLayer(alertsLayer);
+        alertsLayer = null;
+      }
+      if (!show) return;
+      const group = L.layerGroup();
+      for (const alert of alerts) {
+        if (!alert.geometry) continue;
+        try {
+          L.geoJSON(alert.geometry as GeoJSON.GeoJsonObject, {
+            style: {
+              color: "#e5929a",
+              fillColor: "#e5929a",
+              weight: 2,
+              fillOpacity: 0.16,
+            },
+          })
+            .bindTooltip(alert.event)
+            .addTo(group);
+        } catch {
+          // Ignore non-polygon alerts
+        }
+      }
+      group.addTo(map);
+      alertsLayer = group;
     }
+  );
 
-    const group = L.layerGroup();
-    for (const r of localStormReports) {
-      if (r.lat === null || r.lon === null) continue;
-      L.circleMarker([r.lat, r.lon], {
-        radius: 5,
-        color: "#fbbf24",
-        fillColor: "#f59e0b",
-        fillOpacity: 0.85,
-        weight: 1.5,
-      })
-        .bindTooltip(
-          `${r.type}${r.magnitude ? ` (${r.magnitude})` : ""} — ${r.location}`
-        )
-        .addTo(group);
+  createEffect(
+    () => props.localStormReports,
+    (reports) => {
+      if (!map) return;
+      if (lsrLayer) {
+        map.removeLayer(lsrLayer);
+        lsrLayer = null;
+      }
+      const group = L.layerGroup();
+      for (const r of reports) {
+        if (r.lat === null || r.lon === null) continue;
+        L.circleMarker([r.lat, r.lon], {
+          radius: 5,
+          color: "#ecc98e",
+          fillColor: "#dfb267",
+          fillOpacity: 0.85,
+          weight: 1.5,
+        })
+          .bindTooltip(`${r.type}${r.magnitude ? ` (${r.magnitude})` : ""} — ${r.location}`)
+          .addTo(group);
+      }
+      group.addTo(map);
+      lsrLayer = group;
     }
-
-    group.addTo(map);
-    lsrLayerRef.current = group;
-  }, [localStormReports]);
+  );
 
   return (
     <div
       ref={containerRef}
-      className="h-80 w-full overflow-hidden rounded-lg border border-slate-800 bg-slate-950"
+      class="h-80 w-full overflow-hidden rounded-lg border border-border bg-surface-calm"
     />
   );
 }

@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { MINNEAPOLIS_LOCATION, nwsOfficeSchema } from "@/lib/config/locations";
 import { fetchLatestAfd } from "@/providers/nws/client";
 import { withJsonRouteCache } from "@/services/server-cache";
@@ -11,7 +10,7 @@ export async function GET(request: Request) {
   if (rawOffice) {
     const parsed = nwsOfficeSchema.safeParse(rawOffice.trim().toUpperCase());
     if (!parsed.success) {
-      return NextResponse.json(
+      return Response.json(
         { error: "Invalid NWS office code (expected 3 uppercase letters)." },
         { status: 400 }
       );
@@ -37,7 +36,7 @@ export async function GET(request: Request) {
       }
     );
 
-    return NextResponse.json(payload, {
+    return Response.json(payload, {
       headers: {
         "Cache-Control": "public, s-maxage=900, stale-while-revalidate=1800",
         "X-Cache": cacheStatus,
@@ -45,7 +44,7 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "AFD unavailable";
-    return NextResponse.json(
+    return Response.json(
       {
         afd: null,
         degradedSources: [`NWS ${office} AFD (${message})`],

@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { icaoStationSchema } from "@/lib/config/locations";
 import { parseLocationQuery } from "@/lib/config/query-coords";
 import {
@@ -10,7 +9,7 @@ import { withJsonRouteCache } from "@/services/server-cache";
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
   if (!coords.ok) {
-    return NextResponse.json({ error: coords.error }, { status: 400 });
+    return Response.json({ error: coords.error }, { status: 400 });
   }
 
   const { searchParams } = new URL(request.url);
@@ -25,7 +24,7 @@ export async function GET(request: Request) {
   try {
     localIsoDate = getLocalDateForTimezone(coords.timezone).isoDate;
   } catch {
-    return NextResponse.json(
+    return Response.json(
       { error: "Invalid timezone identifier." },
       { status: 400 }
     );
@@ -48,7 +47,7 @@ export async function GET(request: Request) {
       })
   );
 
-  return NextResponse.json(result, {
+  return Response.json(result, {
     headers: {
       "Cache-Control": "public, s-maxage=21600, stale-while-revalidate=43200",
       "X-Cache": cacheStatus,

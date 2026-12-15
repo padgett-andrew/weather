@@ -1,266 +1,27 @@
 @import "tailwindcss";
+@import "@apadgett/design/fonts.css";
+@import "@apadgett/design/tailwind.css";
+@import "@apadgett/design/base.css";
+@import "@apadgett/design/primitives.css";
 
-/*
- * apadgett.com Sanctuary Design System — Weather Edition
- * Dark default: Warm Midnight Sanctuary (#0d1016 / #151922)
- * Light mode: Warm Alabaster & Stone Linen (#f6f4ef / #fcfbf9)
- * Signature Weather Accent: Atmospheric Cerulean / Slate Blue (#6aa0cc / #2f6b99)
- */
-
-@theme inline {
-  --font-display: "Fraunces Variable", Georgia, Cambria, serif;
-  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-surface-elevated: var(--surface-elevated);
-  --color-surface-calm: var(--surface-calm);
-  --color-surface-hover: var(--surface-hover);
-  --color-surface-glass: var(--surface-glass);
-
-  --color-border: var(--border);
-  --color-border-strong: var(--border-strong);
-
-  --color-text: var(--text);
-  --color-text-secondary: var(--text-secondary);
-  --color-muted: var(--muted);
-
-  --color-accent: var(--accent);
-  --color-accent-bright: var(--accent-bright);
-  --color-accent-soft: var(--accent-soft);
-  --color-on-accent: var(--on-accent);
-
-  --color-sage: var(--sage);
-  --color-sage-bright: var(--sage-bright);
-  --color-sage-soft: var(--sage-soft);
-
-  --color-teal: var(--teal);
-  --color-teal-bright: var(--teal-bright);
-  --color-teal-soft: var(--teal-soft);
-
-  --color-amber: var(--amber);
-  --color-amber-bright: var(--amber-bright);
-  --color-amber-soft: var(--amber-soft);
-
-  --color-violet: var(--violet);
-  --color-violet-bright: var(--violet-bright);
-  --color-violet-soft: var(--violet-soft);
-
-  --color-rose: var(--rose);
-  --color-rose-bright: var(--rose-bright);
-  --color-rose-soft: var(--rose-soft);
-}
-
-:root,
-html.dark {
-  color-scheme: dark;
-  --bg: #0d1016;
-  --surface: #151922;
-  --surface-elevated: #1d2330;
-  --surface-calm: #181e2a;
-  --surface-hover: #242c3c;
-  --surface-glass: rgba(13, 16, 22, 0.82);
-
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
-
-  --text: #f3f1eb;
-  --text-secondary: #b9c0cc;
-  --muted: #7d8798;
-
-  /* Atmospheric Cerulean / Slate Blue (Weather Signature Accent) */
-  --accent: #6aa0cc;
-  --accent-bright: #8cc0ea;
-  --accent-soft: rgba(106, 160, 204, 0.14);
-  --on-accent: #09131d;
-
-  /* Shared apadgett.com Muted Mineral Semantic Palette */
-  --sage: #6ba382;
-  --sage-bright: #8ac2a0;
-  --sage-soft: rgba(107, 163, 130, 0.14);
-
-  --teal: #58a6a6;
-  --teal-bright: #7bc4c4;
-  --teal-soft: rgba(88, 166, 166, 0.14);
-
-  --amber: #d4a056;
-  --amber-bright: #e6ba78;
-  --amber-soft: rgba(212, 160, 86, 0.14);
-
-  --violet: #9b88c9;
-  --violet-bright: #b6a6de;
-  --violet-soft: rgba(155, 136, 201, 0.15);
-
-  --rose: #d9777b;
-  --rose-bright: #ea989b;
-  --rose-soft: rgba(217, 119, 123, 0.15);
-
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.24);
-  --shadow-sheet: 0 -10px 40px rgba(0, 0, 0, 0.55);
-  --glow-a: rgba(106, 160, 204, 0.14);
-  --glow-b: rgba(88, 166, 166, 0.08);
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-html.light {
-  color-scheme: light;
-  --bg: #f6f4ef;
-  --surface: #fcfbf9;
-  --surface-elevated: #efece5;
-  --surface-calm: #f2efe8;
-  --surface-hover: #e7e3da;
-  --surface-glass: rgba(246, 244, 239, 0.85);
-
-  --border: rgba(28, 33, 43, 0.09);
-  --border-strong: rgba(28, 33, 43, 0.17);
-
-  --text: #1c212b;
-  --text-secondary: #4a5363;
-  --muted: #6c7585;
-
-  /* Atmospheric Cerulean (Light Mode High-Contrast) */
-  --accent: #2f6b99;
-  --accent-bright: #22547c;
-  --accent-soft: rgba(47, 107, 153, 0.12);
-  --on-accent: #fafaf8;
-
-  --sage: #3d7556;
-  --sage-bright: #2e5d43;
-  --sage-soft: rgba(61, 117, 86, 0.11);
-
-  --teal: #2b7a7a;
-  --teal-bright: #1f5f5f;
-  --teal-soft: rgba(43, 122, 122, 0.11);
-
-  --amber: #a87124;
-  --amber-bright: #8a5a18;
-  --amber-soft: rgba(168, 113, 36, 0.12);
-
-  --violet: #655299;
-  --violet-bright: #4e3d7b;
-  --violet-soft: rgba(101, 82, 153, 0.11);
-
-  --rose: #b84a4f;
-  --rose-bright: #96363b;
-  --rose-soft: rgba(184, 74, 79, 0.11);
-
-  --shadow-card: 0 1px 2px rgba(28, 33, 43, 0.05), 0 10px 26px rgba(28, 33, 43, 0.04);
-  --shadow-sheet: 0 -10px 36px rgba(28, 33, 43, 0.14);
-  --glow-a: rgba(47, 107, 153, 0.09);
-  --glow-b: rgba(43, 122, 122, 0.06);
-}
-
-/* Tab-aware subtle atmospheric glow */
+/* Weather tab-aware atmospheric glow overrides */
 [data-active-tab="radar"] {
-  --glow-a: rgba(88, 166, 166, 0.14);
-  --glow-b: rgba(107, 163, 130, 0.08);
+  --pd-glow-primary: rgba(110, 194, 185, 0.14);
+  --pd-glow-secondary: rgba(88, 164, 132, 0.08);
 }
 
 [data-active-tab="models"] {
-  --glow-a: rgba(155, 136, 201, 0.13);
-  --glow-b: rgba(106, 160, 204, 0.09);
+  --pd-glow-primary: rgba(175, 162, 232, 0.13);
+  --pd-glow-secondary: rgba(106, 160, 204, 0.09);
 }
 
 [data-active-tab="discussion"] {
-  --glow-a: rgba(212, 160, 86, 0.12);
-  --glow-b: rgba(106, 160, 204, 0.08);
-}
-
-html,
-body {
-  background-color: var(--bg);
-  color: var(--text);
-  font-family: var(--font-sans);
-  min-height: 100%;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-
-.num {
-  font-variant-numeric: tabular-nums lining-nums;
-}
-
-.ambient-glow {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  background:
-    radial-gradient(62% 45% at 18% 0%, var(--glow-a), transparent 72%),
-    radial-gradient(50% 38% at 88% 8%, var(--glow-b), transparent 70%);
-  transition: opacity 0.4s ease;
-}
-
-.hero-card {
-  position: relative;
-  border-radius: 1.5rem;
-  border: 1px solid var(--border-strong);
-  background:
-    linear-gradient(155deg, var(--accent-soft) 0%, transparent 46%),
-    var(--surface);
-  box-shadow: var(--shadow-card);
-}
-
-.sanctuary-card {
-  border-radius: 1.25rem;
-  border: 1px solid var(--border);
-  background-color: var(--surface);
-  box-shadow: var(--shadow-card);
-}
-
-.sanctuary-subcard {
-  border-radius: 0.95rem;
-  border: 1px solid var(--border);
-  background-color: var(--surface-calm);
-}
-
-.reflection-card {
-  border-radius: 1.25rem;
-  border: 1px solid var(--border-strong);
-  background:
-    linear-gradient(135deg, var(--accent-soft) 0%, transparent 65%),
-    var(--surface-calm);
-}
-
-/* Native <dialog> Sanctuary Sheet */
-dialog.sanctuary-sheet {
-  margin: auto 0 0 0;
-  padding: 0;
-  width: 100%;
-  max-width: 100%;
-  max-height: 92dvh;
-  border: none;
-  border-top: 1px solid var(--border-strong);
-  border-radius: 1.5rem 1.5rem 0 0;
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-sheet);
-  overflow: hidden;
-}
-
-dialog.sanctuary-sheet::backdrop {
-  background: rgba(8, 11, 16, 0.62);
-  backdrop-filter: blur(6px);
-}
-
-html.light dialog.sanctuary-sheet::backdrop {
-  background: rgba(28, 33, 43, 0.35);
-}
-
-@media (min-width: 640px) {
-  dialog.sanctuary-sheet {
-    margin: auto;
-    max-width: 36rem;
-    max-height: 88dvh;
-    border: 1px solid var(--border-strong);
-    border-radius: 1.5rem;
-  }
+  --pd-glow-primary: rgba(223, 178, 103, 0.12);
+  --pd-glow-secondary: rgba(106, 160, 204, 0.08);
 }
 
 /* Leaflet map polish inside Sanctuary surfaces */
 .leaflet-container {
   font-family: var(--font-sans) !important;
-  background: var(--surface-calm) !important;
+  background: var(--color-surface-calm) !important;
 }

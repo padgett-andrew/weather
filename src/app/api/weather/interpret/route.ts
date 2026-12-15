@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import {
   answerForecastQuestion,
   generateForecastBriefing,
@@ -11,12 +10,12 @@ export async function POST(request: Request) {
   try {
     rawBody = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const parsed = aiInterpretRequestSchema.safeParse(rawBody);
   if (!parsed.success) {
-    return NextResponse.json(
+    return Response.json(
       { error: "Invalid interpret request payload" },
       { status: 400 }
     );
@@ -24,7 +23,7 @@ export async function POST(request: Request) {
 
   const { mode, snapshotText, question, history } = parsed.data;
   if (mode === "qa" && !question) {
-    return NextResponse.json(
+    return Response.json(
       { error: "A question is required for qa mode" },
       { status: 400 }
     );
@@ -35,7 +34,7 @@ export async function POST(request: Request) {
   try {
     if (mode === "briefing") {
       const { briefing, model } = await generateForecastBriefing(snapshotText);
-      return NextResponse.json(
+      return Response.json(
         { mode: "briefing", briefing, model, fetchedAt },
         { headers: { "Cache-Control": "no-store" } }
       );
@@ -46,18 +45,18 @@ export async function POST(request: Request) {
       question!,
       history
     );
-    return NextResponse.json(
+    return Response.json(
       { mode: "qa", answer, model, fetchedAt },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
     if (err instanceof ProviderError) {
-      return NextResponse.json(
+      return Response.json(
         { error: err.message },
         { status: err.status ?? 502, headers: { "Cache-Control": "no-store" } }
       );
     }
-    return NextResponse.json(
+    return Response.json(
       { error: "Failed to generate AI interpretation" },
       { status: 502, headers: { "Cache-Control": "no-store" } }
     );

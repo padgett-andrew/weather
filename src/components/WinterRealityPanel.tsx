@@ -1,25 +1,9 @@
-"use client";
-
-import { useMemo } from "react";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { AlertOctagon, Snowflake, Thermometer } from "lucide-react";
+import { createMemo, Show } from "solid-js";
+import { WeatherSvgChart } from "@/components/charts/SvgCharts";
+import { AlertOctagon, Snowflake, Thermometer } from "@/components/ui/Icons";
+import { Badge, InfoHint, useChartTheme, type SemanticTone } from "@/components/ui/Primitives";
 import { formatShortHour } from "@/lib/types/dashboard";
 import type { WinterRealitySummary } from "@/services/winter-metrics";
-import {
-  Badge,
-  InfoHint,
-  useChartTheme,
-  type SemanticTone,
-} from "@/components/ui/Primitives";
 
 interface WinterRealityPanelProps {
   readonly winter: WinterRealitySummary | null;
@@ -37,233 +21,175 @@ const PTYPE_META: Record<string, { label: string; tone: SemanticTone }> = {
   unknown: { label: "Unavailable", tone: "neutral" },
 };
 
-export function WinterRealityPanel({
-  winter,
-  sourceModel,
-  loading,
-  onExplain,
-}: WinterRealityPanelProps) {
-  const ct = useChartTheme();
+export function WinterRealityPanel(props: WinterRealityPanelProps) {
+  const getChartTheme = useChartTheme();
 
-  const chartData = useMemo(() => {
-    if (!winter) return [];
-    return winter.hourly
+  const sampled = createMemo(() => {
+    if (!props.winter) return [];
+    return props.winter.hourly
       .filter((_, idx) => idx % 2 === 0)
       .map((h) => ({
         label: formatShortHour(h.validTime),
         temp2mF: h.temp2mF,
-        temp850C: h.temp850C,
-        freezingLevelFt: h.freezingLevelFt,
+        temp850F: h.temp850C !== null ? Number(((h.temp850C * 9) / 5 + 32).toFixed(1)) : null,
       }));
-  }, [winter]);
+  });
 
-  if (loading && !winter) {
-    return (
-      <div className="h-80 animate-pulse rounded-2xl border border-border bg-surface/70" />
-    );
-  }
-
-  const pTypeInfo =
-    PTYPE_META[winter?.dominantPType ?? "unknown"] ?? PTYPE_META.unknown;
+  const pTypeInfo = () => PTYPE_META[props.winter?.dominantPType ?? "unknown"] ?? PTYPE_META.unknown!;
 
   return (
-    <section className="sanctuary-card p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2">
-          <Snowflake className="h-4 w-4 text-accent-bright" />
-          <div>
-            <div className="flex items-center gap-1.5">
-              <h2 className="font-display text-base font-semibold tracking-tight text-text">
-                Vertical Thermal Profile &amp; Rain/Snow Line
-              </h2>
-              {onExplain && (
-                <InfoHint
-                  label="Explain 850 hPa thermal profile, warm nose, and SLR"
-                  onClick={onExplain}
-                />
-              )}
+    <Show
+      when={!(props.loading && !props.winter)}
+      fallback={<div class="h-80 animate-pulse rounded-2xl border border-border bg-surface/70" />}
+    >
+      <section class="sanctuary-card p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2">
+            <Snowflake class="h-4 w-4 text-accent-bright" />
+            <div>
+              <div class="flex items-center gap-1.5">
+                <h2 class="font-display text-base font-semibold tracking-tight text-text">
+                  Vertical Thermal Profile &amp; Rain/Snow Line
+                </h2>
+                <Show when={props.onExplain}>
+                  <InfoHint
+                    label="Explain 850 hPa thermal profile, warm nose, and SLR"
+                    onClick={() => props.onExplain!()}
+                  />
+                </Show>
+              </div>
+              <p class="text-xs text-muted">
+                Surface °F vs. 850 hPa °F (dashed 32°F / 0°C freezing line) ·{" "}
+                {props.sourceModel ?? "NWP"}
+              </p>
             </div>
-            <p className="text-xs text-muted">
-              Surface °F vs. 850 hPa °C (dashed 0°C freezing line) ·{" "}
-              {sourceModel ?? "NWP"}
-            </p>
           </div>
+          <Badge tone={pTypeInfo().tone}>{pTypeInfo().label}</Badge>
         </div>
-        <Badge tone={pTypeInfo.tone}>{pTypeInfo.label}</Badge>
-      </div>
 
-      {/* Key Thermal Metrics */}
-      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        <StatBox
-          label="Implied SLR"
-          value={
-            winter?.estimatedSlr !== null && winter?.estimatedSlr !== undefined
-              ? `${winter.estimatedSlr}:1`
-              : "—"
-          }
-          sub={
-            winter?.slrSource === "model-ratio"
-              ? "From model snow/QPF"
-              : winter?.slrSource === "thermal-estimate"
-                ? "From 850 hPa profile"
-                : "No snow signal"
-          }
-        />
-        <StatBox
-          label="850 hPa Range"
-          value={
-            winter?.minTemp850C !== null &&
-            winter?.minTemp850C !== undefined &&
-            winter?.maxTemp850C !== null &&
-            winter?.maxTemp850C !== undefined
-              ? `${winter.minTemp850C}° to ${winter.maxTemp850C}°C`
-              : "—"
-          }
-          sub="≤ -2°C supports snow"
-        />
-        <StatBox
-          label="Min Freezing Lvl"
-          value={
-            winter?.minFreezingLevelFt !== null &&
-            winter?.minFreezingLevelFt !== undefined
-              ? `${winter.minFreezingLevelFt.toLocaleString()} ft`
-              : "—"
-          }
-          sub="0 ft = freezing at sfc"
-        />
-        <StatBox
-          label="Refreeze Risk"
-          value={
-            winter?.refreezeRisk === "high"
-              ? "HIGH"
-              : winter?.refreezeRisk === "watch"
-                ? "WATCH"
-                : "Low"
-          }
-          sub={
-            winter?.rainSnowLineRisk ? "Marginal boundary" : "Stable thermal"
-          }
-          accent={
-            winter?.refreezeRisk === "high"
-              ? "text-rose-bright"
-              : winter?.refreezeRisk === "watch"
-                ? "text-amber-bright"
-                : "text-sage-bright"
-          }
-        />
-      </div>
-
-      {winter?.refreezeReason && (
-        <div className="mt-3 flex items-center gap-2 rounded-2xl border border-rose/35 bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">
-          <AlertOctagon className="h-4 w-4 shrink-0" />
-          <span>{winter.refreezeReason}</span>
+        <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <StatBox
+            label="Implied SLR"
+            value={
+              props.winter?.estimatedSlr !== null && props.winter?.estimatedSlr !== undefined
+                ? `${props.winter.estimatedSlr}:1`
+                : "—"
+            }
+            sub={
+              props.winter?.slrSource === "model-ratio"
+                ? "From model snow/QPF"
+                : props.winter?.slrSource === "thermal-estimate"
+                  ? "From 850 hPa profile"
+                  : "No snow signal"
+            }
+          />
+          <StatBox
+            label="850 hPa Range"
+            value={
+              props.winter?.minTemp850C !== null &&
+              props.winter?.minTemp850C !== undefined &&
+              props.winter?.maxTemp850C !== null &&
+              props.winter?.maxTemp850C !== undefined
+                ? `${props.winter.minTemp850C}° to ${props.winter.maxTemp850C}°C`
+                : "—"
+            }
+            sub="≤ -2°C supports snow"
+          />
+          <StatBox
+            label="Min Freezing Lvl"
+            value={
+              props.winter?.minFreezingLevelFt !== null &&
+              props.winter?.minFreezingLevelFt !== undefined
+                ? `${props.winter.minFreezingLevelFt.toLocaleString()} ft`
+                : "—"
+            }
+            sub="0 ft = freezing at sfc"
+          />
+          <StatBox
+            label="Refreeze Risk"
+            value={
+              props.winter?.refreezeRisk === "high"
+                ? "HIGH"
+                : props.winter?.refreezeRisk === "watch"
+                  ? "WATCH"
+                  : "Low"
+            }
+            sub={props.winter?.rainSnowLineRisk ? "Marginal boundary" : "Stable thermal"}
+            accent={
+              props.winter?.refreezeRisk === "high"
+                ? "text-rose-bright"
+                : props.winter?.refreezeRisk === "watch"
+                  ? "text-amber-bright"
+                  : "text-sage-bright"
+            }
+          />
         </div>
-      )}
 
-      {/* Dual-Axis Thermal Profile Chart */}
-      <div className="mt-4 h-56 w-full">
-        {chartData.length === 0 ? (
-          <div className="flex h-full items-center justify-center gap-2 text-xs text-muted">
-            <Thermometer className="h-4 w-4" />
-            Thermal profile unavailable.
-          </div>
-        ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart
-              data={chartData}
-              margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
-            >
-              <CartesianGrid stroke={ct.grid} strokeDasharray="3 3" />
-              <XAxis
-                dataKey="label"
-                tick={{ fill: ct.axis, fontSize: 10 }}
-                minTickGap={36}
-                interval="preserveStartEnd"
-              />
-              <YAxis
-                yAxisId="sfc"
-                tick={{ fill: ct.accentBright, fontSize: 10 }}
-                unit="°F"
-              />
-              <YAxis
-                yAxisId="aloft"
-                orientation="right"
-                tick={{ fill: ct.amber, fontSize: 10 }}
-                unit="°C"
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: ct.tooltipBg,
-                  borderColor: ct.tooltipBorder,
-                  color: ct.tooltipText,
-                  borderRadius: "12px",
-                  fontSize: "12px",
-                }}
-              />
-              <ReferenceLine
-                yAxisId="sfc"
-                y={32}
-                stroke={ct.accent}
-                strokeOpacity={0.4}
-                strokeDasharray="3 3"
-              />
-              <ReferenceLine
-                yAxisId="aloft"
-                y={0}
-                stroke={ct.amber}
-                strokeOpacity={0.65}
-                strokeDasharray="4 4"
-                label={{
-                  value: "0°C @ 850hPa",
-                  fill: ct.amber,
-                  fontSize: 10,
-                  position: "insideTopRight",
-                }}
-              />
-              <Line
-                yAxisId="sfc"
-                type="monotone"
-                dataKey="temp2mF"
-                name="Surface Temp (°F)"
-                stroke={ct.accent}
-                strokeWidth={2}
-                dot={false}
-                connectNulls
-              />
-              <Line
-                yAxisId="aloft"
-                type="monotone"
-                dataKey="temp850C"
-                name="850 hPa Temp (°C)"
-                stroke={ct.amber}
-                strokeWidth={2}
-                dot={false}
-                connectNulls
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        )}
-      </div>
-    </section>
+        <Show when={props.winter?.refreezeReason}>
+          {(reason) => (
+            <div class="mt-3 flex items-center gap-2 rounded-2xl border border-rose/35 bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">
+              <AlertOctagon class="h-4 w-4 shrink-0" />
+              <span>{reason()}</span>
+            </div>
+          )}
+        </Show>
+
+        <div class="mt-4">
+          <Show
+            when={sampled().length > 0}
+            fallback={
+              <div class="flex h-48 items-center justify-center gap-2 text-xs text-muted">
+                <Thermometer class="h-4 w-4" />
+                Thermal profile unavailable.
+              </div>
+            }
+          >
+            <WeatherSvgChart
+              ariaLabel="Vertical thermal profile chart"
+              labels={sampled().map((d) => d.label)}
+              yUnit="°"
+              height={220}
+              referenceLines={[{ value: 32, color: getChartTheme().amber, label: "32°F / 0°C" }]}
+              series={[
+                {
+                  id: "sfc",
+                  label: "Surface Temp",
+                  color: getChartTheme().accent,
+                  values: sampled().map((d) => d.temp2mF),
+                  strokeWidth: 2,
+                  unit: "°F",
+                },
+                {
+                  id: "aloft",
+                  label: "850 hPa Temp",
+                  color: getChartTheme().amber,
+                  values: sampled().map((d) => d.temp850F),
+                  dashed: true,
+                  strokeWidth: 2,
+                  unit: "°F",
+                },
+              ]}
+            />
+          </Show>
+        </div>
+      </section>
+    </Show>
   );
 }
 
-function StatBox({
-  label,
-  value,
-  sub,
-  accent = "text-text",
-}: {
+function StatBox(props: {
   readonly label: string;
   readonly value: string;
   readonly sub: string;
   readonly accent?: string;
 }) {
   return (
-    <div className="sanctuary-subcard px-3 py-2.5">
-      <div className="text-[11px] text-muted">{label}</div>
-      <div className={`num mt-1 text-sm font-semibold ${accent}`}>{value}</div>
-      <div className="num mt-0.5 truncate text-[10px] text-muted">{sub}</div>
+    <div class="sanctuary-subcard px-3 py-2.5">
+      <div class="text-[11px] text-muted">{props.label}</div>
+      <div class={`num mt-1 text-sm font-semibold ${props.accent ?? "text-text"}`}>
+        {props.value}
+      </div>
+      <div class="num mt-0.5 truncate text-[10px] text-muted">{props.sub}</div>
     </div>
   );
 }
