@@ -28,6 +28,37 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
       { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
     );
     expect(badRetina.status).toBe(400);
+
+    const badStyle = await GET(
+      new Request("http://localhost/api/tiles/basemap/8/61/91?style=../evil"),
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+    );
+    expect(badStyle.status).toBe(400);
+  });
+
+  it("supports style=light routing to CARTO light_all independently of dark_all", async () => {
+    process.env.CARTO_API_KEY = "test-secret-key";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(new Uint8Array([137, 80, 78, 71]), {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      })
+    );
+
+    const res = await GET(
+      new Request("http://localhost/api/tiles/basemap/8/61/91?r=@2x&style=light&v=2", {
+        headers: { referer: "https://weather.apadgett.com/" },
+      }),
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("image/png");
+    expect(res.headers.get("Cache-Control")).toContain("s-maxage=604800");
+
+    const calledUrl = String(fetchSpy.mock.calls[0][0]);
+    expect(calledUrl).toContain("basemaps.cartocdn.com/light_all/8/61/91@2x.png");
+    expect(calledUrl).toContain("key=test-secret-key");
   });
 
   it("attaches CARTO_API_KEY server-side and returns cached PNG", async () => {

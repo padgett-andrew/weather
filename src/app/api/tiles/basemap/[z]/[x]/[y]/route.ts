@@ -10,6 +10,12 @@ const tileParamsSchema = z.object({
 });
 
 const retinaSchema = z.enum(["", "@2x"]);
+const styleSchema = z.enum(["dark", "light"]);
+
+const CARTO_STYLES: Record<z.infer<typeof styleSchema>, string> = {
+  dark: "dark_all",
+  light: "light_all",
+};
 
 class UpstreamTileStatusError extends Error {
   readonly status: number;
@@ -42,9 +48,16 @@ export async function GET(
     return Response.json({ error: "Invalid retina parameter" }, { status: 400 });
   }
 
+  const styleParsed = styleSchema.safeParse(searchParams.get("style") ?? "dark");
+  if (!styleParsed.success) {
+    return Response.json({ error: "Invalid style parameter" }, { status: 400 });
+  }
+
+  const style = styleParsed.data;
+  const cartoStyle = CARTO_STYLES[style];
   const subdomain = SUBDOMAINS[(x + y) % SUBDOMAINS.length];
   const upstreamUrl = new URL(
-    `https://${subdomain}.basemaps.cartocdn.com/dark_all/${zoom}/${x}/${y}${retinaParsed.data}.png`
+    `https://${subdomain}.basemaps.cartocdn.com/${cartoStyle}/${zoom}/${x}/${y}${retinaParsed.data}.png`
   );
 
   const apiKey = process.env.CARTO_API_KEY?.trim();
@@ -59,7 +72,7 @@ export async function GET(
     upstreamHeaders.Referer = referer;
   }
 
-  const cacheKey = `${zoom}/${x}/${y}/${retinaParsed.data}/${hasKey ? "1" : "0"}`;
+  const cacheKey = `${style}/${zoom}/${x}/${y}/${retinaParsed.data}/${hasKey ? "1" : "0"}`;
 
   try {
     const { value: tile, cacheStatus } = await tileCache.getOrFetch(

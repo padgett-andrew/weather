@@ -1,9 +1,14 @@
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { createEffect } from "solid-js";
+import { useTheme, type ResolvedTheme } from "@/components/ui/ThemeProvider";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { LocalStormReport, NexradFrame } from "@/providers/iem/client";
 import type { ActiveAlert } from "@/providers/nws/client";
+
+function basemapUrlForTheme(theme: ResolvedTheme): string {
+  return `/api/tiles/basemap/{z}/{x}/{y}?r={r}&style=${theme}&v=2`;
+}
 
 interface RadarMapInnerProps {
   readonly location: LocationConfig;
@@ -18,8 +23,11 @@ interface RadarMapInnerProps {
 }
 
 export default function RadarMapInner(props: RadarMapInnerProps) {
+  const theme = useTheme();
   let containerRef: HTMLDivElement | undefined;
   let map: L.Map | null = null;
+  let basemapLayer: L.TileLayer | null = null;
+  let currentBasemapTheme: ResolvedTheme | null = null;
   let stationLayer: L.LayerGroup | null = null;
   let radarLayers: L.TileLayer[] = [];
   let spcLayer: L.GeoJSON | null = null;
@@ -36,18 +44,31 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
         zoomControl: true,
       });
 
-      L.tileLayer("/api/tiles/basemap/{z}/{x}/{y}?r={r}&v=2", {
+      const initialTheme = theme.resolved();
+      basemapLayer = L.tileLayer(basemapUrlForTheme(initialTheme), {
         attribution: "&copy; OpenStreetMap &copy; CARTO · Radar: IEM NEXRAD",
         maxZoom: 15,
       }).addTo(instance);
+      currentBasemapTheme = initialTheme;
 
       map = instance;
 
       return () => {
         instance.remove();
         map = null;
+        basemapLayer = null;
+        currentBasemapTheme = null;
         radarLayers = [];
       };
+    }
+  );
+
+  createEffect(
+    () => theme.resolved(),
+    (resolved) => {
+      if (!basemapLayer || currentBasemapTheme === resolved) return;
+      currentBasemapTheme = resolved;
+      basemapLayer.setUrl(basemapUrlForTheme(resolved));
     }
   );
 
@@ -56,17 +77,29 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
     (location) => {
       if (!map) return;
       map.setView([location.lat, location.lon], 8);
+    }
+  );
+
+  createEffect(
+    () => ({ location: props.location, resolved: theme.resolved() }),
+    ({ location, resolved }) => {
+      if (!map) return;
 
       if (stationLayer) map.removeLayer(stationLayer);
       const group = L.layerGroup();
+      const isLight = resolved === "light";
+      const primaryColor = isLight ? "#1d4f7a" : "#6aa0cc";
+      const primaryFill = isLight ? "#2f6b99" : "#2f6b99";
+      const secondaryColor = isLight ? "#526072" : "#8e99ad";
+      const secondaryFill = isLight ? "#eef2f6" : "#252c3b";
 
       if (location.stations.length > 0) {
         for (const st of location.stations) {
           const isPrimary = st.role === "primary";
           L.circleMarker([st.lat, st.lon], {
             radius: isPrimary ? 6 : 4,
-            color: isPrimary ? "#6aa0cc" : "#8e99ad",
-            fillColor: isPrimary ? "#2f6b99" : "#252c3b",
+            color: isPrimary ? primaryColor : secondaryColor,
+            fillColor: isPrimary ? primaryFill : secondaryFill,
             fillOpacity: 0.9,
             weight: 1.5,
           })
@@ -76,8 +109,8 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
       } else {
         L.circleMarker([location.lat, location.lon], {
           radius: 6,
-          color: "#6aa0cc",
-          fillColor: "#2f6b99",
+          color: primaryColor,
+          fillColor: primaryFill,
           fillOpacity: 0.9,
           weight: 1.5,
         })
