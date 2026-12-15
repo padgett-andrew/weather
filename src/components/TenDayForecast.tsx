@@ -35,25 +35,25 @@ export function TenDayForecast(props: TenDayForecastProps) {
     <Show
       when={!(props.loading && !props.forecast)}
       fallback={
-        <section class="sanctuary-card p-5">
-          <div class="h-5 w-44 animate-pulse rounded bg-surface-elevated" />
-          <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <section class="border-t border-border/60 pt-7 sm:pt-8">
+          <div class="h-5 w-44 animate-pulse rounded bg-surface-calm" />
+          <div class="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div class="space-y-2 lg:col-span-5">
               <For each={[0, 1, 2, 3, 4, 5, 6]}>
-                {() => <div class="h-10 animate-pulse rounded-xl bg-surface-elevated/60" />}
+                {() => <div class="h-11 animate-pulse rounded-xl bg-surface-calm" />}
               </For>
             </div>
-            <div class="h-80 animate-pulse rounded-2xl bg-surface-elevated/50 lg:col-span-7" />
+            <div class="h-80 animate-pulse rounded-2xl bg-surface-calm lg:col-span-7" />
           </div>
         </section>
       }
     >
-      <section aria-label="10-Day Weather Forecast" class="sanctuary-card p-5">
+      <section aria-label="10-Day Weather Forecast" class="border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2.5">
-            <CalendarDays class="h-4 w-4 text-accent-bright" />
+          <div class="flex items-start gap-2.5">
+            <CalendarDays class="mt-1 h-4 w-4 shrink-0 text-accent-bright" />
             <div>
-              <h2 class="font-display text-base font-semibold tracking-tight text-text">
+              <h2 class="font-display text-lg font-semibold tracking-tight text-text">
                 10-Day Outlook &amp; Hourly Detail
               </h2>
               <p class="text-xs text-muted">
@@ -73,10 +73,10 @@ export function TenDayForecast(props: TenDayForecastProps) {
               type="button"
               onClick={() => setShowGraphs((prev) => !prev)}
               aria-pressed={showGraphs() ? "true" : "false"}
-              class={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+              class={`inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] ${
                 showGraphs()
-                  ? "border-accent/35 bg-accent-soft text-accent-bright"
-                  : "border-border-strong bg-surface-elevated text-text-secondary hover:bg-surface-hover hover:text-text"
+                  ? "bg-accent-soft text-accent-bright"
+                  : "bg-surface-calm text-text-secondary hover:bg-surface-elevated hover:text-text"
               }`}
             >
               <ChartSpline class="h-3.5 w-3.5" />
@@ -88,14 +88,14 @@ export function TenDayForecast(props: TenDayForecastProps) {
         <Show
           when={daily().length > 0}
           fallback={
-            <div class="sanctuary-subcard mt-4 p-6 text-center text-xs text-muted">
+            <div class="tonal-tile mt-4 p-6 text-center text-xs text-muted">
               10-day forecast data is temporarily unavailable.
             </div>
           }
         >
-          <div class={`mt-4 grid grid-cols-1 gap-4 ${showGraphs() ? "lg:grid-cols-12" : ""}`}>
+          <div class={`mt-5 grid grid-cols-1 gap-6 lg:gap-8 ${showGraphs() ? "lg:grid-cols-12" : ""}`}>
             <div
-              class={`space-y-1 ${showGraphs() ? "lg:col-span-5" : ""}`}
+              class={`divide-y divide-border/50 ${showGraphs() ? "lg:col-span-5" : ""}`}
               role="listbox"
               aria-label="Daily forecast rows"
             >
@@ -115,10 +115,10 @@ export function TenDayForecast(props: TenDayForecastProps) {
                       role="option"
                       aria-selected={isSelected() ? "true" : "false"}
                       onClick={() => setSelectedIndex(idx())}
-                      class={`group flex w-full cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-all ${
+                      class={`group flex min-h-[48px] w-full cursor-pointer items-center gap-2.5 px-2.5 py-2.5 text-left transition-colors ${
                         isSelected() && showGraphs()
-                          ? "border-accent/40 bg-accent-soft/65 shadow-xs"
-                          : "border-transparent bg-surface-calm/60 hover:border-border hover:bg-surface-elevated/70"
+                          ? "rounded-xl bg-accent-soft/65"
+                          : "hover:rounded-xl hover:bg-surface-calm/70"
                       }`}
                     >
                       <div class="w-14 shrink-0">

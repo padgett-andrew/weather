@@ -207,7 +207,7 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
   return (
     <div
       ref={containerRef}
-      class="h-80 w-full overflow-hidden rounded-lg border border-border bg-surface-calm"
+      class="h-80 w-full overflow-hidden bg-surface-calm sm:h-96"
     />
   );
 }

@@ -10,7 +10,7 @@ interface DeterministicBriefingCardProps {
 
 export function DeterministicBriefingCard(props: DeterministicBriefingCardProps) {
   return (
-    <section class="hero-card space-y-4 p-5 sm:p-6">
+    <section class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <Compass class="h-4 w-4 text-accent-bright" />
@@ -31,7 +31,7 @@ export function DeterministicBriefingCard(props: DeterministicBriefingCardProps)
       <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <For each={props.nuance.bullets}>
           {(b) => (
-            <div class="sanctuary-subcard space-y-1.5 p-3.5">
+            <div class="tonal-tile space-y-1.5 p-3.5">
               <Badge tone={b.tone}>{b.title}</Badge>
               <p class="text-xs leading-relaxed text-text-secondary">{b.detail}</p>
             </div>

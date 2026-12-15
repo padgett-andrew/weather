@@ -36,12 +36,12 @@ export function RadarMap(props: RadarMapProps) {
   const activeFrame = () => frames()[safeIdx()];
 
   return (
-    <section class="sanctuary-card p-5">
+    <section class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2">
-          <Radar class="h-4 w-4 text-teal-bright" />
+        <div class="flex items-start gap-2">
+          <Radar class="mt-1 h-4 w-4 shrink-0 text-teal-bright" />
           <div>
-            <h2 class="font-display text-base font-semibold tracking-tight text-text">
+            <h2 class="font-display text-lg font-semibold tracking-tight text-text">
               {props.location.nexradSite} NEXRAD Radar &amp; Convective Awareness
             </h2>
             <p class="text-xs text-muted">
@@ -54,7 +54,7 @@ export function RadarMap(props: RadarMapProps) {
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+        <div class="scroll-strip flex items-center gap-1.5 text-xs">
           <LayerToggle
             active={showRadar()}
             label="NEXRAD"
@@ -73,10 +73,10 @@ export function RadarMap(props: RadarMapProps) {
         </div>
       </div>
 
-      <div class="mt-4 overflow-hidden rounded-2xl border border-border">
+      <div class="-mx-4 overflow-hidden sm:mx-0 sm:rounded-2xl">
         <Loading
           fallback={
-            <div class="flex h-80 w-full items-center justify-center rounded-2xl border border-border bg-surface-calm text-xs text-muted">
+            <div class="flex h-80 w-full items-center justify-center bg-surface-calm text-xs text-muted">
               Loading NEXRAD radar...
             </div>
           }
@@ -96,11 +96,11 @@ export function RadarMap(props: RadarMapProps) {
       </div>
 
       <Show when={frames().length > 0}>
-        <div class="mt-3.5 flex items-center gap-3">
+        <div class="flex items-center gap-3">
           <button
             type="button"
             onClick={() => setPlaying((p) => !p)}
-            class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-text transition hover:bg-surface-hover"
+            class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-4 py-2 text-xs font-medium text-text transition hover:bg-surface-elevated sm:min-h-[36px] sm:py-1.5"
           >
             <Show
               when={playing()}
@@ -123,7 +123,7 @@ export function RadarMap(props: RadarMapProps) {
               setFrameIdx(Number(e.currentTarget.value));
             }}
             aria-label="Radar frame timeline"
-            class="h-1.5 flex-1 cursor-pointer accent-teal"
+            class="h-9 flex-1 cursor-pointer accent-teal"
           />
           <Badge tone="teal" class="num w-14 justify-center">
             {activeFrame()?.label ?? "Live"}
@@ -132,19 +132,19 @@ export function RadarMap(props: RadarMapProps) {
       </Show>
 
       <Show when={props.convective && props.convective.localStormReports.length > 0}>
-        <div class="mt-4 border-t border-border pt-3.5">
+        <div class="border-t border-border/60 pt-4">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">
             Recent Local Storm Reports (24h, ~100 mi radius)
           </div>
-          <ul class="mt-2 max-h-36 space-y-1.5 overflow-y-auto text-xs text-text-secondary">
+          <ul class="mt-2 max-h-40 divide-y divide-border/50 overflow-y-auto text-xs text-text-secondary">
             <For each={props.convective!.localStormReports.slice(0, 8)}>
               {(r) => (
-                <li class="sanctuary-subcard flex items-baseline justify-between gap-2 px-3 py-1.5">
+                <li class="flex items-baseline justify-between gap-2 py-2">
                   <span class="truncate">
                     <strong class="text-amber-bright">{r.type}</strong>
                     {r.magnitude ? ` (${r.magnitude})` : ""} — {r.location}
                   </span>
-                  <span class="num shrink-0 text-[10px] text-muted">{r.validAt ?? ""}</span>
+                  <span class="num shrink-0 text-[11px] text-muted">{r.validAt ?? ""}</span>
                 </li>
               )}
             </For>
@@ -164,10 +164,10 @@ function LayerToggle(props: {
     <button
       type="button"
       onClick={() => props.onClick()}
-      class={`cursor-pointer rounded-full border px-3 py-1 font-medium transition-colors ${
+      class={`min-h-[40px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
         props.active
-          ? "border-teal/35 bg-teal-soft text-teal-bright"
-          : "border-border bg-surface-calm text-muted hover:text-text"
+          ? "bg-teal-soft text-teal-bright"
+          : "bg-surface-calm text-muted hover:text-text"
       }`}
     >
       {props.label}

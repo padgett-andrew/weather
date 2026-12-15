@@ -29,9 +29,11 @@ export function InfoHint(props: { readonly label: string; readonly onClick: () =
       onClick={() => props.onClick()}
       aria-label={props.label}
       title={props.label}
-      class="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-muted transition hover:bg-surface-elevated hover:text-accent-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+      class="-m-2.5 inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-muted transition hover:text-accent-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 sm:-m-1.5 sm:h-8 sm:w-8"
     >
-      <HelpCircle class="h-3.5 w-3.5" />
+      <span class="inline-flex h-6 w-6 items-center justify-center rounded-full transition hover:bg-surface-elevated">
+        <HelpCircle class="h-3.5 w-3.5" />
+      </span>
     </button>
   );
 }
@@ -46,7 +48,7 @@ export function SegmentedControl<T extends string>(props: {
     <div
       role="tablist"
       aria-label={props.ariaLabel}
-      class="inline-flex rounded-full border border-border bg-surface-calm p-0.5 text-xs"
+      class="inline-flex items-center rounded-full bg-surface-calm p-1 text-xs"
     >
       <For each={props.options}>
         {(opt) => {
@@ -57,9 +59,9 @@ export function SegmentedControl<T extends string>(props: {
               role="tab"
               aria-selected={active() ? "true" : "false"}
               onClick={() => props.onChange(opt.value)}
-              class={`cursor-pointer rounded-full px-3 py-1 font-medium transition-colors ${
+              class={`min-h-[36px] cursor-pointer rounded-full px-3.5 py-1.5 font-medium transition-colors sm:min-h-[30px] sm:px-3 sm:py-1 ${
                 active()
-                  ? "bg-accent-soft text-accent-bright shadow-xs"
+                  ? "bg-surface-elevated text-text shadow-xs"
                   : "text-muted hover:text-text"
               }`}
             >

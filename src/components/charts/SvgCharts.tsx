@@ -1,4 +1,14 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
+import { X } from "@/components/ui/Icons";
+import {
+  buildChartAreaPath,
+  buildChartBandPath,
+  buildChartLinePath,
+  computeXTickIndices,
+  createChartTouchScrub,
+  createChartWidth,
+  formatChartTick,
+} from "./chart-utils";
 
 export interface ChartSeries {
   readonly id: string;
@@ -38,14 +48,21 @@ export interface WeatherSvgChartProps {
   readonly ariaLabel?: string;
 }
 
-export function WeatherSvgChart(props: WeatherSvgChartProps) {
-  const [hoverIdx, setHoverIdx] = createSignal<number | null>(null);
+const Y_TICK_SLOTS = [0, 1, 2, 3, 4] as const;
 
-  const width = 880;
-  const height = () => props.height ?? 240;
-  const pad = { top: 14, right: 18, bottom: 28, left: 52 };
-  const plotW = width - pad.left - pad.right;
-  const plotH = () => height() - pad.top - pad.bottom;
+function formatReadoutValue(v: number, unit: string, compact: boolean): string {
+  if (compact && Math.abs(v) >= 10) return `${Math.round(v)}${unit}`;
+  if (Math.abs(v) >= 10) return `${Number(v.toFixed(1))}${unit}`;
+  return `${Number(v.toFixed(2))}${unit}`;
+}
+
+export function WeatherSvgChart(props: WeatherSvgChartProps) {
+  const chartBox = createChartWidth(350);
+  const width = () => chartBox.width();
+  const height = () => {
+    const requested = props.height ?? 230;
+    return chartBox.isCompact() ? Math.max(210, Math.min(requested, 235)) : requested;
+  };
 
   const bounds = createMemo(() => {
     const nums: number[] = [];
@@ -74,141 +91,178 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
     return { min, max };
   });
 
+  const yTickValueAt = (slot: number) => {
+    const { min, max } = bounds();
+    return min + ((max - min) * slot) / (Y_TICK_SLOTS.length - 1);
+  };
+
+  const pad = createMemo(() => {
+    const { min, max } = bounds();
+    const maxChars = Math.max(
+      3,
+      ...Y_TICK_SLOTS.map((slot) => formatChartTick(yTickValueAt(slot), min, max, props.yUnit).length)
+    );
+    const left = Math.max(38, Math.min(58, Math.round(maxChars * 7.2 + 12)));
+    return { top: 14, right: 10, bottom: 26, left };
+  });
+
+  const plotW = () => Math.max(120, width() - pad().left - pad().right);
+  const plotH = () => Math.max(100, height() - pad().top - pad().bottom);
+
   const xAt = (i: number) => {
     const n = props.labels.length;
-    if (n <= 1) return pad.left + plotW / 2;
-    return pad.left + (i / (n - 1)) * plotW;
+    if (n <= 1) return pad().left + plotW() / 2;
+    return pad().left + (i / (n - 1)) * plotW();
   };
 
   const yAt = (v: number) => {
     const { min, max } = bounds();
     const t = (v - min) / (max - min || 1);
-    return pad.top + plotH() * (1 - t);
+    return pad().top + plotH() * (1 - t);
   };
-
-  const yTicks = createMemo(() => {
-    const { min, max } = bounds();
-    const count = 4;
-    return Array.from({ length: count + 1 }, (_, idx) => {
-      const val = min + ((max - min) * idx) / count;
-      return { val, y: yAt(val) };
-    });
-  });
 
   const xTickIndices = createMemo(() => {
-    const n = props.labels.length;
-    if (n === 0) return [];
-    const maxTicks = 6;
-    if (n <= maxTicks) return Array.from({ length: n }, (_, i) => i);
-    const step = Math.ceil((n - 1) / (maxTicks - 1));
-    const out: number[] = [];
-    for (let i = 0; i < n; i += step) out.push(i);
-    if (out[out.length - 1] !== n - 1) out.push(n - 1);
-    return out;
+    const maxLabelChars = props.labels.reduce((m, s) => Math.max(m, s.length), 3);
+    const dynamicSpacing = Math.max(chartBox.isCompact() ? 78 : 88, Math.round(maxLabelChars * 7.8 + 18));
+    return computeXTickIndices(props.labels.length, plotW(), dynamicSpacing);
   });
 
-  const buildLinePath = (values: readonly (number | null)[]) => {
-    let d = "";
-    let penDown = false;
-    values.forEach((v, i) => {
-      if (v === null || !Number.isFinite(v)) {
-        penDown = false;
-        return;
-      }
-      const x = xAt(i).toFixed(1);
-      const y = yAt(v).toFixed(1);
-      d += penDown ? ` L ${x} ${y}` : ` M ${x} ${y}`;
-      penDown = true;
-    });
-    return d.trim();
-  };
+  const scrub = createChartTouchScrub({
+    container: chartBox.element,
+    width,
+    resolveIndex: (clientX, rect) => {
+      const n = props.labels.length;
+      if (n === 0 || rect.width <= 0) return null;
+      const relX = ((clientX - rect.left) / rect.width) * width();
+      const left = pad().left;
+      const clamped = Math.max(left, Math.min(left + plotW(), relX));
+      const idx = n === 1 ? 0 : Math.round(((clamped - left) / plotW()) * (n - 1));
+      return Math.max(0, Math.min(n - 1, idx));
+    },
+  });
 
-  const buildAreaPath = (values: readonly (number | null)[]) => {
-    const line = buildLinePath(values);
-    if (!line) return "";
-    const valid = values
-      .map((v, i) => (v !== null && Number.isFinite(v) ? i : -1))
-      .filter((i) => i >= 0);
-    if (valid.length === 0) return "";
-    const first = valid[0]!;
-    const last = valid[valid.length - 1]!;
-    const baseY = (pad.top + plotH()).toFixed(1);
-    return `${line} L ${xAt(last).toFixed(1)} ${baseY} L ${xAt(first).toFixed(1)} ${baseY} Z`;
-  };
-
-  const buildBandPath = (band: ChartBand) => {
-    const pts: Array<{ i: number; lo: number; hi: number }> = [];
-    for (let i = 0; i < props.labels.length; i++) {
-      const lo = band.lower[i];
-      const hi = band.upper[i];
-      if (typeof lo === "number" && typeof hi === "number" && Number.isFinite(lo) && Number.isFinite(hi)) {
-        pts.push({ i, lo, hi });
-      }
-    }
-    if (pts.length < 2) return "";
-    const top = pts.map((p, idx) => `${idx === 0 ? "M" : "L"} ${xAt(p.i).toFixed(1)} ${yAt(p.hi).toFixed(1)}`).join(" ");
-    const bottom = [...pts]
-      .reverse()
-      .map((p) => `L ${xAt(p.i).toFixed(1)} ${yAt(p.lo).toFixed(1)}`)
-      .join(" ");
-    return `${top} ${bottom} Z`;
-  };
-
-  const handlePointerMove = (e: PointerEvent & { currentTarget: SVGSVGElement }) => {
-    const n = props.labels.length;
-    if (n === 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = ((e.clientX - rect.left) / rect.width) * width;
-    const clamped = Math.max(pad.left, Math.min(pad.left + plotW, relX));
-    const idx = n === 1 ? 0 : Math.round(((clamped - pad.left) / plotW) * (n - 1));
-    setHoverIdx(Math.max(0, Math.min(n - 1, idx)));
-  };
-
-  const formatTick = (v: number) => {
-    const { min, max } = bounds();
-    const step = Math.abs(max - min) / 4;
-    let decimals = 0;
-    if (step < 0.02) decimals = 3;
-    else if (step < 0.2) decimals = 2;
-    else if (step < 2) decimals = 1;
-    const rounded = decimals === 0 ? Math.round(v) : Number(v.toFixed(decimals));
-    return `${rounded}${props.yUnit ?? ""}`;
-  };
+  const activePoint = createMemo(() => {
+    const idx = scrub.hoverIdx();
+    return idx === null ? null : { idx };
+  });
 
   return (
-    <div class="relative w-full select-none">
+    <div ref={chartBox.ref} class="relative w-full select-none">
+      {/* Compact borderless legend / live scrub readout */}
+      <div class="mb-2 flex min-h-[26px] items-start justify-between gap-2 text-xs">
+        <Show
+          when={activePoint()}
+          fallback={
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">
+              <For each={props.series}>
+                {(s) => (
+                  <span class="inline-flex items-center gap-1.5">
+                    <span
+                      class="inline-block h-2 w-2 rounded-full"
+                      style={{ background: s.color }}
+                      aria-hidden="true"
+                    />
+                    <span>{s.label}</span>
+                  </span>
+                )}
+              </For>
+              <Show when={props.band}>
+                {(b) => (
+                  <span class="inline-flex items-center gap-1.5">
+                    <span
+                      class="inline-block h-2 w-3 rounded-xs opacity-45"
+                      style={{ background: b().color }}
+                      aria-hidden="true"
+                    />
+                    <span>{b().label}</span>
+                  </span>
+                )}
+              </Show>
+            </div>
+          }
+        >
+          {(pt) => {
+            const idx = () => pt().idx;
+            return (
+              <>
+                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                  <span class="font-semibold text-text">{props.labels[idx()]}</span>
+                  <For each={props.series}>
+                    {(s) => {
+                      const v = () => s.values[idx()];
+                      return (
+                        <Show when={typeof v() === "number" && Number.isFinite(v())}>
+                          <span class="num inline-flex items-center gap-1 text-text-secondary">
+                            <span
+                              class="inline-block h-2 w-2 shrink-0 rounded-full"
+                              style={{ background: s.color }}
+                              aria-hidden="true"
+                            />
+                            <span class="truncate">{s.label}</span>
+                            <strong class="font-semibold text-text">
+                              {formatReadoutValue(v()!, s.unit ?? props.yUnit ?? "", chartBox.isCompact())}
+                            </strong>
+                          </span>
+                        </Show>
+                      );
+                    }}
+                  </For>
+                </div>
+                <Show when={scrub.pinned()}>
+                  <button
+                    type="button"
+                    onClick={() => scrub.clear()}
+                    aria-label="Clear pinned chart readout"
+                    class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-elevated text-muted transition hover:text-text"
+                  >
+                    <X class="h-3.5 w-3.5" />
+                  </button>
+                </Show>
+              </>
+            );
+          }}
+        </Show>
+      </div>
+
       <svg
-        viewBox={`0 0 ${width} ${height()}`}
-        class="h-auto w-full overflow-visible"
+        viewBox={`0 0 ${width()} ${height()}`}
+        class="block h-auto w-full touch-pan-y overflow-visible"
         role="img"
         aria-label={props.ariaLabel ?? "Weather chart"}
-        onPointerMove={handlePointerMove}
-        onPointerLeave={() => setHoverIdx(null)}
+        {...scrub.handlers}
       >
-        {/* Horizontal Grid & Y Axis */}
-        <For each={yTicks()}>
-          {(tick) => (
-            <g>
-              <line
-                x1={pad.left}
-                x2={width - pad.right}
-                y1={tick.y}
-                y2={tick.y}
-                stroke="var(--pd-color-chart-grid)"
-                stroke-width="1"
-              />
-              <text
-                x={pad.left - 8}
-                y={tick.y + 3.5}
-                text-anchor="end"
-                fill="var(--pd-color-chart-axis)"
-                font-size="11"
-                class="num"
-              >
-                {formatTick(tick.val)}
-              </text>
-            </g>
-          )}
+        {/* Horizontal Grid & Y Axis (stable slot identity) */}
+        <For each={Y_TICK_SLOTS}>
+          {(slot) => {
+            const val = () => yTickValueAt(slot);
+            const y = () => yAt(val());
+            const label = () => {
+              const { min, max } = bounds();
+              return formatChartTick(val(), min, max, props.yUnit);
+            };
+            return (
+              <g>
+                <line
+                  x1={pad().left}
+                  x2={width() - pad().right}
+                  y1={y()}
+                  y2={y()}
+                  stroke="var(--pd-color-chart-grid)"
+                  stroke-width="1"
+                />
+                <text
+                  x={pad().left - 7}
+                  y={y() + 4}
+                  text-anchor="end"
+                  fill="var(--pd-color-chart-axis)"
+                  font-size="12"
+                  class="num"
+                >
+                  {label()}
+                </text>
+              </g>
+            );
+          }}
         </For>
 
         {/* Reference Lines */}
@@ -220,22 +274,26 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
                 return (
                   <g>
                     <line
-                      x1={pad.left}
-                      x2={width - pad.right}
+                      x1={pad().left}
+                      x2={width() - pad().right}
                       y1={y()}
                       y2={y()}
                       stroke={refLine.color}
                       stroke-dasharray="4 4"
                       stroke-width="1.2"
-                      opacity="0.8"
+                      opacity="0.85"
                     />
                     <Show when={refLine.label}>
                       <text
-                        x={width - pad.right - 2}
-                        y={y() - 4}
+                        x={width() - pad().right - 2}
+                        y={y() - 5}
                         text-anchor="end"
                         fill={refLine.color}
-                        font-size="9.5"
+                        stroke="var(--pd-color-bg)"
+                        stroke-width="3"
+                        paint-order="stroke"
+                        stroke-linejoin="round"
+                        font-size="11"
                         font-weight="600"
                       >
                         {refLine.label}
@@ -252,7 +310,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
         <Show when={props.band}>
           {(b) => (
             <path
-              d={buildBandPath(b())}
+              d={buildChartBandPath(props.labels.length, b().lower, b().upper, xAt, yAt)}
               fill={b().color}
               opacity={b().opacity ?? 0.22}
             />
@@ -262,8 +320,9 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
         {/* Bar Series */}
         <For each={props.series.filter((s) => s.kind === "bar")}>
           {(series) => {
-            const barW = () => Math.max(3, Math.min(18, (plotW / Math.max(1, props.labels.length)) * 0.55));
-            const baseY = () => pad.top + plotH();
+            const barW = () =>
+              Math.max(3, Math.min(18, (plotW() / Math.max(1, props.labels.length)) * 0.55));
+            const baseY = () => pad().top + plotH();
             return (
               <For each={series.values}>
                 {(val, i) => (
@@ -290,13 +349,13 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
             <g>
               <Show when={series.kind === "area"}>
                 <path
-                  d={buildAreaPath(series.values)}
+                  d={buildChartAreaPath(series.values, xAt, yAt, pad().top + plotH())}
                   fill={series.color}
                   opacity={series.fillOpacity ?? 0.16}
                 />
               </Show>
               <path
-                d={buildLinePath(series.values)}
+                d={buildChartLinePath(series.values, xAt, yAt)}
                 fill="none"
                 stroke={series.color}
                 stroke-width={series.strokeWidth ?? 2}
@@ -316,25 +375,25 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
               y={height() - 6}
               text-anchor={idx === 0 ? "start" : idx === props.labels.length - 1 ? "end" : "middle"}
               fill="var(--pd-color-chart-axis)"
-              font-size="11"
+              font-size="12"
             >
               {props.labels[idx]}
             </text>
           )}
         </For>
 
-        {/* Hover Crosshair & Dots */}
-        <Show when={hoverIdx() !== null ? hoverIdx() : false}>
-          {(idxAccessor) => {
-            const idx = () => idxAccessor() as number;
+        {/* Active Crosshair & Dots (handles index 0 properly) */}
+        <Show when={activePoint()}>
+          {(pt) => {
+            const idx = () => pt().idx;
             const x = () => xAt(idx());
             return (
               <g>
                 <line
                   x1={x()}
                   x2={x()}
-                  y1={pad.top}
-                  y2={pad.top + plotH()}
+                  y1={pad().top}
+                  y2={pad().top + plotH()}
                   stroke="var(--pd-color-chart-crosshair)"
                   stroke-width="1"
                   stroke-dasharray="3 3"
@@ -347,7 +406,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
                         <circle
                           cx={x()}
                           cy={yAt(v()!)}
-                          r="3.5"
+                          r="4"
                           fill={s.color}
                           stroke="var(--pd-color-chart-dot-stroke)"
                           stroke-width="1.5"
@@ -361,40 +420,6 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
           }}
         </Show>
       </svg>
-
-      {/* Interactive Tooltip Readout */}
-      <Show when={hoverIdx() !== null ? hoverIdx() : false}>
-        {(idxAccessor) => {
-          const idx = () => idxAccessor() as number;
-          return (
-            <div class="pointer-events-none mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-strong bg-surface-elevated/95 px-3 py-1.5 text-xs shadow-sm">
-              <span class="font-semibold text-text">{props.labels[idx()]}</span>
-              <div class="flex flex-wrap items-center gap-3">
-                <For each={props.series}>
-                  {(s) => {
-                    const v = () => s.values[idx()];
-                    return (
-                      <Show when={typeof v() === "number" && Number.isFinite(v())}>
-                        <span class="num inline-flex items-center gap-1.5 text-text-secondary">
-                          <span
-                            class="inline-block h-2 w-2 rounded-full"
-                            style={{ background: s.color }}
-                          />
-                          <span>{s.label}:</span>
-                          <strong class="font-semibold text-text">
-                            {Number(v()!.toFixed(2))}
-                            {s.unit ?? props.yUnit ?? ""}
-                          </strong>
-                        </span>
-                      </Show>
-                    );
-                  }}
-                </For>
-              </div>
-            </div>
-          );
-        }}
-      </Show>
     </div>
   );
 }

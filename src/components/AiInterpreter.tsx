@@ -146,7 +146,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
   };
 
   return (
-    <section class="sanctuary-card p-5">
+    <section class="border-t border-border/60 pt-7 sm:pt-8">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2.5">
           <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-soft text-violet-bright">
@@ -154,7 +154,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
           </div>
           <div>
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="font-display text-base font-semibold tracking-tight text-text">
+              <h2 class="font-display text-lg font-semibold tracking-tight text-text">
                 AI Meteorologist Briefing &amp; Q&amp;A
               </h2>
               <Show when={modelUsed()}>{(m) => <Badge tone="violet">{m()}</Badge>}</Show>
@@ -170,7 +170,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
           type="button"
           onClick={() => void handleGenerateBriefing()}
           disabled={briefingLoading() || props.dataLoading || !hasAnyData()}
-          class="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-xs font-semibold text-on-accent shadow-xs transition hover:bg-accent-bright disabled:opacity-50"
+          class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-xs font-semibold text-on-accent shadow-xs transition hover:bg-accent-bright disabled:opacity-50 sm:min-h-[36px]"
         >
           <Show
             when={briefingLoading()}
@@ -189,7 +189,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
 
       <Show when={error()}>
         {(err) => (
-          <div class="mt-3.5 flex items-center gap-2 rounded-2xl border border-rose/30 bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">
+          <div class="mt-3.5 flex items-center gap-2 rounded-2xl bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">
             <AlertCircle class="h-4 w-4 shrink-0" />
             <span>{err()}</span>
           </div>
@@ -211,17 +211,20 @@ export function AiInterpreter(props: AiInterpreterProps) {
         )}
       </Show>
 
-      <div class="mt-4 border-t border-border pt-4">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <MessageSquare class="h-3.5 w-3.5 text-muted" />
-          <span class="text-[11px] font-medium text-muted">Ask about this data:</span>
+      <div class="mt-5 space-y-3">
+        <div class="flex items-center gap-1.5 text-xs font-medium text-muted">
+          <MessageSquare class="h-3.5 w-3.5" />
+          <span>Ask about this data</span>
+        </div>
+
+        <div class="scroll-strip flex items-center gap-2">
           <For each={chips()}>
             {(chip) => (
               <button
                 type="button"
                 disabled={qaLoading() || !hasAnyData()}
                 onClick={() => void handleAsk(chip)}
-                class="cursor-pointer rounded-full border border-border bg-surface-calm px-3 py-1 text-[11px] text-text-secondary transition hover:border-accent/40 hover:bg-accent-soft hover:text-accent-bright disabled:opacity-50"
+                class="min-h-[40px] shrink-0 cursor-pointer rounded-full bg-surface-calm px-3.5 py-1.5 text-xs text-text-secondary transition hover:bg-accent-soft hover:text-accent-bright disabled:opacity-50 sm:min-h-[34px]"
               >
                 {chip}
               </button>
@@ -230,14 +233,14 @@ export function AiInterpreter(props: AiInterpreterProps) {
         </div>
 
         <Show when={history().length > 0}>
-          <div class="mt-3 max-h-64 space-y-2 overflow-y-auto pr-1">
+          <div class="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1">
             <For each={history()}>
               {(turn) => (
                 <div
                   class={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                     turn.role === "user"
                       ? "ml-8 bg-accent font-medium text-on-accent"
-                      : "mr-8 whitespace-pre-line border border-border bg-surface-calm text-text-secondary"
+                      : "mr-8 whitespace-pre-line bg-surface-calm text-text-secondary"
                   }`}
                 >
                   <span class="mr-1.5 text-[10px] font-semibold uppercase tracking-wider opacity-75">
@@ -261,7 +264,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
             e.preventDefault();
             void handleAsk(question());
           }}
-          class="mt-3 flex gap-2"
+          class="flex gap-2"
         >
           <input
             type="text"
@@ -270,12 +273,12 @@ export function AiInterpreter(props: AiInterpreterProps) {
             maxlength={500}
             disabled={qaLoading() || !hasAnyData()}
             placeholder="Ask a follow-up (e.g., Will winds stay gusty tonight?)"
-            class="min-w-0 flex-1 rounded-full border border-border-strong bg-surface-calm px-4 py-2 text-xs text-text placeholder:text-muted focus:border-accent focus:outline-none disabled:opacity-50"
+            class="min-h-[44px] min-w-0 flex-1 rounded-full bg-surface-calm px-4 py-2 text-base text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50 sm:text-sm"
           />
           <button
             type="submit"
             disabled={qaLoading() || !question().trim() || !hasAnyData()}
-            class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-4 py-2 text-xs font-medium text-text transition hover:bg-surface-hover disabled:opacity-50"
+            class="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-surface-elevated px-4 py-2 text-xs font-semibold text-text transition hover:bg-surface-hover disabled:opacity-50"
           >
             <Send class="h-3.5 w-3.5" />
             Ask
@@ -292,7 +295,7 @@ function BriefingBlock(props: {
   readonly tone: "accent" | "teal" | "amber" | "sage";
 }) {
   return (
-    <div class="sanctuary-subcard space-y-1.5 p-3.5">
+    <div class="tonal-tile space-y-1.5 p-3.5">
       <Badge tone={props.tone}>{props.title}</Badge>
       <p class="text-xs leading-relaxed text-text-secondary">{props.body}</p>
     </div>

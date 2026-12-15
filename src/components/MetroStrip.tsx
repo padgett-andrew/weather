@@ -22,17 +22,17 @@ export function MetroStrip(props: MetroStripProps) {
     <Show
       when={!(props.loading && props.observations.length === 0)}
       fallback={
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid grid-cols-1 gap-3 border-t border-border/60 pt-7 sm:grid-cols-2 sm:pt-8 lg:grid-cols-4">
           <For each={[0, 1, 2, 3]}>
-            {() => <div class="h-28 animate-pulse rounded-2xl border border-border bg-surface/70" />}
+            {() => <div class="h-28 animate-pulse rounded-2xl bg-surface-calm" />}
           </For>
         </div>
       }
     >
-      <section aria-label="Local METAR Station Network" class="sanctuary-card p-5">
+      <section aria-label="Local METAR Station Network" class="border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="font-display text-base font-semibold tracking-tight text-text">
+            <h2 class="font-display text-lg font-semibold tracking-tight text-text">
               {props.locationName ?? "Twin Cities"} METAR Network
             </h2>
             <p class="text-xs text-muted">
@@ -66,10 +66,8 @@ export function MetroStrip(props: MetroStripProps) {
               const isPrimary = obs.role === "primary";
               return (
                 <div
-                  class={`rounded-2xl border p-3.5 transition-colors ${
-                    isPrimary
-                      ? "border-accent/35 bg-accent-soft/45"
-                      : "border-border bg-surface-calm"
+                  class={`rounded-2xl p-3.5 transition-colors ${
+                    isPrimary ? "bg-accent-soft/55" : "tonal-tile"
                   }`}
                 >
                   <div class="flex items-start justify-between gap-2">
@@ -85,7 +83,14 @@ export function MetroStrip(props: MetroStripProps) {
                           <Badge tone="amber">Degraded</Badge>
                         </Show>
                       </div>
-                      <p class="mt-0.5 truncate text-[11px] text-muted">{obs.stationName}</p>
+                      <Show
+                        when={
+                          obs.stationName &&
+                          obs.stationName.trim().toUpperCase() !== obs.stationId.trim().toUpperCase()
+                        }
+                      >
+                        <p class="mt-0.5 truncate text-[11px] text-muted">{obs.stationName}</p>
+                      </Show>
                     </div>
 
                     <div class="num text-right">

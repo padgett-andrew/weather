@@ -118,7 +118,7 @@ export function LocationSheet(props: LocationSheetProps) {
       subtitle="Switch US cities, manage saved stations, or locate via GPS"
     >
       <div class="space-y-5">
-        <div class="sanctuary-subcard flex flex-wrap items-center justify-between gap-3 p-4">
+        <div class="tonal-tile flex flex-wrap items-center justify-between gap-3 p-4">
           <div>
             <div class="flex items-center gap-2">
               <MapPin class="h-4 w-4 text-accent-bright" />
@@ -140,10 +140,10 @@ export function LocationSheet(props: LocationSheetProps) {
           <button
             type="button"
             onClick={() => props.onToggleFavorite(props.activeLocation)}
-            class={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+            class={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition sm:min-h-[34px] sm:py-1.5 ${
               isFavorite()
-                ? "border-amber/35 bg-amber-soft text-amber-bright"
-                : "border-border-strong bg-surface-elevated text-text-secondary hover:text-text"
+                ? "bg-amber-soft text-amber-bright"
+                : "bg-surface-elevated text-text-secondary hover:text-text"
             }`}
           >
             <Star class={`h-3.5 w-3.5 ${isFavorite() ? "fill-current" : ""}`} />
@@ -163,13 +163,13 @@ export function LocationSheet(props: LocationSheetProps) {
                 value={query()}
                 onInput={(e) => setQuery(e.currentTarget.value)}
                 placeholder="Minneapolis, Duluth, Denver, Seattle…"
-                class="w-full rounded-full border border-border-strong bg-surface-calm py-2.5 pl-10 pr-4 text-sm text-text placeholder:text-muted focus:border-accent focus:outline-none"
+                class="min-h-[44px] w-full rounded-full bg-surface-calm py-2.5 pl-10 pr-4 text-base text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/40 sm:text-sm"
               />
             </div>
             <button
               type="submit"
               disabled={searching() || query().trim().length < 2}
-              class="shrink-0 cursor-pointer rounded-full bg-accent px-4 py-2 text-xs font-semibold text-on-accent transition hover:bg-accent-bright disabled:opacity-50"
+              class="min-h-[44px] shrink-0 cursor-pointer rounded-full bg-accent px-4 py-2 text-xs font-semibold text-on-accent transition hover:bg-accent-bright disabled:opacity-50"
             >
               {searching() ? "…" : "Search"}
             </button>
@@ -179,7 +179,7 @@ export function LocationSheet(props: LocationSheetProps) {
             type="button"
             onClick={handleGeolocate}
             disabled={resolving()}
-            class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-hover hover:text-text disabled:opacity-50"
+            class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3.5 py-2 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text disabled:opacity-50 sm:min-h-[36px] sm:py-1.5"
           >
             <Show
               when={resolving()}
@@ -192,14 +192,14 @@ export function LocationSheet(props: LocationSheetProps) {
 
           <Show when={error()}>
             {(err) => (
-              <p class="rounded-xl border border-rose/30 bg-rose-soft px-3.5 py-2 text-xs text-rose-bright">
+              <p class="rounded-xl bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">
                 {err()}
               </p>
             )}
           </Show>
 
           <Show when={results().length > 0}>
-            <ul class="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-surface-calm">
+            <ul class="divide-y divide-border/50 overflow-hidden rounded-2xl bg-surface-calm">
               <For each={results()}>
                 {(r) => (
                   <li>
@@ -207,7 +207,7 @@ export function LocationSheet(props: LocationSheetProps) {
                       type="button"
                       disabled={resolving()}
                       onClick={() => void resolveAndSelect(r.lat, r.lon, r.name, r.state)}
-                      class="flex w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left text-xs transition hover:bg-surface-elevated disabled:opacity-50"
+                      class="flex min-h-[44px] w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left text-xs transition hover:bg-surface-elevated disabled:opacity-50"
                     >
                       <span class="font-medium text-text">
                         {r.name}, {r.state}
@@ -242,10 +242,10 @@ export function LocationSheet(props: LocationSheetProps) {
                         props.onSelectLocation(fav);
                         props.onClose();
                       }}
-                      class={`flex cursor-pointer items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left transition ${
+                      class={`flex min-h-[52px] cursor-pointer items-center justify-between rounded-2xl px-3.5 py-2.5 text-left transition ${
                         active()
-                          ? "border-accent/40 bg-accent-soft text-accent-bright"
-                          : "border-border bg-surface-calm text-text hover:bg-surface-elevated"
+                          ? "bg-accent-soft text-accent-bright"
+                          : "bg-surface-calm text-text hover:bg-surface-elevated"
                       }`}
                     >
                       <div>

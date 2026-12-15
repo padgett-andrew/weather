@@ -15,10 +15,10 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
   const condition = () => describeWmoCode(props.day.weatherCode, true);
 
   return (
-    <div class="space-y-3 border-b border-border pb-3.5">
+    <div class="space-y-3">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="flex items-center gap-3">
-          <div class="flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-surface">
+          <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-surface-calm">
             <WeatherIcon code={props.day.weatherCode} class="h-6 w-6" />
           </div>
           <div>
@@ -102,8 +102,8 @@ function DetailStat(props: {
   readonly subIcon?: JSX.Element;
 }) {
   return (
-    <div class="rounded-xl border border-border bg-surface px-2.5 py-2">
-      <div class="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-muted">
+    <div class="tonal-tile px-3 py-2.5">
+      <div class="flex items-center gap-1 text-[11px] font-medium text-muted">
         {props.icon}
         <span>{props.label}</span>
       </div>
@@ -111,7 +111,7 @@ function DetailStat(props: {
         {props.valIcon}
         <span class="truncate">{props.value}</span>
       </div>
-      <div class="num mt-0.5 flex items-center gap-1 truncate text-[10px] text-muted">
+      <div class="num mt-0.5 flex items-center gap-1 truncate text-[11px] text-muted">
         {props.subIcon}
         <span class="truncate">{props.sub}</span>
       </div>

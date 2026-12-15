@@ -40,15 +40,15 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
   return (
     <Show
       when={!(props.loading && !props.winter)}
-      fallback={<div class="h-80 animate-pulse rounded-2xl border border-border bg-surface/70" />}
+      fallback={<div class="h-72 animate-pulse rounded-2xl bg-surface-calm" />}
     >
-      <section class="sanctuary-card p-5">
+      <section class="space-y-4 border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-2.5">
-          <div class="flex items-center gap-2">
-            <Snowflake class="h-4 w-4 text-accent-bright" />
+          <div class="flex items-start gap-2">
+            <Snowflake class="mt-1 h-4 w-4 shrink-0 text-accent-bright" />
             <div>
               <div class="flex items-center gap-1.5">
-                <h2 class="font-display text-base font-semibold tracking-tight text-text">
+                <h2 class="font-display text-lg font-semibold tracking-tight text-text">
                   Vertical Thermal Profile &amp; Rain/Snow Line
                 </h2>
                 <Show when={props.onExplain}>
@@ -67,7 +67,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
           <Badge tone={pTypeInfo().tone}>{pTypeInfo().label}</Badge>
         </div>
 
-        <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <StatBox
             label="Implied SLR"
             value={
@@ -127,14 +127,14 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
 
         <Show when={props.winter?.refreezeReason}>
           {(reason) => (
-            <div class="mt-3 flex items-center gap-2 rounded-2xl border border-rose/35 bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">
+            <div class="flex items-center gap-2 rounded-2xl bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">
               <AlertOctagon class="h-4 w-4 shrink-0" />
               <span>{reason()}</span>
             </div>
           )}
         </Show>
 
-        <div class="mt-4">
+        <div>
           <Show
             when={sampled().length > 0}
             fallback={
@@ -184,12 +184,12 @@ function StatBox(props: {
   readonly accent?: string;
 }) {
   return (
-    <div class="sanctuary-subcard px-3 py-2.5">
+    <div class="tonal-tile px-3.5 py-3">
       <div class="text-[11px] text-muted">{props.label}</div>
       <div class={`num mt-1 text-sm font-semibold ${props.accent ?? "text-text"}`}>
         {props.value}
       </div>
-      <div class="num mt-0.5 truncate text-[10px] text-muted">{props.sub}</div>
+      <div class="num mt-0.5 truncate text-[11px] text-muted">{props.sub}</div>
     </div>
   );
 }

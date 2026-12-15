@@ -54,15 +54,15 @@ export function ModelComparison(props: ModelComparisonProps) {
   return (
     <Show
       when={!(props.loading && !props.modelsData)}
-      fallback={<div class="h-80 animate-pulse rounded-2xl border border-border bg-surface/70" />}
+      fallback={<div class="h-72 animate-pulse rounded-2xl bg-surface-calm" />}
     >
-      <section class="sanctuary-card p-5">
+      <section class="space-y-4 border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2">
-            <GitCompare class="h-4 w-4 text-violet-bright" />
+          <div class="flex items-start gap-2">
+            <GitCompare class="mt-1 h-4 w-4 shrink-0 text-violet-bright" />
             <div>
               <div class="flex items-center gap-1.5">
-                <h2 class="font-display text-base font-semibold tracking-tight text-text">
+                <h2 class="font-display text-lg font-semibold tracking-tight text-text">
                   Multi-Model Guidance Comparison
                 </h2>
                 <Show when={props.onExplain}>
@@ -89,10 +89,50 @@ export function ModelComparison(props: ModelComparisonProps) {
           />
         </div>
 
-        <div class="mt-4 overflow-x-auto">
+        {/* Mobile compact 24h comparison (zero horizontal scroll overflow) */}
+        <div class="num divide-y divide-border/50 sm:hidden">
+          <For each={props.modelsData?.models ?? []}>
+            {(m) => (
+              <div class="flex items-center justify-between gap-3 py-2.5 text-xs">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 font-semibold text-text">
+                    <span
+                      class="h-2 w-2 shrink-0 rounded-full"
+                      style={{ "background-color": modelColor(m.modelId) }}
+                    />
+                    <span class="truncate">{m.label}</span>
+                    <Show when={m.status === "degraded"}>
+                      <Badge tone="amber" class="px-1.5 py-0 text-[10px]">
+                        off
+                      </Badge>
+                    </Show>
+                  </div>
+                  <div class="mt-0.5 text-[11px] text-muted">
+                    24h{" "}
+                    {m.minTemp24hF !== null && m.maxTemp24hF !== null
+                      ? `${Math.round(m.minTemp24hF)}°–${Math.round(m.maxTemp24hF)}°`
+                      : "—"}
+                    {m.maxGust24hMph !== null ? ` · Gust ${Math.round(m.maxGust24hMph)} mph` : ""}
+                  </div>
+                </div>
+                <div class="shrink-0 text-right">
+                  <div class="font-semibold text-text">
+                    {m.qpf24hIn !== null ? `${m.qpf24hIn.toFixed(2)}" QPF` : "—"}
+                  </div>
+                  <div class="text-[11px] text-teal-bright">
+                    {m.snow24hIn !== null ? `${m.snow24hIn.toFixed(1)}" snow` : "—"}
+                  </div>
+                </div>
+              </div>
+            )}
+          </For>
+        </div>
+
+        {/* Tablet & Desktop full 8-column matrix */}
+        <div class="hidden overflow-x-auto sm:block">
           <table class="num w-full text-left text-xs">
             <thead>
-              <tr class="border-b border-border text-[11px] uppercase tracking-wide text-muted">
+              <tr class="border-b border-border/60 text-[11px] uppercase tracking-wide text-muted">
                 <th class="pb-2 pr-3 font-medium">Model</th>
                 <th class="px-2 pb-2 text-right font-medium">24h QPF</th>
                 <th class="px-2 pb-2 text-right font-medium">48h QPF</th>
@@ -103,7 +143,7 @@ export function ModelComparison(props: ModelComparisonProps) {
                 <th class="pb-2 pl-2 text-right font-medium">Peak CAPE</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-border">
+            <tbody class="divide-y divide-border/50">
               <For each={props.modelsData?.models ?? []}>
                 {(m) => (
                   <tr class="transition-colors hover:bg-surface-calm/70">
@@ -152,7 +192,7 @@ export function ModelComparison(props: ModelComparisonProps) {
         </div>
 
         <Show when={labels().length > 0 && series().length > 0}>
-          <div class="mt-4">
+          <div>
             <WeatherSvgChart
               ariaLabel="Multi-model guidance comparison chart"
               labels={labels()}

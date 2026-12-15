@@ -27,7 +27,7 @@ export function ExplainerSheet(props: ExplainerSheetProps) {
           <div class="space-y-4">
             <Show when={exp().currentReading}>
               {(reading) => (
-                <div class="sanctuary-subcard flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <div class="tonal-tile flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                   <span class="text-[11px] font-medium uppercase tracking-wider text-muted">
                     Current signal
                   </span>
@@ -42,11 +42,11 @@ export function ExplainerSheet(props: ExplainerSheetProps) {
             <SectionBlock heading="How today reads" body={exp().howTodayReads} />
             <SectionBlock heading="Why it matters" body={exp().whyItMatters} />
 
-            <div class="border-t border-border pt-3">
+            <div class="border-t border-border/60 pt-2">
               <button
                 type="button"
                 onClick={() => setShowRef((v) => !v)}
-                class="flex w-full cursor-pointer items-center justify-between text-xs font-medium text-muted transition hover:text-text"
+                class="flex min-h-[44px] w-full cursor-pointer items-center justify-between text-xs font-medium text-muted transition hover:text-text"
               >
                 <span class="inline-flex items-center gap-1.5">
                   <BookOpen class="h-3.5 w-3.5 text-accent-bright" />
@@ -57,7 +57,7 @@ export function ExplainerSheet(props: ExplainerSheetProps) {
                 </Show>
               </button>
               <Show when={showRef()}>
-                <p class="mt-2 rounded-xl border border-border bg-surface-calm px-3.5 py-2.5 text-xs leading-relaxed text-text-secondary">
+                <p class="tonal-tile mt-1 px-3.5 py-2.5 text-xs leading-relaxed text-text-secondary">
                   {exp().reference}
                 </p>
               </Show>

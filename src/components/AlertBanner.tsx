@@ -11,12 +11,12 @@ interface AlertBannerProps {
 function severityStyle(severity: string): string {
   const s = severity.toLowerCase();
   if (s === "extreme" || s === "severe") {
-    return "border-rose/35 bg-rose-soft text-rose-bright";
+    return "bg-rose-soft text-rose-bright";
   }
   if (s === "moderate") {
-    return "border-amber/35 bg-amber-soft text-amber-bright";
+    return "bg-amber-soft text-amber-bright";
   }
-  return "border-accent/30 bg-accent-soft text-accent-bright";
+  return "bg-accent-soft text-accent-bright";
 }
 
 export function AlertBanner(props: AlertBannerProps) {
@@ -29,11 +29,11 @@ export function AlertBanner(props: AlertBannerProps) {
           {(alert) => {
             const isOpen = () => expandedId() === alert.id;
             return (
-              <div class={`rounded-2xl border px-4 py-3 ${severityStyle(alert.severity)}`}>
+              <div class={`rounded-2xl px-4 py-2.5 ${severityStyle(alert.severity)}`}>
                 <button
                   type="button"
                   onClick={() => setExpandedId(isOpen() ? null : alert.id)}
-                  class="flex w-full cursor-pointer items-center justify-between gap-3 text-left"
+                  class="flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-3 text-left sm:min-h-[32px]"
                 >
                   <div class="flex flex-wrap items-center gap-2">
                     <ShieldAlert class="h-4 w-4 shrink-0" />
@@ -67,7 +67,7 @@ export function AlertBanner(props: AlertBannerProps) {
         </For>
 
         <Show when={props.degradedSources.length > 0}>
-          <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-amber/30 bg-amber-soft px-3.5 py-2 text-xs text-amber-bright">
+          <div class="flex flex-wrap items-center gap-2 rounded-2xl bg-amber-soft px-3.5 py-2.5 text-xs text-amber-bright">
             <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
             <span class="font-semibold">Partial upstream data:</span>
             <span class="opacity-90">{props.degradedSources.join(" · ")}</span>

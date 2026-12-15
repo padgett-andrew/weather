@@ -195,14 +195,14 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
   });
 
   return (
-    <div class="sanctuary-subcard flex h-full flex-col justify-between gap-4 p-4">
+    <div class="flex h-full flex-col justify-between gap-4">
       <Show when={props.selectedDay}>
         {(day) => <ForecastDaySummary day={day()} dayIndex={props.selectedDayIndex} />}
       </Show>
 
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div
-          class="inline-flex rounded-full border border-border bg-surface p-0.5 text-xs"
+          class="scroll-strip inline-flex items-center rounded-full bg-surface-calm p-1 text-xs"
           role="tablist"
           aria-label="Forecast graph metric"
         >
@@ -215,9 +215,9 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
                   role="tab"
                   aria-selected={metric() === tab.id ? "true" : "false"}
                   onClick={() => setMetric(tab.id)}
-                  class={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 font-medium transition-colors ${
+                  class={`inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-medium transition-colors sm:min-h-[30px] sm:px-2.5 sm:py-1 ${
                     metric() === tab.id
-                      ? "bg-accent-soft text-accent-bright"
+                      ? "bg-surface-elevated text-text shadow-xs"
                       : "text-muted hover:text-text"
                   }`}
                 >

@@ -18,7 +18,7 @@ export function ClimateStrip(props: ClimateStripProps) {
 
   return (
     <Show when={climate() && (hasNormals() || hasRecords())}>
-      <div class="num flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-border bg-surface-calm/70 px-4 py-2.5 text-xs text-muted">
+      <div class="num flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border/60 pt-4 text-xs text-muted">
         <span class="font-medium text-text-secondary">
           {climate()!.dateLabel} Climatology ({climate()!.stationId})
         </span>

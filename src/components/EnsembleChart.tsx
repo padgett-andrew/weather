@@ -40,15 +40,15 @@ export function EnsembleChart(props: EnsembleChartProps) {
   return (
     <Show
       when={!(props.loading && !props.ensemble)}
-      fallback={<div class="h-80 animate-pulse rounded-2xl border border-border bg-surface/70" />}
+      fallback={<div class="h-72 animate-pulse rounded-2xl bg-surface-calm" />}
     >
-      <section class="sanctuary-card p-5">
+      <section class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-2">
-            <Layers class="h-4 w-4 text-teal-bright" />
+          <div class="flex items-start gap-2">
+            <Layers class="mt-1 h-4 w-4 shrink-0 text-teal-bright" />
             <div>
               <div class="flex items-center gap-1.5">
-                <h2 class="font-display text-base font-semibold tracking-tight text-text">
+                <h2 class="font-display text-lg font-semibold tracking-tight text-text">
                   72h Ensemble Spread (P10 / P50 / P90)
                 </h2>
                 <Show when={props.onExplain}>
@@ -65,36 +65,41 @@ export function EnsembleChart(props: EnsembleChartProps) {
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-3">
-            <Show when={band72()}>
-              {(b) => (
-                <div class="num hidden items-center gap-2.5 text-xs sm:flex">
-                  <span class="text-muted">
-                    P10 <strong class="text-text">{b().p10 ?? "—"}&quot;</strong>
-                  </span>
-                  <span class="text-muted">
-                    P50 <strong class="text-accent-bright">{b().p50 ?? "—"}&quot;</strong>
-                  </span>
-                  <span class="text-muted">
-                    P90 <strong class="text-amber-bright">{b().p90 ?? "—"}&quot;</strong>
-                  </span>
-                </div>
-              )}
-            </Show>
-
-            <SegmentedControl
-              value={mode()}
-              onChange={setMode}
-              ariaLabel="Ensemble variable"
-              options={[
-                { value: "qpf", label: "QPF (in)" },
-                { value: "snow", label: "Snow (in)" },
-              ]}
-            />
-          </div>
+          <SegmentedControl
+            value={mode()}
+            onChange={setMode}
+            ariaLabel="Ensemble variable"
+            options={[
+              { value: "qpf", label: "QPF (in)" },
+              { value: "snow", label: "Snow (in)" },
+            ]}
+          />
         </div>
 
-        <div class="mt-4">
+        <Show when={band72()}>
+          {(b) => (
+            <div class="num grid grid-cols-3 gap-2.5 sm:max-w-md">
+              <div class="tonal-tile px-3 py-2">
+                <div class="text-[11px] text-muted">P10 (Bust)</div>
+                <div class="mt-0.5 text-sm font-semibold text-text">{b().p10 ?? "—"}&quot;</div>
+              </div>
+              <div class="tonal-tile px-3 py-2">
+                <div class="text-[11px] text-muted">P50 (Median)</div>
+                <div class="mt-0.5 text-sm font-semibold text-accent-bright">
+                  {b().p50 ?? "—"}&quot;
+                </div>
+              </div>
+              <div class="tonal-tile px-3 py-2">
+                <div class="text-[11px] text-muted">P90 (Boom)</div>
+                <div class="mt-0.5 text-sm font-semibold text-amber-bright">
+                  {b().p90 ?? "—"}&quot;
+                </div>
+              </div>
+            </div>
+          )}
+        </Show>
+
+        <div>
           <Show
             when={sampled().length > 0}
             fallback={

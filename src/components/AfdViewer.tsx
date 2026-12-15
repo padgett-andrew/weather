@@ -23,6 +23,7 @@ const TABS: readonly { readonly id: AfdTab; readonly label: string }[] = [
 
 export function AfdViewer(props: AfdViewerProps) {
   const [tab, setTab] = createSignal<AfdTab>("keyMessages");
+  const [expanded, setExpanded] = createSignal(false);
   const office = () => props.nwsOffice ?? "MPX";
 
   const getTabText = (): string => {
@@ -52,13 +53,13 @@ export function AfdViewer(props: AfdViewerProps) {
   return (
     <Show
       when={!(props.loading && !props.afd)}
-      fallback={<div class="h-72 animate-pulse rounded-2xl border border-border bg-surface/70" />}
+      fallback={<div class="h-64 animate-pulse rounded-2xl bg-surface-calm" />}
     >
-      <section class="sanctuary-card flex flex-col p-5">
+      <section class="flex flex-col border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <FileText class="h-4 w-4 text-sage-bright" />
-            <h2 class="font-display text-base font-semibold tracking-tight text-text">
+            <h2 class="font-display text-lg font-semibold tracking-tight text-text">
               NWS {office()} Area Forecast Discussion
             </h2>
             <Show when={props.onExplain}>
@@ -81,16 +82,19 @@ export function AfdViewer(props: AfdViewerProps) {
           </Show>
         </div>
 
-        <div class="mt-3 flex flex-wrap gap-1.5 border-b border-border pb-3">
+        <div class="scroll-strip mt-3 flex items-center gap-1.5 pb-1">
           <For each={TABS}>
             {(t) => (
               <button
                 type="button"
-                onClick={() => setTab(t.id)}
-                class={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                onClick={() => {
+                  setTab(t.id);
+                  setExpanded(false);
+                }}
+                class={`min-h-[40px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
                   tab() === t.id
                     ? "bg-sage-soft text-sage-bright"
-                    : "text-muted hover:bg-surface-elevated hover:text-text"
+                    : "bg-surface-calm text-muted hover:text-text"
                 }`}
               >
                 {t.label}
@@ -100,12 +104,28 @@ export function AfdViewer(props: AfdViewerProps) {
         </div>
 
         <div
-          class={`mt-3.5 max-h-80 overflow-y-auto pr-2 text-xs leading-relaxed text-text-secondary ${
-            tab() === "raw" ? "whitespace-pre-wrap font-mono text-[11px]" : "whitespace-pre-line"
+          class={`mt-3.5 text-[13px] leading-relaxed text-text-secondary ${
+            expanded() ? "" : "max-h-96 overflow-hidden"
+          } ${
+            tab() === "raw"
+              ? "overflow-x-auto whitespace-pre-wrap font-mono text-xs"
+              : "whitespace-pre-line"
           }`}
         >
           {getTabText()}
         </div>
+
+        <Show when={getTabText().length > 650}>
+          <div class="mt-3">
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              class="inline-flex min-h-[40px] cursor-pointer items-center rounded-full bg-surface-calm px-3.5 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text sm:min-h-[32px]"
+            >
+              {expanded() ? "Show less" : "Read full section"}
+            </button>
+          </div>
+        </Show>
       </section>
     </Show>
   );

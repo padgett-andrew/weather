@@ -47,14 +47,14 @@ export function WhyForecastCard(props: WhyForecastCardProps) {
   return (
     <Show
       when={!(props.loading && !props.ensemble)}
-      fallback={<div class="h-64 animate-pulse rounded-2xl border border-border bg-surface/70" />}
+      fallback={<div class="h-56 animate-pulse rounded-2xl bg-surface-calm" />}
     >
-      <section class="sanctuary-card flex flex-col justify-between p-5">
+      <section class="flex flex-col justify-between border-t border-border/60 pt-7 sm:pt-8">
         <div>
           <div class="flex flex-wrap items-center justify-between gap-2.5">
             <div class="flex items-center gap-2">
               <CloudRain class="h-4 w-4 text-accent-bright" />
-              <h2 class="font-display text-base font-semibold tracking-tight text-text">
+              <h2 class="font-display text-lg font-semibold tracking-tight text-text">
                 Why This Forecast?
               </h2>
               <Show when={props.onExplain}>
@@ -84,12 +84,12 @@ export function WhyForecastCard(props: WhyForecastCardProps) {
             <Badge tone={regimeBadge().tone}>{regimeBadge().label}</Badge>
           </div>
 
-          <p class="mt-1.5 text-xs leading-relaxed text-text-secondary">
+          <p class="mt-1.5 text-sm leading-relaxed text-text-secondary">
             {deconstruction()?.detail ??
               "Comparing GEFS, ECMWF, and ICON individual members to separate probability of occurrence from conditional intensity."}
           </p>
 
-          <div class="sanctuary-subcard mt-4 p-3.5">
+          <div class="mt-4">
             <div class="flex items-baseline justify-between text-xs">
               <span class="text-muted">
                 Ensemble Member Agreement ({horizon().slice(1)}h ≥ 0.01&quot;)
@@ -101,7 +101,7 @@ export function WhyForecastCard(props: WhyForecastCardProps) {
                 </span>
               </span>
             </div>
-            <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-elevated">
+            <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-calm">
               <div
                 class="h-full rounded-full bg-accent transition-all duration-500"
                 style={{ width: `${agreement() ?? 0}%` }}
@@ -170,7 +170,7 @@ export function WhyForecastCard(props: WhyForecastCardProps) {
 
         <Show when={props.ensemble}>
           {(ens) => (
-            <div class="num mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-[11px] text-muted">
+            <div class="num mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
               <span>
                 Suites: GEFS ({ens().modelCounts.gfs_seamless ?? 0}) · ECMWF (
                 {ens().modelCounts.ecmwf_ifs025 ?? 0}) · ICON ({ens().modelCounts.icon_seamless ?? 0}
@@ -193,7 +193,7 @@ function MetricTile(props: {
   readonly icon?: JSX.Element;
 }) {
   return (
-    <div class="sanctuary-subcard px-3 py-2.5">
+    <div class="tonal-tile px-3.5 py-3">
       <div class="flex items-center gap-1 text-[11px] text-muted">
         {props.icon}
         <span class="truncate">{props.label}</span>
@@ -201,7 +201,7 @@ function MetricTile(props: {
       <div class={`num mt-1 text-sm font-semibold ${props.accent ?? "text-text"}`}>
         {props.value}
       </div>
-      <div class="num mt-0.5 truncate text-[10px] text-muted">{props.sub}</div>
+      <div class="num mt-0.5 truncate text-[11px] text-muted">{props.sub}</div>
     </div>
   );
 }

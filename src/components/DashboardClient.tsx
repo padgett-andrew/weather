@@ -261,11 +261,11 @@ export function DashboardClient() {
         loading={loading()}
       />
 
-      <main class="relative z-10 mx-auto max-w-5xl space-y-5 px-4 pb-24 pt-5 sm:px-6 md:pb-12">
+      <main class="relative z-10 mx-auto max-w-5xl space-y-8 px-4 pb-[calc(5.5rem+var(--safe-bottom))] pt-5 sm:space-y-10 sm:px-6 md:pb-12">
         <AlertBanner alerts={observations()?.alerts ?? []} degradedSources={degradedSources()} />
 
         <Show when={activeTab() === "today"}>
-          <div class="space-y-5">
+          <div class="space-y-8 sm:space-y-10">
             <TodayHeroCard
               location={activeLocation()}
               observations={observations()}
@@ -302,7 +302,7 @@ export function DashboardClient() {
         </Show>
 
         <Show when={activeTab() === "radar"}>
-          <div class="space-y-5">
+          <div class="space-y-8 sm:space-y-10">
             <PanelErrorBoundary title={`${activeLocation().nexradSite} NEXRAD Radar`}>
               <RadarMap
                 location={activeLocation()}
@@ -323,7 +323,7 @@ export function DashboardClient() {
         </Show>
 
         <Show when={activeTab() === "models"}>
-          <div class="space-y-5">
+          <div class="space-y-8 sm:space-y-10">
             <PanelErrorBoundary title="72h Ensemble Spread">
               <EnsembleChart
                 ensemble={ensemble()}
@@ -352,7 +352,7 @@ export function DashboardClient() {
         </Show>
 
         <Show when={activeTab() === "discussion"}>
-          <div class="space-y-5">
+          <div class="space-y-8 sm:space-y-10">
             <DeterministicBriefingCard
               locationLabel={`${activeLocation().name}, ${activeLocation().state} · NWS ${activeLocation().nwsOffice}`}
               nuance={nuance()}

@@ -9,7 +9,7 @@ export function PanelErrorBoundary(props: PanelErrorBoundaryProps) {
   return (
     <Errored
       fallback={(err, reset) => (
-        <section class="rounded-2xl border border-rose/35 bg-rose-soft p-5 text-xs text-rose-bright">
+        <section class="rounded-2xl bg-rose-soft p-5 text-xs text-rose-bright">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 font-semibold">
               <AlertTriangle class="h-4 w-4" />
@@ -18,9 +18,9 @@ export function PanelErrorBoundary(props: PanelErrorBoundaryProps) {
             <button
               type="button"
               onClick={() => reset()}
-              class="inline-flex cursor-pointer items-center gap-1 rounded-full border border-rose/30 bg-surface/60 px-3 py-1 text-[11px] font-medium text-text hover:bg-surface"
+              class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-surface/75 px-3.5 py-1.5 text-xs font-medium text-text transition hover:bg-surface sm:min-h-[34px]"
             >
-              <RotateCcw class="h-3 w-3" />
+              <RotateCcw class="h-3.5 w-3.5" />
               Retry
             </button>
           </div>

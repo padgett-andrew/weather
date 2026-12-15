@@ -36,7 +36,7 @@ export function MobileBottomNav(props: MobileBottomNavProps) {
                 type="button"
                 aria-current={active() ? "page" : undefined}
                 onClick={() => props.onSelectTab(item.id)}
-                class={`flex cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[11px] font-medium transition-colors ${
+                class={`flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl py-2 text-[11px] font-medium transition-colors ${
                   active() ? "bg-accent-soft text-accent-bright" : "text-muted hover:text-text"
                 }`}
               >

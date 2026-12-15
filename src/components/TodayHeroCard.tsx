@@ -104,12 +104,12 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
     <Show
       when={!(props.loading && !props.observations && !props.forecast)}
       fallback={
-        <section class="hero-card p-6 sm:p-7">
+        <section class="tonal-panel p-6 sm:p-7">
           <div class="h-44 animate-pulse rounded-2xl bg-surface-elevated/60" />
         </section>
       }
     >
-      <section class="hero-card p-5 sm:p-7">
+      <section class="space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-medium text-text">
@@ -136,10 +136,10 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
           </Show>
         </div>
 
-        <div class="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
-          <div class="space-y-3 lg:col-span-5">
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
+          <div class="space-y-2.5 lg:col-span-5">
             <div class="flex items-center gap-4">
-              <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-border bg-surface-calm">
+              <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-surface-calm">
                 <WeatherIcon code={wmoCode()} class="h-9 w-9" />
               </div>
               <div>
@@ -181,7 +181,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
             </Show>
           </div>
 
-          <div class="reflection-card flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5 lg:col-span-7">
+          <div class="tonal-panel flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5 lg:col-span-7">
             <button
               type="button"
               onClick={() => props.onExplainPop()}
@@ -214,7 +214,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
                 <span class="num font-display text-xl font-semibold text-text">
                   {props.nuance.agreementPct !== null ? `${props.nuance.agreementPct}%` : "—"}
                 </span>
-                <span class="text-[10px] font-medium uppercase tracking-wide text-muted">
+                <span class="text-[9.5px] font-medium uppercase tracking-normal text-muted">
                   Wet models
                 </span>
               </div>
@@ -247,7 +247,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
           </div>
         </div>
 
-        <div class="mt-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <div class="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <NuanceTile
             icon={<Clock class="h-3.5 w-3.5 text-accent-bright" />}
             label="24h Timing"
@@ -300,7 +300,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
           />
         </div>
 
-        <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3.5 text-xs">
+        <div class="hidden flex-wrap items-center gap-2 pt-1 text-xs md:flex">
           <span class="text-muted">Dig deeper:</span>
           <DeepLink label="Live Radar & METARs" onClick={() => props.onSelectTab("radar")} />
           <DeepLink label="Ensemble & 5-Model Lab" onClick={() => props.onSelectTab("models")} />
@@ -323,7 +323,7 @@ function NuanceTile(props: {
   readonly explainLabel?: string;
 }) {
   return (
-    <div class="sanctuary-subcard px-3.5 py-2.5">
+    <div class="tonal-tile px-3.5 py-3">
       <div class="flex items-center justify-between gap-1">
         <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted">
           {props.icon}
@@ -344,7 +344,7 @@ function DeepLink(props: { readonly label: string; readonly onClick: () => void 
     <button
       type="button"
       onClick={() => props.onClick()}
-      class="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface-elevated/80 px-3 py-1 font-medium text-text-secondary transition hover:border-accent/40 hover:bg-accent-soft hover:text-accent-bright"
+      class="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-full bg-surface-calm px-3 py-1.5 font-medium text-text-secondary transition hover:bg-accent-soft hover:text-accent-bright"
     >
       {props.label}
       <ArrowRight class="h-3 w-3" />
