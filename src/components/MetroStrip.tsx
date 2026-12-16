@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js";
 import { Gauge, Wind } from "@/components/ui/Icons";
-import { Badge } from "@/components/ui/Primitives";
+import { Badge, Skeleton } from "@/components/ui/Primitives";
 import { formatClockTime } from "@/lib/types/dashboard";
 import type { MetroSpreadSummary, StationObservation } from "@/services/metro-spread";
 
@@ -22,11 +22,27 @@ export function MetroStrip(props: MetroStripProps) {
     <Show
       when={!(props.loading && props.observations.length === 0)}
       fallback={
-        <div class="grid grid-cols-1 gap-3 border-t border-border/60 pt-7 sm:grid-cols-2 sm:pt-8 lg:grid-cols-4">
-          <For each={[0, 1, 2, 3]}>
-            {() => <div class="h-28 animate-pulse rounded-2xl bg-surface-calm" />}
-          </For>
-        </div>
+        <section
+          role="status"
+          aria-label="Loading local METAR station network"
+          class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="space-y-1.5">
+              <Skeleton class="h-6 w-48 rounded-lg" />
+              <Skeleton variant="text" class="w-60 max-w-full" />
+            </div>
+            <div class="flex items-center gap-2">
+              <Skeleton class="h-6 w-24 rounded-full" />
+              <Skeleton class="h-6 w-20 rounded-full" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <For each={[0, 1, 2, 3]}>
+              {() => <Skeleton class="h-28 w-full rounded-2xl" />}
+            </For>
+          </div>
+        </section>
       }
     >
       <section aria-label="Local METAR Station Network" class="border-t border-border/60 pt-7 sm:pt-8">

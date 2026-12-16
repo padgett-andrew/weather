@@ -1,7 +1,7 @@
-import { createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { Layers } from "@/components/ui/Icons";
-import { InfoHint, SegmentedControl, useChartTheme } from "@/components/ui/Primitives";
+import { InfoHint, SegmentedControl, Skeleton, useChartTheme } from "@/components/ui/Primitives";
 import { formatShortHour, type EnsembleApiResponse } from "@/lib/types/dashboard";
 
 interface EnsembleChartProps {
@@ -40,7 +40,23 @@ export function EnsembleChart(props: EnsembleChartProps) {
   return (
     <Show
       when={!(props.loading && !props.ensemble)}
-      fallback={<div class="h-72 animate-pulse rounded-2xl bg-surface-calm" />}
+      fallback={
+        <section role="status" aria-label="Loading 72-hour ensemble spread" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1.5">
+              <Skeleton class="h-6 w-56 max-w-full rounded-lg" />
+              <Skeleton variant="text" class="w-64 max-w-full" />
+            </div>
+            <Skeleton class="h-9 w-40 rounded-full" />
+          </div>
+          <div class="grid grid-cols-3 gap-2.5 sm:max-w-md">
+            <For each={[0, 1, 2]}>
+              {() => <Skeleton class="h-14 w-full rounded-[14px]" />}
+            </For>
+          </div>
+          <Skeleton class="h-56 w-full rounded-2xl" />
+        </section>
+      }
     >
       <section class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">

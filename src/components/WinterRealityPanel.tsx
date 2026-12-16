@@ -1,7 +1,13 @@
-import { createMemo, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import { WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { AlertOctagon, Snowflake, Thermometer } from "@/components/ui/Icons";
-import { Badge, InfoHint, useChartTheme, type SemanticTone } from "@/components/ui/Primitives";
+import {
+  Badge,
+  InfoHint,
+  Skeleton,
+  useChartTheme,
+  type SemanticTone,
+} from "@/components/ui/Primitives";
 import { formatShortHour } from "@/lib/types/dashboard";
 import type { WinterRealitySummary } from "@/services/winter-metrics";
 
@@ -40,7 +46,27 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
   return (
     <Show
       when={!(props.loading && !props.winter)}
-      fallback={<div class="h-72 animate-pulse rounded-2xl bg-surface-calm" />}
+      fallback={
+        <section
+          role="status"
+          aria-label="Loading vertical thermal profile"
+          class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div class="space-y-1.5">
+              <Skeleton class="h-6 w-64 max-w-full rounded-lg" />
+              <Skeleton variant="text" class="w-60 max-w-full" />
+            </div>
+            <Skeleton class="h-6 w-24 rounded-full" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <For each={[0, 1, 2, 3]}>
+              {() => <Skeleton class="h-[74px] w-full rounded-[14px]" />}
+            </For>
+          </div>
+          <Skeleton class="h-56 w-full rounded-2xl" />
+        </section>
+      }
     >
       <section class="space-y-4 border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-2.5">

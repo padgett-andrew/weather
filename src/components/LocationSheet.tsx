@@ -185,7 +185,7 @@ export function LocationSheet(props: LocationSheetProps) {
               when={resolving()}
               fallback={<Navigation class="h-3.5 w-3.5 text-sage-bright" />}
             >
-              <Loader2 class="h-3.5 w-3.5 animate-spin text-accent-bright" />
+              <Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none text-accent-bright" />
             </Show>
             Use Current GPS Location
           </button>

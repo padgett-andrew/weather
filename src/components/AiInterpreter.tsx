@@ -181,7 +181,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
               </>
             }
           >
-            <Loader2 class="h-3.5 w-3.5 animate-spin" />
+            <Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
             Interpreting…
           </Show>
         </button>
@@ -224,7 +224,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
                 type="button"
                 disabled={qaLoading() || !hasAnyData()}
                 onClick={() => void handleAsk(chip)}
-                class="min-h-[40px] shrink-0 cursor-pointer rounded-full bg-surface-calm px-3.5 py-1.5 text-xs text-text-secondary transition hover:bg-accent-soft hover:text-accent-bright disabled:opacity-50 sm:min-h-[34px]"
+                class="min-h-[44px] shrink-0 cursor-pointer rounded-full bg-surface-calm px-3.5 py-1.5 text-xs text-text-secondary transition hover:bg-accent-soft hover:text-accent-bright disabled:opacity-50 sm:min-h-[34px]"
               >
                 {chip}
               </button>
@@ -252,7 +252,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
             </For>
             <Show when={qaLoading()}>
               <div class="flex items-center gap-2 px-3 py-1 text-xs text-muted">
-                <Loader2 class="h-3.5 w-3.5 animate-spin text-accent-bright" />
+                <Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none text-accent-bright" />
                 Analyzing live meteorological data…
               </div>
             </Show>

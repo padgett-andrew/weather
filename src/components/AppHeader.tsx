@@ -44,7 +44,7 @@ export function AppHeader(props: AppHeaderProps) {
           <button
             type="button"
             onClick={() => props.onSelectTab("today")}
-            class="flex min-h-[44px] min-w-0 cursor-pointer items-center gap-2 focus-visible:outline-none sm:min-h-0"
+            class="flex min-h-[44px] min-w-0 cursor-pointer items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-bg sm:min-h-0"
           >
             <span
               class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent font-display text-xs font-bold text-on-accent shadow-xs"
@@ -113,7 +113,7 @@ export function AppHeader(props: AppHeaderProps) {
             class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-surface-calm text-text-secondary transition hover:bg-surface-elevated hover:text-text disabled:opacity-50 sm:h-9 sm:w-9"
           >
             <RefreshCw
-              class={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${props.loading ? "animate-spin text-accent-bright" : ""}`}
+              class={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${props.loading ? "animate-spin motion-reduce:animate-none text-accent-bright" : ""}`}
             />
           </button>
 

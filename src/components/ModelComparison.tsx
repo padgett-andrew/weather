@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { WeatherSvgChart, type ChartSeries } from "@/components/charts/SvgCharts";
 import { GitCompare } from "@/components/ui/Icons";
-import { Badge, InfoHint, SegmentedControl, useChartTheme } from "@/components/ui/Primitives";
+import { Badge, InfoHint, SegmentedControl, Skeleton, useChartTheme } from "@/components/ui/Primitives";
 import { formatShortHour, type ModelsApiResponse } from "@/lib/types/dashboard";
 
 interface ModelComparisonProps {
@@ -54,7 +54,27 @@ export function ModelComparison(props: ModelComparisonProps) {
   return (
     <Show
       when={!(props.loading && !props.modelsData)}
-      fallback={<div class="h-72 animate-pulse rounded-2xl bg-surface-calm" />}
+      fallback={
+        <section
+          role="status"
+          aria-label="Loading multi-model guidance comparison"
+          class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1.5">
+              <Skeleton class="h-6 w-56 max-w-full rounded-lg" />
+              <Skeleton variant="text" class="w-64 max-w-full" />
+            </div>
+            <Skeleton class="h-9 w-44 rounded-full" />
+          </div>
+          <div class="space-y-2">
+            <For each={[0, 1, 2, 3, 4]}>
+              {() => <Skeleton class="h-10 w-full rounded-xl" />}
+            </For>
+          </div>
+          <Skeleton class="h-56 w-full rounded-2xl" />
+        </section>
+      }
     >
       <section class="space-y-4 border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-3">
