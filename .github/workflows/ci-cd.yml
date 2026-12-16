@@ -1,0 +1,51 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify
+    uses: padgett-andrew/workflows/.github/workflows/cf-verify.yml@v1
+    with:
+      post-verify-command: docker build --tag weather:ci .
+      timeout-minutes: 15
+
+  preview:
+    name: PR Preview
+    needs: verify
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: padgett-andrew/workflows/.github/workflows/cf-preview.yml@v1
+    with:
+      cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      timeout-minutes: 15
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+  deploy:
+    name: Deploy (production)
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    permissions:
+      contents: read
+      deployments: write
+    uses: padgett-andrew/workflows/.github/workflows/cf-deploy.yml@v1
+    with:
+      environment: production
+      environment-url: https://weather.apadgett.com
+      cloudflare-account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      build-command: npm run cf:build
+      smoke-url: https://weather.apadgett.com/api/health
+      timeout-minutes: 15
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

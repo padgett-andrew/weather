@@ -8,13 +8,16 @@
     "build": "vite build",
     "start": "tsx src/server/node.ts",
     "typecheck": "tsc --noEmit",
+    "lint": "biome lint --diagnostic-level=error",
+    "lint:fix": "biome lint --write",
+    "format": "biome format --write",
     "test": "vitest run",
     "test:watch": "vitest",
     "check:sizes": "node scripts/check-sizes.mjs",
     "cf:build": "vite build",
     "cf:preview": "vite preview",
-    "cf:dry-run": "vite build && wrangler deploy --dry-run",
-    "deploy": "vite build && wrangler deploy",
+    "cf:dry-run": "vite build && npx --no-install wrangler deploy --dry-run",
+    "deploy": "vite build && npx --no-install wrangler deploy",
     "docker:build": "docker compose build",
     "docker:up": "docker compose up -d --build",
     "docker:down": "docker compose down"
@@ -30,6 +33,7 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
     "@cloudflare/vite-plugin": "^1.70.1",
     "@cloudflare/workers-types": "^5.20261119.1",
     "@solidjs/vite-plugin": "^3.0.1",
@@ -40,6 +44,6 @@
     "typescript": "^5.8.3",
     "vite": "^8.3.8",
     "vitest": "^5.1.1",
-    "wrangler": "^4.148.0"
+    "wrangler": "^4.174.0"
   }
 }
