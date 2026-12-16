@@ -72,7 +72,7 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
 
     const res = await GET(
       new Request("http://localhost/api/tiles/basemap/8/61/91?r=@2x&v=2", {
-        headers: { referer: "https://weather.apadgett.dev/" },
+        headers: { referer: "https://weather.apadgett.com/" },
       }),
       { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
     );
@@ -86,7 +86,7 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
     expect(calledUrl).toContain("basemaps.cartocdn.com/dark_all/8/61/91@2x.png");
     expect(calledUrl).toContain("key=test-secret-key");
     expect((calledInit.headers as Record<string, string>).Referer).toBe(
-      "https://weather.apadgett.dev/"
+      "https://weather.apadgett.com/"
     );
   });
 
