@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
 import { FileText } from "@/components/ui/Icons";
-import { Badge, InfoHint } from "@/components/ui/Primitives";
+import { Badge, InfoHint, Skeleton } from "@/components/ui/Primitives";
 import { formatClockTime } from "@/lib/types/dashboard";
 import type { ParsedAfd } from "@/services/afd-parser";
 
@@ -53,7 +53,24 @@ export function AfdViewer(props: AfdViewerProps) {
   return (
     <Show
       when={!(props.loading && !props.afd)}
-      fallback={<div class="h-64 animate-pulse rounded-2xl bg-surface-calm" />}
+      fallback={
+        <section
+          role="status"
+          aria-label="Loading NWS Area Forecast Discussion"
+          class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <Skeleton class="h-6 w-60 max-w-full rounded-lg" />
+            <Skeleton class="h-6 w-32 rounded-full" />
+          </div>
+          <div class="scroll-strip flex items-center gap-1.5 pb-1">
+            <For each={[0, 1, 2, 3, 4]}>
+              {() => <Skeleton class="h-9 w-24 shrink-0 rounded-full" />}
+            </For>
+          </div>
+          <Skeleton variant="text" lines={6} />
+        </section>
+      }
     >
       <section class="flex flex-col border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -91,7 +108,7 @@ export function AfdViewer(props: AfdViewerProps) {
                   setTab(t.id);
                   setExpanded(false);
                 }}
-                class={`min-h-[40px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
+                class={`min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
                   tab() === t.id
                     ? "bg-sage-soft text-sage-bright"
                     : "bg-surface-calm text-muted hover:text-text"
@@ -120,7 +137,7 @@ export function AfdViewer(props: AfdViewerProps) {
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
-              class="inline-flex min-h-[40px] cursor-pointer items-center rounded-full bg-surface-calm px-3.5 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text sm:min-h-[32px]"
+              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-full bg-surface-calm px-3.5 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text sm:min-h-[32px]"
             >
               {expanded() ? "Show less" : "Read full section"}
             </button>

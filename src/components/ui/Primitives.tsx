@@ -1,8 +1,16 @@
 import type { JSX } from "@solidjs/web";
-import { For } from "solid-js";
-import { Badge as DesignBadge, type BadgeTone } from "@apadgett/design/solid";
+import {
+  Badge as DesignBadge,
+  SegmentedControl as DesignSegmentedControl,
+  Skeleton,
+  type BadgeTone,
+  type SegmentedOption,
+  type SkeletonProps,
+} from "@apadgett/design/solid";
 import { HelpCircle } from "./Icons";
 import { useTheme } from "./ThemeProvider";
+
+export { Skeleton, type SkeletonProps };
 
 export type SemanticTone = "accent" | "sage" | "teal" | "amber" | "violet" | "rose" | "neutral";
 
@@ -41,36 +49,22 @@ export function InfoHint(props: { readonly label: string; readonly onClick: () =
 export function SegmentedControl<T extends string>(props: {
   readonly value: T;
   readonly onChange: (val: T) => void;
-  readonly options: readonly { readonly value: T; readonly label: string }[];
+  readonly options: readonly { readonly value: T; readonly label: string; readonly badge?: number }[];
   readonly ariaLabel?: string;
+  readonly class?: string;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label={props.ariaLabel}
-      class="inline-flex items-center rounded-full bg-surface-calm p-1 text-xs"
-    >
-      <For each={props.options}>
-        {(opt) => {
-          const active = () => props.value === opt.value;
-          return (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={active() ? "true" : "false"}
-              onClick={() => props.onChange(opt.value)}
-              class={`min-h-[36px] cursor-pointer rounded-full px-3.5 py-1.5 font-medium transition-colors sm:min-h-[30px] sm:px-3 sm:py-1 ${
-                active()
-                  ? "bg-surface-elevated text-text shadow-xs"
-                  : "text-muted hover:text-text"
-              }`}
-            >
-              {opt.label}
-            </button>
-          );
-        }}
-      </For>
-    </div>
+    <DesignSegmentedControl
+      value={props.value}
+      onChange={(val) => props.onChange(val)}
+      options={[...props.options] as SegmentedOption<T>[]}
+      ariaLabel={props.ariaLabel}
+      class={
+        props.class
+          ? `[&_button]:min-w-[44px] sm:[&_button]:min-w-0 ${props.class}`
+          : "[&_button]:min-w-[44px] sm:[&_button]:min-w-0"
+      }
+    />
   );
 }
 
@@ -80,10 +74,10 @@ export function useChartTheme() {
     const isLight = theme.resolved() === "light";
     return {
       isLight,
-      grid: isLight ? "rgba(28, 25, 23, 0.08)" : "rgba(235, 240, 250, 0.07)",
+      grid: isLight ? "rgba(28, 25, 23, 0.07)" : "rgba(235, 240, 250, 0.06)",
       axis: isLight ? "#555a63" : "#96a1b4",
       tooltipBg: isLight ? "#fcfbf9" : "#151922",
-      tooltipBorder: isLight ? "rgba(28, 25, 23, 0.14)" : "rgba(235, 240, 250, 0.14)",
+      tooltipBorder: isLight ? "rgba(28, 25, 23, 0.14)" : "rgba(235, 240, 250, 0.13)",
       tooltipText: isLight ? "#1c1e22" : "#edf0f5",
       accent: isLight ? "#2f6b99" : "#6aa0cc",
       accentBright: isLight ? "#22547c" : "#8cc0ea",

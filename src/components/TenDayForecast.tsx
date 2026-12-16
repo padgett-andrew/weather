@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { CalendarDays, ChartSpline, Cloud, Droplets, Wind } from "@/components/ui/Icons";
+import { Skeleton } from "@/components/ui/Primitives";
 import type { ForecastApiResponse } from "@/lib/types/dashboard";
 import {
   computeCurrentTempDotPct,
@@ -35,15 +36,32 @@ export function TenDayForecast(props: TenDayForecastProps) {
     <Show
       when={!(props.loading && !props.forecast)}
       fallback={
-        <section class="border-t border-border/60 pt-7 sm:pt-8">
-          <div class="h-5 w-44 animate-pulse rounded bg-surface-calm" />
-          <div class="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <section
+          role="status"
+          aria-label="Loading 10-day forecast"
+          class="border-t border-border/60 pt-7 sm:pt-8"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="space-y-1.5">
+              <Skeleton class="h-6 w-52 rounded-lg" />
+              <Skeleton variant="text" class="w-64 max-w-full" />
+            </div>
+            <Skeleton class="h-9 w-28 rounded-full" />
+          </div>
+          <div class="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
             <div class="space-y-2 lg:col-span-5">
               <For each={[0, 1, 2, 3, 4, 5, 6]}>
-                {() => <div class="h-11 animate-pulse rounded-xl bg-surface-calm" />}
+                {() => <Skeleton class="h-12 w-full rounded-xl" />}
               </For>
             </div>
-            <div class="h-80 animate-pulse rounded-2xl bg-surface-calm lg:col-span-7" />
+            <div class="space-y-4 lg:col-span-7">
+              <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <For each={[0, 1, 2, 3]}>
+                  {() => <Skeleton class="h-16 w-full rounded-[14px]" />}
+                </For>
+              </div>
+              <Skeleton class="h-60 w-full rounded-2xl" />
+            </div>
           </div>
         </section>
       }
@@ -73,7 +91,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
               type="button"
               onClick={() => setShowGraphs((prev) => !prev)}
               aria-pressed={showGraphs() ? "true" : "false"}
-              class={`inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] ${
+              class={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] ${
                 showGraphs()
                   ? "bg-accent-soft text-accent-bright"
                   : "bg-surface-calm text-text-secondary hover:bg-surface-elevated hover:text-text"

@@ -215,7 +215,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
                   role="tab"
                   aria-selected={metric() === tab.id ? "true" : "false"}
                   onClick={() => setMetric(tab.id)}
-                  class={`inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-medium transition-colors sm:min-h-[30px] sm:px-2.5 sm:py-1 ${
+                  class={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-medium transition-colors sm:min-h-[34px] sm:px-2.5 sm:py-1 ${
                     metric() === tab.id
                       ? "bg-surface-elevated text-text shadow-xs"
                       : "text-muted hover:text-text"

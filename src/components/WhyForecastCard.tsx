@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { Activity, CloudRain, TrendingDown, TrendingUp, Zap } from "@/components/ui/Icons";
-import { Badge, InfoHint, SegmentedControl, type SemanticTone } from "@/components/ui/Primitives";
+import { Badge, InfoHint, SegmentedControl, Skeleton, type SemanticTone } from "@/components/ui/Primitives";
 import type { EnsembleApiResponse, ModelsApiResponse } from "@/lib/types/dashboard";
 import { deconstructPop } from "@/services/pop-deconstruct";
 
@@ -47,7 +47,25 @@ export function WhyForecastCard(props: WhyForecastCardProps) {
   return (
     <Show
       when={!(props.loading && !props.ensemble)}
-      fallback={<div class="h-56 animate-pulse rounded-2xl bg-surface-calm" />}
+      fallback={
+        <section
+          role="status"
+          aria-label="Loading precipitation breakdown"
+          class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <Skeleton class="h-6 w-44 rounded-lg" />
+            <Skeleton class="h-9 w-36 rounded-full" />
+          </div>
+          <Skeleton variant="text" lines={2} class="max-w-2xl" />
+          <Skeleton class="h-2 w-full rounded-full" />
+          <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <For each={[0, 1, 2, 3]}>
+              {() => <Skeleton class="h-[74px] w-full rounded-[14px]" />}
+            </For>
+          </div>
+        </section>
+      }
     >
       <section class="flex flex-col justify-between border-t border-border/60 pt-7 sm:pt-8">
         <div>
@@ -90,11 +108,11 @@ export function WhyForecastCard(props: WhyForecastCardProps) {
           </p>
 
           <div class="mt-4">
-            <div class="flex items-baseline justify-between text-xs">
-              <span class="text-muted">
+            <div class="flex items-baseline justify-between gap-2 text-xs">
+              <span class="min-w-0 text-muted">
                 Ensemble Member Agreement ({horizon().slice(1)}h ≥ 0.01&quot;)
               </span>
-              <span class="num font-semibold text-accent-bright">
+              <span class="num shrink-0 whitespace-nowrap font-semibold text-accent-bright">
                 {agreement() !== null && agreement() !== undefined ? `${agreement()}%` : "—"}{" "}
                 <span class="font-normal text-muted">
                   ({activeWindow()?.wetMembers ?? 0}/{activeWindow()?.validMembers ?? 0} members)
@@ -103,7 +121,7 @@ export function WhyForecastCard(props: WhyForecastCardProps) {
             </div>
             <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-calm">
               <div
-                class="h-full rounded-full bg-accent transition-all duration-500"
+                class="h-full rounded-full bg-accent transition-all duration-500 motion-reduce:transition-none"
                 style={{ width: `${agreement() ?? 0}%` }}
               />
             </div>

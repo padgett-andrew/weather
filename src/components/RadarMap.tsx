@@ -1,6 +1,6 @@
 import { createEffect, createSignal, For, lazy, Loading, Show } from "solid-js";
 import { Pause, Play, Radar } from "@/components/ui/Icons";
-import { Badge } from "@/components/ui/Primitives";
+import { Badge, Skeleton } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { ConvectiveApiResponse } from "@/lib/types/dashboard";
 import type { ActiveAlert } from "@/providers/nws/client";
@@ -76,8 +76,14 @@ export function RadarMap(props: RadarMapProps) {
       <div class="-mx-4 overflow-hidden sm:mx-0 sm:rounded-2xl">
         <Loading
           fallback={
-            <div class="flex h-80 w-full items-center justify-center bg-surface-calm text-xs text-muted">
-              Loading NEXRAD radar...
+            <div role="status" aria-label="Loading NEXRAD radar" class="relative h-80 w-full sm:h-96">
+              <Skeleton class="h-full w-full rounded-none sm:rounded-2xl" />
+              <span
+                aria-hidden="true"
+                class="pointer-events-none absolute inset-0 flex items-center justify-center text-xs font-medium text-muted"
+              >
+                Loading NEXRAD radar…
+              </span>
             </div>
           }
         >
@@ -123,7 +129,7 @@ export function RadarMap(props: RadarMapProps) {
               setFrameIdx(Number(e.currentTarget.value));
             }}
             aria-label="Radar frame timeline"
-            class="h-9 flex-1 cursor-pointer accent-teal"
+            class="h-11 flex-1 cursor-pointer accent-teal sm:h-9"
           />
           <Badge tone="teal" class="num w-14 justify-center">
             {activeFrame()?.label ?? "Live"}
@@ -183,7 +189,7 @@ function LayerToggle(props: {
     <button
       type="button"
       onClick={() => props.onClick()}
-      class={`min-h-[40px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
+      class={`min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
         props.active
           ? "bg-teal-soft text-teal-bright"
           : "bg-surface-calm text-muted hover:text-text"

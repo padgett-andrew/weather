@@ -42,6 +42,15 @@
   color: var(--color-text) !important;
 }
 
+@media (max-width: 639px) {
+  .leaflet-bar a {
+    width: 44px !important;
+    height: 44px !important;
+    line-height: 44px !important;
+    font-size: 20px !important;
+  }
+}
+
 .leaflet-control-attribution {
   background: color-mix(in srgb, var(--color-surface-elevated) 82%, transparent) !important;
   color: var(--color-muted) !important;

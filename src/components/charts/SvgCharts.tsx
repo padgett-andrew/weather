@@ -149,7 +149,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
   return (
     <div ref={chartBox.ref} class="relative w-full select-none">
       {/* Compact borderless legend / live scrub readout */}
-      <div class="mb-2 flex min-h-[26px] items-start justify-between gap-2 text-xs">
+      <div class="mb-2 flex min-h-[44px] items-center justify-between gap-2 text-xs sm:min-h-[28px]">
         <Show
           when={activePoint()}
           fallback={
@@ -213,9 +213,11 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
                     type="button"
                     onClick={() => scrub.clear()}
                     aria-label="Clear pinned chart readout"
-                    class="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-elevated text-muted transition hover:text-text"
+                    class="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted transition hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:h-7 sm:w-7"
                   >
-                    <X class="h-3.5 w-3.5" />
+                    <span class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-elevated transition hover:bg-surface-hover">
+                      <X class="h-3.5 w-3.5" />
+                    </span>
                   </button>
                 </Show>
               </>
@@ -293,7 +295,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
                         stroke-width="3"
                         paint-order="stroke"
                         stroke-linejoin="round"
-                        font-size="11"
+                        font-size="12"
                         font-weight="600"
                       >
                         {refLine.label}

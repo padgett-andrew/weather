@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { ArrowRight, Clock, Droplets, GitCompare, Wind } from "@/components/ui/Icons";
-import { Badge, InfoHint, type SemanticTone } from "@/components/ui/Primitives";
+import { Badge, InfoHint, Skeleton, type SemanticTone } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import {
   formatClockTime,
@@ -104,8 +104,39 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
     <Show
       when={!(props.loading && !props.observations && !props.forecast)}
       fallback={
-        <section class="tonal-panel p-6 sm:p-7">
-          <div class="h-44 animate-pulse rounded-2xl bg-surface-elevated/60" />
+        <section role="status" aria-label="Loading current conditions" class="space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <Skeleton variant="text" class="w-48" />
+            <Skeleton variant="text" class="w-24" />
+          </div>
+          <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
+            <div class="space-y-2.5 lg:col-span-5">
+              <div class="flex items-center gap-4">
+                <Skeleton class="h-16 w-16 shrink-0 rounded-2xl" />
+                <div class="space-y-2">
+                  <Skeleton class="h-12 w-32 rounded-xl" />
+                  <Skeleton variant="text" class="w-40" />
+                </div>
+              </div>
+              <Skeleton variant="text" class="w-36" />
+            </div>
+            <div class="tonal-panel flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5 lg:col-span-7">
+              <Skeleton variant="circle" class="h-24 w-24 shrink-0" />
+              <div class="min-w-0 flex-1 space-y-2.5">
+                <div class="flex gap-2">
+                  <Skeleton class="h-5 w-28 rounded-full" />
+                  <Skeleton class="h-5 w-32 rounded-full" />
+                </div>
+                <Skeleton class="h-5 w-3/4 rounded-md" />
+                <Skeleton variant="text" lines={2} />
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            <For each={[0, 1, 2, 3]}>
+              {() => <Skeleton class="h-[78px] w-full rounded-[14px]" />}
+            </For>
+          </div>
         </section>
       }
     >
@@ -207,7 +238,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
                   stroke-linecap="round"
                   stroke-dasharray={String(circ)}
                   stroke-dashoffset={String(dashOffset())}
-                  class="transition-all duration-500"
+                  class="transition-all duration-500 motion-reduce:transition-none"
                 />
               </svg>
               <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -231,15 +262,17 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
                       : ""}
                   </Badge>
                 </Show>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <h2 class="font-display text-lg font-semibold leading-snug tracking-tight text-text">
+                  {props.nuance.decisionHeadline}
+                </h2>
                 <InfoHint
                   label="What does precipitation agreement vs. conditional rainfall mean?"
                   onClick={() => props.onExplainPop()}
                 />
               </div>
-
-              <h2 class="font-display text-lg font-semibold leading-snug tracking-tight text-text">
-                {props.nuance.decisionHeadline}
-              </h2>
               <p class="text-xs leading-relaxed text-text-secondary">
                 {props.nuance.decisionDetail}
               </p>
