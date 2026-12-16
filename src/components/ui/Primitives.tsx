@@ -59,7 +59,11 @@ export function SegmentedControl<T extends string>(props: {
       onChange={(val) => props.onChange(val)}
       options={[...props.options] as SegmentedOption<T>[]}
       ariaLabel={props.ariaLabel}
-      class={props.class}
+      class={
+        props.class
+          ? `[&_button]:min-w-[44px] sm:[&_button]:min-w-0 ${props.class}`
+          : "[&_button]:min-w-[44px] sm:[&_button]:min-w-0"
+      }
     />
   );
 }

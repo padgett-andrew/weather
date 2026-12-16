@@ -262,15 +262,17 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
                       : ""}
                   </Badge>
                 </Show>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <h2 class="font-display text-lg font-semibold leading-snug tracking-tight text-text">
+                  {props.nuance.decisionHeadline}
+                </h2>
                 <InfoHint
                   label="What does precipitation agreement vs. conditional rainfall mean?"
                   onClick={() => props.onExplainPop()}
                 />
               </div>
-
-              <h2 class="font-display text-lg font-semibold leading-snug tracking-tight text-text">
-                {props.nuance.decisionHeadline}
-              </h2>
               <p class="text-xs leading-relaxed text-text-secondary">
                 {props.nuance.decisionDetail}
               </p>

@@ -108,11 +108,11 @@ export function WhyForecastCard(props: WhyForecastCardProps) {
           </p>
 
           <div class="mt-4">
-            <div class="flex items-baseline justify-between text-xs">
-              <span class="text-muted">
+            <div class="flex items-baseline justify-between gap-2 text-xs">
+              <span class="min-w-0 text-muted">
                 Ensemble Member Agreement ({horizon().slice(1)}h ≥ 0.01&quot;)
               </span>
-              <span class="num font-semibold text-accent-bright">
+              <span class="num shrink-0 whitespace-nowrap font-semibold text-accent-bright">
                 {agreement() !== null && agreement() !== undefined ? `${agreement()}%` : "—"}{" "}
                 <span class="font-normal text-muted">
                   ({activeWindow()?.wetMembers ?? 0}/{activeWindow()?.validMembers ?? 0} members)

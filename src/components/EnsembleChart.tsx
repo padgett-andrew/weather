@@ -81,20 +81,41 @@ export function EnsembleChart(props: EnsembleChartProps) {
             </div>
           </div>
 
-          <SegmentedControl
-            value={mode()}
-            onChange={setMode}
-            ariaLabel="Ensemble variable"
-            options={[
-              { value: "qpf", label: "QPF (in)" },
-              { value: "snow", label: "Snow (in)" },
-            ]}
-          />
+          <div class="flex flex-wrap items-center gap-3">
+            <Show when={band72()}>
+              {(b) => (
+                <div class="num hidden items-center gap-1.5 lg:flex">
+                  <span class="inline-flex items-center gap-1.5 rounded-full bg-surface-calm px-3 py-1.5 text-xs">
+                    <span class="text-muted">P10</span>
+                    <strong class="font-semibold text-text">{b().p10 ?? "—"}&quot;</strong>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full bg-surface-calm px-3 py-1.5 text-xs">
+                    <span class="text-muted">P50</span>
+                    <strong class="font-semibold text-accent-bright">{b().p50 ?? "—"}&quot;</strong>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5 rounded-full bg-surface-calm px-3 py-1.5 text-xs">
+                    <span class="text-muted">P90</span>
+                    <strong class="font-semibold text-amber-bright">{b().p90 ?? "—"}&quot;</strong>
+                  </span>
+                </div>
+              )}
+            </Show>
+
+            <SegmentedControl
+              value={mode()}
+              onChange={setMode}
+              ariaLabel="Ensemble variable"
+              options={[
+                { value: "qpf", label: "QPF (in)" },
+                { value: "snow", label: "Snow (in)" },
+              ]}
+            />
+          </div>
         </div>
 
         <Show when={band72()}>
           {(b) => (
-            <div class="num grid grid-cols-3 gap-2.5 sm:max-w-md">
+            <div class="num grid grid-cols-3 gap-2.5 sm:max-w-md lg:hidden">
               <div class="tonal-tile px-3 py-2">
                 <div class="text-[11px] text-muted">P10 (Bust)</div>
                 <div class="mt-0.5 text-sm font-semibold text-text">{b().p10 ?? "—"}&quot;</div>
@@ -129,6 +150,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
               labels={sampled().map((d) => d.label)}
               yUnit='"'
               yMin={0}
+              height={215}
               band={{
                 label: "P10–P90 spread",
                 color: getChartTheme().amber,
