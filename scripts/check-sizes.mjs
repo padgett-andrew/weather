@@ -34,7 +34,8 @@ let warnings = 0;
 
 for (const file of files) {
   const content = fs.readFileSync(file, "utf8");
-  const lines = content.length === 0 ? 0 : content.split(/\r?\n/).length;
+  const lines =
+    content.length === 0 ? 0 : content.split(/\r?\n/).length - (content.endsWith("\n") ? 1 : 0);
   const rel = path.relative(process.cwd(), file);
 
   if (lines > HARD_LIMIT) {
