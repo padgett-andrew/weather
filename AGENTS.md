@@ -36,8 +36,9 @@ This file defines non-negotiable maintainability, modularity, reliability, and s
 
 ## 5. Testing & Required Verification Before Completing Work
 - Write unit tests in `tests/` for pure meteorological/statistical logic, parsers (e.g., NWS AFD, ensemble percentiles), and route handlers using saved JSON/text fixtures. **Never depend on live external weather APIs in automated tests.**
-- Run and pass all configured checks before reporting a task complete:
-  1. `npm run typecheck`
-  2. `npm test`
+- Run and pass all configured checks before reporting a task complete (Node 24 per `.node-version`; automated via `.github/workflows/ci-cd.yml` calling `padgett-andrew/workflows@v1`):
+  1. `npm run lint` (`biome lint --diagnostic-level=error`)
+  2. `npm run typecheck`
   3. `npm run check:sizes`
-  4. Build / deploy dry-run (`npm run build` and `npm run cf:dry-run` whenever routes, config, or bundled code changes)
+  4. `npm test`
+  5. `npm run cf:dry-run` (build + Cloudflare Workers dry-run whenever routes, config, or bundled code changes)
