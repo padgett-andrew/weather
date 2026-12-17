@@ -11,12 +11,23 @@ import { GET as getForecast } from "@/app/api/weather/forecast/route";
 import { POST as postInterpret } from "@/app/api/weather/interpret/route";
 import { GET as getModels } from "@/app/api/weather/models/route";
 import { GET as getObservations } from "@/app/api/weather/observations/route";
+import { attachRequestWaitUntil, getRequestWaitUntil } from "@/services/server-cache";
 
 export function createWeatherApiApp() {
   const app = new Hono();
 
-  // Baseline security headers (HSTS handled by reverse proxy / Cloudflare edge)
+  // Baseline security headers & Workers waitUntil propagation
   app.use("*", async (c, next) => {
+    if (!getRequestWaitUntil(c.req.raw)) {
+      try {
+        const execCtx = c.executionCtx;
+        if (execCtx && typeof execCtx.waitUntil === "function") {
+          attachRequestWaitUntil(c.req.raw, (promise) => execCtx.waitUntil(promise));
+        }
+      } catch {
+        // Node/test runtimes have no ExecutionContext
+      }
+    }
     await next();
     c.header("X-Content-Type-Options", "nosniff");
     c.header("X-Frame-Options", "DENY");

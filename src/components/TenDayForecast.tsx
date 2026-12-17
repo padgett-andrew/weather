@@ -173,6 +173,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
                 selectedDay={selectedDay()}
                 selectedDayIndex={safeIndex()}
                 hourly={hourly()}
+                timezone={props.forecast?.timezone}
               />
             </div>
           </div>

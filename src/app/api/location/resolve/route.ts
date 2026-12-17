@@ -1,6 +1,6 @@
 import { coordinatesSchema } from "@/lib/config/locations";
 import { resolveNwsLocation } from "@/providers/nws/points";
-import { withJsonRouteCache } from "@/services/server-cache";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -29,6 +29,7 @@ export async function GET(request: Request) {
         ttlMs: 86_400_000,
         swrMs: 86_400_000,
         shouldCache: (v) => v.location.stations.length > 0,
+        waitUntil: getRequestWaitUntil(request),
       },
       async () => ({
         location: await resolveNwsLocation(

@@ -1,10 +1,12 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { computePrecipRateAxisMax } from "@/components/charts/chart-bounds";
 import { WeatherSvgChart, type ChartSeries } from "@/components/charts/SvgCharts";
 import { Cloud, CloudRain, Thermometer, Wind, type IconProps } from "@/components/ui/Icons";
 import { SegmentedControl, useChartTheme } from "@/components/ui/Primitives";
 import type { DailyForecastPoint, HourlyForecastPoint } from "@/providers/open-meteo/forecast";
 import { degToCompass16, formatHourTick } from "@/services/forecast-utils";
+import { findCurrentHourIndex } from "@/services/time-window";
 import { describeWmoCode } from "@/services/wmo-codes";
 import { ForecastDaySummary } from "./ForecastDaySummary";
 
@@ -15,6 +17,7 @@ interface ForecastGraphsProps {
   readonly selectedDay: DailyForecastPoint | null;
   readonly selectedDayIndex: number;
   readonly hourly: readonly HourlyForecastPoint[];
+  readonly timezone?: string;
 }
 
 const METRIC_TABS: readonly {
@@ -27,6 +30,26 @@ const METRIC_TABS: readonly {
   { id: "wind", label: "Wind", icon: Wind },
   { id: "clouds", label: "Clouds", icon: Cloud },
 ];
+
+export function sliceForecastHourlyScope(
+  hourly: readonly HourlyForecastPoint[],
+  scope: ForecastChartScope,
+  selectedDay: DailyForecastPoint | null,
+  options?: { timezone?: string; now?: Date; nowIso?: string }
+): readonly HourlyForecastPoint[] {
+  if (hourly.length === 0) return [];
+  if (scope === "day" && selectedDay) {
+    return hourly.filter((pt) => pt.date === selectedDay.date);
+  }
+  const startIdx = findCurrentHourIndex(
+    hourly.map((pt) => pt.validTime),
+    options
+  );
+  if (scope === "48h") {
+    return hourly.slice(startIdx, startIdx + 48);
+  }
+  return hourly.slice(startIdx).filter((_, idx) => idx % 3 === 0);
+}
 
 export function ForecastGraphs(props: ForecastGraphsProps) {
   const [metric, setMetric] = createSignal<ForecastChartMetric>("temp");
@@ -41,15 +64,10 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
   );
 
   const chartData = createMemo(() => {
-    if (props.hourly.length === 0) return [];
-    let slice: readonly HourlyForecastPoint[];
-    if (scope() === "day" && props.selectedDay) {
-      slice = props.hourly.filter((pt) => pt.date === props.selectedDay!.date);
-    } else if (scope() === "48h") {
-      slice = props.hourly.slice(0, 48);
-    } else {
-      slice = props.hourly.filter((_, idx) => idx % 3 === 0);
-    }
+    const slice = sliceForecastHourlyScope(props.hourly, scope(), props.selectedDay, {
+      timezone: props.timezone,
+    });
+    if (slice.length === 0) return [];
 
     const includeDate = scope() !== "day";
     return slice.map((pt) => ({
@@ -83,6 +101,9 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
     yUnit: string;
     yMin?: number;
     yMax?: number;
+    yRightUnit?: string;
+    yRightMin?: number;
+    yRightMax?: number;
   } => {
     const ct = getChartTheme();
     const data = chartData();
@@ -123,10 +144,14 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
     }
     if (m === "precip") {
       const hasSnow = data.some((d) => (d.snowfallIn ?? 0) > 0);
+      const precipValues = data.map((d) => d.precipIn);
       return {
         yUnit: "%",
         yMin: 0,
         yMax: 100,
+        yRightUnit: '"',
+        yRightMin: 0,
+        yRightMax: computePrecipRateAxisMax(precipValues),
         series: [
           {
             id: "prob",
@@ -139,15 +164,13 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
           },
           {
             id: "precip",
-            label: hasSnow ? "Precip" : "Rain",
+            label: hasSnow ? "Liquid (in/hr)" : "Rain (in/hr)",
             color: ct.teal,
-            values: data.map((d) => (d.precipIn !== null ? Math.min(100, d.precipIn * 100) : null)),
+            values: precipValues,
             kind: "bar",
+            yAxis: "right",
             fillOpacity: 0.65,
-            formatValue: (_v, idx) => {
-              const raw = data[idx]?.precipIn;
-              return raw !== null && raw !== undefined ? `${raw.toFixed(2)}"` : "—";
-            },
+            formatValue: (v) => `${v.toFixed(2)}"/hr`,
           },
         ],
       };
@@ -268,6 +291,9 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
             yUnit={chartSpec().yUnit}
             yMin={chartSpec().yMin}
             yMax={chartSpec().yMax}
+            yRightUnit={chartSpec().yRightUnit}
+            yRightMin={chartSpec().yRightMin}
+            yRightMax={chartSpec().yRightMax}
             referenceLines={
               showFreezingLine()
                 ? [{ value: 32, color: getChartTheme().accent, label: "32°" }]

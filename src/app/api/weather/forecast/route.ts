@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { parseLocationQuery } from "@/lib/config/query-coords";
 import { fetchOpenMeteoForecast } from "@/providers/open-meteo/forecast";
-import { withJsonRouteCache } from "@/services/server-cache";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
 
 const daysSchema = z.coerce.number().int().min(1).max(10);
 
@@ -32,6 +32,7 @@ export async function GET(request: Request) {
       ttlMs: 900_000,
       swrMs: 1_800_000,
       shouldCache: (v) => v.degradedSources.length === 0,
+      waitUntil: getRequestWaitUntil(request),
     },
     async () => {
       const data = await fetchOpenMeteoForecast(

@@ -9,6 +9,11 @@ import type { HourlyForecastPoint } from "@/providers/open-meteo/forecast";
 import type { ModelSummaryRow } from "@/providers/open-meteo/models";
 import { deconstructPop, type PopDeconstruction } from "./pop-deconstruct";
 import { formatHourTick } from "./forecast-utils";
+import {
+  selectCurrentHourlyPoint,
+  sliceRollingWindow,
+  type TimeWindowOptions,
+} from "./time-window";
 import { round } from "./units";
 
 export type NuanceTone =
@@ -129,9 +134,15 @@ export function describeDewPointComfort(
 }
 
 export function findPrecipWindows(
-  hourly: readonly HourlyForecastPoint[]
+  hourly: readonly HourlyForecastPoint[],
+  options?: TimeWindowOptions
 ): PrecipTimingSummary {
-  const next24 = hourly.slice(0, 24);
+  const next24 = sliceRollingWindow(
+    hourly,
+    hourly.map((h) => h.validTime),
+    24,
+    options
+  );
   if (next24.length === 0) {
     return {
       hasWetWindow: false,
@@ -301,15 +312,30 @@ export function buildWeatherNuanceSnapshot(params: {
   readonly ensemble: EnsembleApiResponse | null;
   readonly models: ModelsApiResponse | null;
   readonly climate: ClimateApiResponse | null;
+  readonly now?: Date;
+  readonly nowIso?: string;
 }): WeatherNuanceSnapshot {
   const primaryObs =
     params.observations?.observations.find((o) => o.role === "primary") ??
     params.observations?.observations[0] ??
     null;
 
+  const timezone =
+    params.forecast?.timezone ??
+    params.models?.timezone ??
+    params.ensemble?.timezone;
+  const timeWindow: TimeWindowOptions = {
+    timezone,
+    now: params.now,
+    nowIso: params.nowIso,
+  };
+
   const todayForecast = params.forecast?.daily[0] ?? null;
-  const currentTempF =
-    primaryObs?.tempF ?? params.forecast?.hourly[0]?.tempF ?? null;
+  const nowHourly = selectCurrentHourlyPoint(
+    params.forecast?.hourly ?? [],
+    timeWindow
+  );
+  const currentTempF = primaryObs?.tempF ?? nowHourly?.tempF ?? null;
 
   const h24 = params.ensemble?.windows.h24 ?? null;
   const ps = params.models?.primarySeries ?? null;
@@ -328,6 +354,10 @@ export function buildWeatherNuanceSnapshot(params: {
   const deconstruction = h24
     ? deconstructPop({
         window24h: h24,
+        times: ps?.times,
+        timezone,
+        now: params.now,
+        nowIso: params.nowIso,
         rainMm: ps?.rainMm ?? [],
         showersMm: ps?.showersMm ?? [],
         capeJKg: ps?.capeJKg ?? [],
@@ -338,10 +368,13 @@ export function buildWeatherNuanceSnapshot(params: {
     : null;
 
   const dewPointComfort = describeDewPointComfort(
-    primaryObs?.dewpointF ?? params.forecast?.hourly[0]?.dewpointF ?? null,
+    primaryObs?.dewpointF ?? nowHourly?.dewpointF ?? null,
     currentTempF
   );
-  const precipTiming = findPrecipWindows(params.forecast?.hourly ?? []);
+  const precipTiming = findPrecipWindows(
+    params.forecast?.hourly ?? [],
+    timeWindow
+  );
   const modelConsensus = computeModelConsensus(params.models?.models ?? []);
 
   const normalHigh = params.climate?.climate.normalHighF ?? null;

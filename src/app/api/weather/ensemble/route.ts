@@ -2,9 +2,11 @@ import { parseLocationQuery } from "@/lib/config/query-coords";
 import { fetchOpenMeteoEnsembles } from "@/providers/open-meteo/ensemble";
 import {
   computeHourlyEnsemble,
+  sliceEnsembleMembers,
   summarizeEnsembleWindow,
 } from "@/services/ensemble-stats";
-import { withJsonRouteCache } from "@/services/server-cache";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
+import { findCurrentHourIndex } from "@/services/time-window";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
@@ -19,6 +21,7 @@ export async function GET(request: Request) {
       ttlMs: 900_000,
       swrMs: 1_800_000,
       shouldCache: (v) => v.degradedSources.length === 0,
+      waitUntil: getRequestWaitUntil(request),
     },
     async () => {
       const raw = await fetchOpenMeteoEnsembles(
@@ -28,11 +31,17 @@ export async function GET(request: Request) {
         4
       );
 
-      const hourly = computeHourlyEnsemble(raw.times.slice(0, 72), raw.members);
+      const startIdx = findCurrentHourIndex(raw.times, {
+        timezone: coords.timezone,
+      });
+      const forwardTimes = raw.times.slice(startIdx, startIdx + 72);
+      const forwardMembers = sliceEnsembleMembers(raw.members, startIdx, 72);
+
+      const hourly = computeHourlyEnsemble(forwardTimes, forwardMembers);
       const windows = {
-        h24: summarizeEnsembleWindow(raw.members, 24),
-        h48: summarizeEnsembleWindow(raw.members, 48),
-        h72: summarizeEnsembleWindow(raw.members, 72),
+        h24: summarizeEnsembleWindow(forwardMembers, 24),
+        h48: summarizeEnsembleWindow(forwardMembers, 48),
+        h72: summarizeEnsembleWindow(forwardMembers, 72),
       };
 
       return {

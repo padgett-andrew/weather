@@ -79,8 +79,30 @@ export const stationIdSchema = z.enum(ALLOWED_STATION_IDS);
 /** Strict 4-character ICAO/NWS station ID (e.g., KMSP, KORD, PANC). */
 export const icaoStationSchema = z.string().regex(/^[A-Z0-9]{4}$/);
 
-/** Strict 3-letter NWS WFO / CWA office code (e.g., MPX, LOT, BOU). */
+/** Strict 3-letter NWS WFO / CWA office code format (e.g., MPX, LOT, BOU). */
 export const nwsOfficeSchema = z.string().regex(/^[A-Z]{3}$/);
+
+/** Official NWS Weather Forecast Office (WFO) identifiers across US & territories. */
+export const ALLOWED_NWS_OFFICES = new Set<string>([
+  "ABQ", "ABR", "AFC", "AFG", "AJK", "AKQ", "ALY", "AMA", "APX", "ARX",
+  "BGM", "BIS", "BMX", "BOI", "BOU", "BOX", "BRO", "BTV", "BUF", "BYZ",
+  "CAE", "CAR", "CHS", "CLE", "CRP", "CTP", "CYS", "DDC", "DLH", "DMX",
+  "DTX", "DVN", "EAX", "EKA", "EPZ", "EWX", "FFC", "FGF", "FGZ", "FSD",
+  "FWD", "GGW", "GID", "GJT", "GLD", "GRB", "GRR", "GSP", "GUM", "GYX",
+  "HFO", "HGX", "HNX", "HUN", "ICT", "ILM", "ILN", "ILX", "IND", "IWX",
+  "JAN", "JAX", "JKL", "KEY", "LBF", "LCH", "LIX", "LKN", "LMK", "LOT",
+  "LOX", "LSX", "LUB", "LWX", "LZK", "MAF", "MEG", "MFL", "MFR", "MHX",
+  "MKX", "MLB", "MOB", "MPX", "MQT", "MRX", "MSO", "MTR", "OAX", "OHX",
+  "OKX", "OTX", "OUN", "PAH", "PBZ", "PDT", "PHI", "PIH", "PPG", "PQR",
+  "PSR", "PUB", "RAH", "REV", "RIW", "RLX", "RNK", "SEW", "SGF", "SGX",
+  "SHV", "SJT", "SJU", "SLC", "STO", "TAE", "TBW", "TFX", "TOP", "TSA",
+  "TWC", "UNR", "VEF",
+]);
+
+export const nwsOfficeAllowlistSchema = nwsOfficeSchema.refine(
+  (code) => ALLOWED_NWS_OFFICES.has(code),
+  { message: "Unknown NWS office identifier." }
+);
 
 /** Safe IANA timezone identifier (e.g., America/Chicago, Pacific/Honolulu). */
 export const timezoneSchema = z

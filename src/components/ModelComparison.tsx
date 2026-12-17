@@ -16,6 +16,29 @@ function formatModelQpf(qpfIn: number | null): string {
   return `${qpfIn.toFixed(2)}"`;
 }
 
+export function buildModelComparisonChartData(
+  modelsData: ModelsApiResponse | null,
+  chartVar: "temp" | "precip",
+  getColor: (modelId: string) => string
+): { labels: string[]; series: ChartSeries[] } {
+  if (!modelsData) return { labels: [], series: [] };
+  const labels = modelsData.times.map((t) => formatShortHour(t));
+  const okModels = modelsData.models.filter((m) => m.status === "ok");
+  const series: ChartSeries[] = okModels.map((m) => ({
+    id: m.modelId,
+    label: m.label,
+    color: getColor(m.modelId),
+    strokeWidth: 1.9,
+    unit: chartVar === "temp" ? "°" : '"',
+    values: modelsData.times.map((_, idx) =>
+      chartVar === "temp"
+        ? (m.hourlyTempF[idx] ?? null)
+        : (m.hourlyPrecipIn[idx] ?? null)
+    ),
+  }));
+  return { labels, series };
+}
+
 export function ModelComparison(props: ModelComparisonProps) {
   const [chartVar, setChartVar] = createSignal<"temp" | "precip">("temp");
   const getChartTheme = useChartTheme();
@@ -32,30 +55,11 @@ export function ModelComparison(props: ModelComparisonProps) {
     return map[modelId] ?? ct.muted;
   };
 
-  const labels = createMemo(() => {
-    if (!props.modelsData) return [];
-    return props.modelsData.times.filter((_, idx) => idx % 2 === 0).map((t) => formatShortHour(t));
-  });
-
-  const series = createMemo<ChartSeries[]>(() => {
-    if (!props.modelsData) return [];
-    const okModels = props.modelsData.models.filter((m) => m.status === "ok");
-    return okModels.map((m) => ({
-      id: m.modelId,
-      label: m.label,
-      color: modelColor(m.modelId),
-      strokeWidth: 1.9,
-      unit: chartVar() === "temp" ? "°" : '"',
-      values: props.modelsData!.times
-        .filter((_, idx) => idx % 2 === 0)
-        .map((_, sIdx) => {
-          const idx = sIdx * 2;
-          return chartVar() === "temp"
-            ? (m.hourlyTempF[idx] ?? null)
-            : (m.hourlyPrecipIn[idx] ?? null);
-        }),
-    }));
-  });
+  const chartData = createMemo(() =>
+    buildModelComparisonChartData(props.modelsData, chartVar(), modelColor)
+  );
+  const labels = () => chartData().labels;
+  const series = () => chartData().series;
 
   const hasSnow = createMemo(() =>
     (props.modelsData?.models ?? []).some((m) => (m.snow24hIn ?? 0) > 0 || (m.snow48hIn ?? 0) > 0)

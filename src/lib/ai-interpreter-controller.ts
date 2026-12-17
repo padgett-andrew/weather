@@ -5,6 +5,14 @@ export interface QaTurn {
   readonly text: string;
 }
 
+export interface AiLocationTarget {
+  readonly lat: number;
+  readonly lon: number;
+  readonly office?: string;
+  readonly timezone?: string;
+  readonly stations?: readonly string[];
+}
+
 export interface AiInterpreterTargets {
   readonly setBriefing: (value: AiBriefing | null) => void;
   readonly setBriefingLoading: (value: boolean) => void;
@@ -17,6 +25,18 @@ export interface AiInterpreterTargets {
 export type AiInterpreterFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const FRIENDLY_AI_ERROR = "Couldn’t generate a response right now.";
+
+function buildLocationPayload(target: AiLocationTarget): Record<string, unknown> {
+  return {
+    lat: target.lat,
+    lon: target.lon,
+    ...(target.office ? { office: target.office } : {}),
+    ...(target.timezone ? { timezone: target.timezone } : {}),
+    ...(target.stations && target.stations.length > 0
+      ? { stations: target.stations.slice(0, 4) }
+      : {}),
+  };
+}
 
 /**
  * Coordinates location-scoped AI briefing and Q&A requests with a monotonic
@@ -58,7 +78,7 @@ export function createAiInterpreterController(
     });
   }
 
-  async function generateBriefing(snapshotText: string): Promise<boolean> {
+  async function generateBriefing(target: AiLocationTarget): Promise<boolean> {
     const gen = locationGen;
     briefingController?.abort();
     const controller = new AbortController();
@@ -68,7 +88,10 @@ export function createAiInterpreterController(
 
     const isCurrent = () => gen === locationGen && briefingController === controller;
     try {
-      const res = await postInterpret({ mode: "briefing", snapshotText }, controller.signal);
+      const res = await postInterpret(
+        { mode: "briefing", ...buildLocationPayload(target) },
+        controller.signal
+      );
       if (!isCurrent()) return false;
       const data = (await res.json()) as { briefing?: AiBriefing };
       if (!isCurrent()) return false;
@@ -92,7 +115,7 @@ export function createAiInterpreterController(
 
   async function askQuestion(
     promptText: string,
-    snapshotText: string,
+    target: AiLocationTarget,
     currentHistory: readonly QaTurn[]
   ): Promise<boolean> {
     const trimmed = promptText.trim();
@@ -112,7 +135,12 @@ export function createAiInterpreterController(
     const isCurrent = () => gen === locationGen && qaController === controller;
     try {
       const res = await postInterpret(
-        { mode: "qa", snapshotText, question: trimmed, history: currentHistory.slice(-4) },
+        {
+          mode: "qa",
+          ...buildLocationPayload(target),
+          question: trimmed,
+          history: currentHistory.slice(-4),
+        },
         controller.signal
       );
       if (!isCurrent()) return false;

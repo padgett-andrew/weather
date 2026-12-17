@@ -1,6 +1,12 @@
 import { createMemo, For, Show } from "solid-js";
 import { X } from "@/components/ui/Icons";
 import {
+  computeAxisBounds,
+  formatReadoutValue,
+  tickValueAtSlot,
+  Y_TICK_SLOTS,
+} from "./chart-bounds";
+import {
   buildChartAreaPath,
   buildChartBandPath,
   buildChartLinePath,
@@ -9,6 +15,7 @@ import {
   createChartWidth,
   formatChartTick,
 } from "./chart-utils";
+import { SvgAxesLayer } from "./SvgAxesLayer";
 
 export interface ChartSeries {
   readonly id: string;
@@ -16,6 +23,7 @@ export interface ChartSeries {
   readonly color: string;
   readonly values: readonly (number | null)[];
   readonly kind?: "line" | "area" | "bar";
+  readonly yAxis?: "left" | "right";
   readonly dashed?: boolean;
   readonly strokeWidth?: number;
   readonly fillOpacity?: number;
@@ -48,15 +56,10 @@ export interface WeatherSvgChartProps {
   readonly yUnit?: string;
   readonly yMin?: number;
   readonly yMax?: number;
+  readonly yRightUnit?: string;
+  readonly yRightMin?: number;
+  readonly yRightMax?: number;
   readonly ariaLabel?: string;
-}
-
-const Y_TICK_SLOTS = [0, 1, 2, 3, 4] as const;
-
-function formatReadoutValue(v: number, unit: string, compact: boolean): string {
-  if (compact && Math.abs(v) >= 10) return `${Math.round(v)}${unit}`;
-  if (Math.abs(v) >= 10) return `${Number(v.toFixed(1))}${unit}`;
-  return `${Number(v.toFixed(2))}${unit}`;
 }
 
 export function WeatherSvgChart(props: WeatherSvgChartProps) {
@@ -67,9 +70,14 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
     return chartBox.isCompact() ? Math.max(210, Math.min(requested, 235)) : requested;
   };
 
+  const hasRightAxis = createMemo(() =>
+    props.series.some((s) => s.yAxis === "right")
+  );
+
   const bounds = createMemo(() => {
     const nums: number[] = [];
     for (const s of props.series) {
+      if (s.yAxis === "right") continue;
       for (const v of s.values) {
         if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
       }
@@ -83,32 +91,43 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
         if (r.includeInBounds !== false) nums.push(r.value);
       }
     }
-    let min = props.yMin ?? (nums.length ? Math.min(...nums) : 0);
-    let max = props.yMax ?? (nums.length ? Math.max(...nums) : 10);
-    if (min === max) {
-      min -= 1;
-      max += 1;
-    } else if (props.yMin === undefined || props.yMax === undefined) {
-      const span = max - min;
-      if (props.yMin === undefined) min = min >= 0 ? Math.max(0, min - span * 0.08) : min - span * 0.1;
-      if (props.yMax === undefined) max = max + span * 0.1;
-    }
-    return { min, max };
+    return computeAxisBounds(nums, props.yMin, props.yMax);
   });
 
-  const yTickValueAt = (slot: number) => {
-    const { min, max } = bounds();
-    return min + ((max - min) * slot) / (Y_TICK_SLOTS.length - 1);
-  };
+  const rightBounds = createMemo(() => {
+    const nums: number[] = [];
+    for (const s of props.series) {
+      if (s.yAxis !== "right") continue;
+      for (const v of s.values) {
+        if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
+      }
+    }
+    return computeAxisBounds(nums, props.yRightMin, props.yRightMax);
+  });
 
   const pad = createMemo(() => {
-    const { min, max } = bounds();
-    const maxChars = Math.max(
+    const lb = bounds();
+    const leftChars = Math.max(
       3,
-      ...Y_TICK_SLOTS.map((slot) => formatChartTick(yTickValueAt(slot), min, max, props.yUnit).length)
+      ...Y_TICK_SLOTS.map(
+        (slot) => formatChartTick(tickValueAtSlot(lb, slot), lb.min, lb.max, props.yUnit).length
+      )
     );
-    const left = Math.max(38, Math.min(58, Math.round(maxChars * 7.2 + 12)));
-    return { top: 14, right: 10, bottom: 26, left };
+    const left = Math.max(38, Math.min(58, Math.round(leftChars * 7.2 + 12)));
+
+    let right = 10;
+    if (hasRightAxis()) {
+      const rb = rightBounds();
+      const rightChars = Math.max(
+        3,
+        ...Y_TICK_SLOTS.map(
+          (slot) =>
+            formatChartTick(tickValueAtSlot(rb, slot), rb.min, rb.max, props.yRightUnit).length
+        )
+      );
+      right = Math.max(40, Math.min(58, Math.round(rightChars * 7.2 + 12)));
+    }
+    return { top: 14, right, bottom: 26, left };
   });
 
   const plotW = () => Math.max(120, width() - pad().left - pad().right);
@@ -126,9 +145,21 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
     return pad().top + plotH() * (1 - t);
   };
 
+  const yAtRight = (v: number) => {
+    const { min, max } = rightBounds();
+    const t = (v - min) / (max - min || 1);
+    return pad().top + plotH() * (1 - t);
+  };
+
+  const yMapper = (series: ChartSeries) =>
+    series.yAxis === "right" ? yAtRight : yAt;
+
   const xTickIndices = createMemo(() => {
     const maxLabelChars = props.labels.reduce((m, s) => Math.max(m, s.length), 3);
-    const dynamicSpacing = Math.max(chartBox.isCompact() ? 78 : 88, Math.round(maxLabelChars * 7.8 + 18));
+    const dynamicSpacing = Math.max(
+      chartBox.isCompact() ? 78 : 88,
+      Math.round(maxLabelChars * 7.8 + 18)
+    );
     return computeXTickIndices(props.labels.length, plotW(), dynamicSpacing);
   });
 
@@ -195,6 +226,8 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
                   <For each={props.series}>
                     {(s) => {
                       const v = () => s.values[idx()];
+                      const fallbackUnit =
+                        s.yAxis === "right" ? (props.yRightUnit ?? "") : (props.yUnit ?? "");
                       return (
                         <Show when={typeof v() === "number" && Number.isFinite(v())}>
                           <span class="num inline-flex items-center gap-1 text-text-secondary">
@@ -207,7 +240,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
                             <strong class="font-semibold text-text">
                               {s.formatValue
                                 ? s.formatValue(v()!, idx())
-                                : formatReadoutValue(v()!, s.unit ?? props.yUnit ?? "", chartBox.isCompact())}
+                                : formatReadoutValue(v()!, s.unit ?? fallbackUnit, chartBox.isCompact())}
                             </strong>
                           </span>
                         </Show>
@@ -240,86 +273,17 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
         aria-label={props.ariaLabel ?? "Weather chart"}
         {...scrub.handlers}
       >
-        {/* Horizontal Grid & Y Axis (stable slot identity) */}
-        <For each={Y_TICK_SLOTS}>
-          {(slot) => {
-            const val = () => yTickValueAt(slot);
-            const y = () => yAt(val());
-            const label = () => {
-              const { min, max } = bounds();
-              return formatChartTick(val(), min, max, props.yUnit);
-            };
-            return (
-              <g>
-                <line
-                  x1={pad().left}
-                  x2={width() - pad().right}
-                  y1={y()}
-                  y2={y()}
-                  stroke="var(--pd-color-chart-grid)"
-                  stroke-width="1"
-                />
-                <text
-                  x={pad().left - 7}
-                  y={y() + 4}
-                  text-anchor="end"
-                  fill="var(--pd-color-chart-axis)"
-                  font-size="12"
-                  class="num"
-                >
-                  {label()}
-                </text>
-              </g>
-            );
-          }}
-        </For>
-
-        {/* Reference Lines */}
-        <Show when={props.referenceLines}>
-          {(lines) => (
-            <For each={lines()}>
-              {(refLine) => {
-                const inBounds = () => {
-                  const { min, max } = bounds();
-                  return refLine.value >= min && refLine.value <= max;
-                };
-                const y = () => yAt(refLine.value);
-                return (
-                  <Show when={inBounds()}>
-                    <g>
-                      <line
-                        x1={pad().left}
-                        x2={width() - pad().right}
-                        y1={y()}
-                        y2={y()}
-                        stroke={refLine.color}
-                        stroke-dasharray="4 4"
-                        stroke-width="1.2"
-                        opacity="0.85"
-                      />
-                      <Show when={refLine.label}>
-                        <text
-                          x={width() - pad().right - 2}
-                          y={y() - 5}
-                          text-anchor="end"
-                          fill={refLine.color}
-                          stroke="var(--pd-color-bg)"
-                          stroke-width="3"
-                          paint-order="stroke"
-                          stroke-linejoin="round"
-                          font-size="12"
-                          font-weight="600"
-                        >
-                          {refLine.label}
-                        </text>
-                      </Show>
-                    </g>
-                  </Show>
-                );
-              }}
-            </For>
-          )}
-        </Show>
+        <SvgAxesLayer
+          width={width()}
+          pad={pad()}
+          bounds={bounds()}
+          rightBounds={rightBounds()}
+          hasRightAxis={hasRightAxis()}
+          yUnit={props.yUnit}
+          yRightUnit={props.yRightUnit}
+          yAt={yAt}
+          referenceLines={props.referenceLines}
+        />
 
         {/* Optional Ensemble / Spread Band */}
         <Show when={props.band}>
@@ -338,15 +302,16 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
             const barW = () =>
               Math.max(3, Math.min(18, (plotW() / Math.max(1, props.labels.length)) * 0.55));
             const baseY = () => pad().top + plotH();
+            const mapY = (v: number) => yMapper(series)(v);
             return (
               <For each={series.values}>
                 {(val, i) => (
                   <Show when={typeof val === "number" && Number.isFinite(val) && val > 0}>
                     <rect
                       x={xAt(i()) - barW() / 2}
-                      y={yAt(val!)}
+                      y={mapY(val!)}
                       width={barW()}
-                      height={Math.max(1, baseY() - yAt(val!))}
+                      height={Math.max(1, baseY() - mapY(val!))}
                       rx="2"
                       fill={series.color}
                       opacity={series.fillOpacity ?? 0.55}
@@ -360,26 +325,29 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
 
         {/* Area & Line Series */}
         <For each={props.series.filter((s) => s.kind !== "bar")}>
-          {(series) => (
-            <g>
-              <Show when={series.kind === "area"}>
+          {(series) => {
+            const mapY = (v: number) => yMapper(series)(v);
+            return (
+              <g>
+                <Show when={series.kind === "area"}>
+                  <path
+                    d={buildChartAreaPath(series.values, xAt, mapY, pad().top + plotH())}
+                    fill={series.color}
+                    opacity={series.fillOpacity ?? 0.16}
+                  />
+                </Show>
                 <path
-                  d={buildChartAreaPath(series.values, xAt, yAt, pad().top + plotH())}
-                  fill={series.color}
-                  opacity={series.fillOpacity ?? 0.16}
+                  d={buildChartLinePath(series.values, xAt, mapY)}
+                  fill="none"
+                  stroke={series.color}
+                  stroke-width={series.strokeWidth ?? 2}
+                  stroke-dasharray={series.dashed ? "5 4" : undefined}
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
                 />
-              </Show>
-              <path
-                d={buildChartLinePath(series.values, xAt, yAt)}
-                fill="none"
-                stroke={series.color}
-                stroke-width={series.strokeWidth ?? 2}
-                stroke-dasharray={series.dashed ? "5 4" : undefined}
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </g>
-          )}
+              </g>
+            );
+          }}
         </For>
 
         {/* X Axis Labels */}
@@ -397,7 +365,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
           )}
         </For>
 
-        {/* Active Crosshair & Dots (handles index 0 properly) */}
+        {/* Active Crosshair & Dots */}
         <Show when={activePoint()}>
           {(pt) => {
             const idx = () => pt().idx;
@@ -420,7 +388,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
                       <Show when={typeof v() === "number" && Number.isFinite(v())}>
                         <circle
                           cx={x()}
-                          cy={yAt(v()!)}
+                          cy={yMapper(s)(v()!)}
                           r="4"
                           fill={s.color}
                           stroke="var(--pd-color-chart-dot-stroke)"
