@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
-import { Clock, Droplets, GitCompare, Wind } from "@/components/ui/Icons";
-import { Badge, InfoHint, Skeleton, type SemanticTone } from "@/components/ui/Primitives";
+import { Clock, Droplets, GitCompare, Sunset, Wind } from "@/components/ui/Icons";
+import { InfoHint, Skeleton, type SemanticTone } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import {
   formatClockTime,
@@ -9,7 +9,7 @@ import {
   type ForecastApiResponse,
   type ObservationsApiResponse,
 } from "@/lib/types/dashboard";
-import { degToCompass16 } from "@/services/forecast-utils";
+import { degToCompass16, formatLocalTimeHm } from "@/services/forecast-utils";
 import type { WeatherNuanceSnapshot } from "@/services/nuance-synthesis";
 import { describeWmoCode } from "@/services/wmo-codes";
 import { WeatherIcon } from "./WeatherIcon";
@@ -67,7 +67,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
     props.observations?.spread.maxGustMph ??
     nowHourly()?.windGustMph ??
     null;
-  const windDir = () => degToCompass16(primaryObs()?.windDirDeg ?? nowHourly()?.windDirDeg ?? null);
+  const windDirDeg = () => primaryObs()?.windDirDeg ?? nowHourly()?.windDirDeg ?? null;
   const wmoCode = () =>
     nowHourly()?.weatherCode ??
     todayDaily()?.weatherCode ??
@@ -84,11 +84,6 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
     return t !== null && f !== null && Math.abs(f - t) >= 3 && Math.round(f) !== Math.round(t);
   };
 
-  const notableDeparture = () => {
-    const dep = props.nuance.climateDepartureF;
-    return dep !== null && Math.abs(dep) >= 5 ? dep : null;
-  };
-
   const staleObservedAt = () => {
     const ts = primaryObs()?.observedAt;
     return ts && isTimestampStale(ts) ? ts : null;
@@ -101,27 +96,14 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
     return circ * (1 - Math.max(0, Math.min(100, pct)) / 100);
   };
 
-  const activeRegime = (): { label: string; tone: SemanticTone } | null => {
-    const pct = props.nuance.agreementPct;
-    if (pct === null || pct < 15) return null;
-    const code = props.nuance.deconstruction?.regime;
-    if (!code || code === "dry" || code === "unknown") return null;
-    if (code === "convective-popups") return { label: "Pop-up showers", tone: "amber" };
-    if (code === "organized-convective") return { label: "Storms", tone: "rose" };
-    if (code === "mixed-frontal") return { label: "Passing showers", tone: "accent" };
-    if (code === "stratiform-synoptic") {
-      const snowLikely =
-        (todayDaily()?.snowfallSumIn ?? 0) >= 0.1 || (tempF() !== null && tempF()! <= 33);
-      return { label: snowLikely ? "Steady snow" : "Steady rain", tone: "violet" };
-    }
-    return null;
-  };
-
   const windDisplay = () => {
     const w = windMph();
     if (w === null) return "—";
-    if (Math.round(w) === 0) return "Calm";
-    return `${windDir()} ${Math.round(w)} mph`;
+    const speed = Math.round(w);
+    if (speed === 0) return "Calm";
+    const deg = windDirDeg();
+    const dir = deg !== null ? degToCompass16(deg) : null;
+    return dir && dir !== "—" ? `${dir} ${speed} mph` : `${speed} mph`;
   };
 
   const windSub = () => {
@@ -139,16 +121,41 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
     return `Peak ${pt.peakProbPct}%`;
   };
 
+  const hasWetTiming = () => props.nuance.precipTiming.hasWetWindow;
+  const showSunsetTile = () => !hasWetTiming() && Boolean(todayDaily()?.sunset);
+  const hasFirstTile = () => hasWetTiming() || showSunsetTile();
+
+  const confidenceValue = () => {
+    const mc = props.nuance.modelConsensus;
+    if (mc.activeCount === 0) return props.loading ? "Loading" : "—";
+    if (mc.label === "High agreement") return "High";
+    if (mc.label === "Low agreement") return "Low";
+    return mc.label;
+  };
+
   const modelSpreadSub = () => {
     const mc = props.nuance.modelConsensus;
     if (mc.activeCount < 2) return null;
+    const hasQpf = mc.qpfSpreadIn !== null && mc.qpfSpreadIn >= 0.1;
+    if (mc.tempSpreadF !== null && !hasQpf) {
+      const rounded = Math.round(mc.tempSpreadF);
+      if (rounded === 0) return "Models agree on high";
+      if (mc.label === "Low agreement") return `Models ${rounded}° apart`;
+      return `Models within ${rounded}°`;
+    }
     const parts: string[] = [];
     if (mc.tempSpreadF !== null) parts.push(`${Math.round(mc.tempSpreadF)}°`);
-    if (mc.qpfSpreadIn !== null && mc.qpfSpreadIn >= 0.1) {
-      parts.push(`${mc.qpfSpreadIn.toFixed(2)}"`);
-    }
+    if (hasQpf) parts.push(`${mc.qpfSpreadIn!.toFixed(2)}"`);
     return parts.length > 0 ? `${parts.join(" · ")} spread` : null;
   };
+
+  const headlineText = () =>
+    !props.loading && !props.nuance.deconstruction
+      ? "Outlook unavailable"
+      : props.nuance.decisionHeadline;
+
+  const detailText = () =>
+    !props.loading && !props.nuance.deconstruction ? "" : props.nuance.decisionDetail;
 
   return (
     <Show
@@ -182,32 +189,25 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
       }
     >
       <section class="space-y-5">
-        <Show when={notableDeparture() !== null || staleObservedAt() !== null}>
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-            <div>
-              <Show when={notableDeparture()}>
-                {(dep) => (
-                  <Badge tone={Math.abs(dep()) >= 12 ? "amber" : "neutral"} class="num">
-                    {dep() > 0 ? `+${dep()}°` : `${dep()}°`} vs normal
-                  </Badge>
-                )}
-              </Show>
+        <Show when={staleObservedAt()}>
+          {(ts) => (
+            <div class="flex justify-end">
+              <span class="num text-[11px] text-muted">
+                Observed {formatClockTime(ts(), props.location.timezone)}
+              </span>
             </div>
-            <Show when={staleObservedAt()}>
-              {(ts) => (
-                <span class="num text-[11px] text-muted">
-                  Observed {formatClockTime(ts(), props.location.timezone)}
-                </span>
-              )}
-            </Show>
-          </div>
+          )}
         </Show>
 
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
           <div class="space-y-2.5 lg:col-span-5">
             <div class="flex items-center gap-4">
               <div class="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-surface-calm">
-                <WeatherIcon code={wmoCode()} class="h-9 w-9" />
+                <WeatherIcon
+                  code={wmoCode()}
+                  isDay={nowHourly()?.isDay ?? true}
+                  class="h-9 w-9"
+                />
               </div>
               <div>
                 <div class="flex items-baseline gap-2.5">
@@ -264,38 +264,48 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
                 <span class="num font-display text-xl font-semibold text-text">
                   {props.nuance.agreementPct !== null ? `${props.nuance.agreementPct}%` : "—"}
                 </span>
-                <span class="text-[9.5px] font-medium uppercase tracking-normal text-muted">
-                  Wet models
-                </span>
+                <span class="text-[11px] font-medium text-muted">Precip</span>
               </div>
             </button>
 
-            <div class="min-w-0 flex-1 space-y-1.5">
-              <Show when={activeRegime()}>
-                {(reg) => (
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <Badge tone={reg().tone}>{reg().label}</Badge>
-                  </div>
+            <div class="min-w-0 flex-1 space-y-1">
+              <h2 class="font-display text-lg font-semibold leading-snug tracking-tight text-text">
+                {headlineText()}
+              </h2>
+              <Show when={detailText()}>
+                {(detail) => (
+                  <p class="text-xs leading-relaxed text-text-secondary">{detail()}</p>
                 )}
               </Show>
-
-              <h2 class="font-display text-lg font-semibold leading-snug tracking-tight text-text">
-                {props.nuance.decisionHeadline}
-              </h2>
-              <p class="text-xs leading-relaxed text-text-secondary">
-                {props.nuance.decisionDetail}
-              </p>
             </div>
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          <NuanceTile
-            icon={<Clock class="h-3.5 w-3.5 text-accent-bright" />}
-            label="Precip Timing"
-            value={props.nuance.precipTiming.windowLabel ?? "Dry"}
-            sub={timingSub()}
-          />
+        <div
+          class={`grid gap-2.5 ${
+            hasFirstTile() ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-1 sm:grid-cols-3"
+          }`}
+        >
+          <Show when={hasWetTiming()}>
+            <NuanceTile
+              icon={<Clock class="h-3.5 w-3.5 text-accent-bright" />}
+              label="Precip Timing"
+              value={props.nuance.precipTiming.windowLabel ?? "—"}
+              sub={timingSub()}
+            />
+          </Show>
+          <Show when={showSunsetTile()}>
+            <NuanceTile
+              icon={<Sunset class="h-3.5 w-3.5 text-amber-bright" />}
+              label="Sunset"
+              value={formatLocalTimeHm(todayDaily()?.sunset)}
+              sub={
+                todayDaily()?.sunrise
+                  ? `Sunrise ${formatLocalTimeHm(todayDaily()?.sunrise)}`
+                  : null
+              }
+            />
+          </Show>
           <NuanceTile
             icon={<Droplets class="h-3.5 w-3.5 text-teal-bright" />}
             label="Dew Point"
@@ -316,17 +326,11 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
           />
           <NuanceTile
             icon={<GitCompare class="h-3.5 w-3.5 text-violet-bright" />}
-            label="Models"
-            value={
-              props.nuance.modelConsensus.activeCount > 0
-                ? props.nuance.modelConsensus.label
-                : props.loading
-                  ? "Loading"
-                  : "—"
-            }
+            label="Confidence"
+            value={confidenceValue()}
             sub={modelSpreadSub()}
             onExplain={props.onExplainModels}
-            explainLabel="How multi-model consensus works"
+            explainLabel="How forecast confidence works"
           />
         </div>
       </section>

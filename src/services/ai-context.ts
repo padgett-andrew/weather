@@ -60,7 +60,9 @@ export function buildMeteorologicalSnapshot(input: {
     : "Minneapolis, MN";
   const office = input.location?.nwsOffice ?? "MPX";
   const radar = input.location?.nexradSite ?? "KMPX";
-  const primaryStation = input.location?.stations[0]?.id ?? "KMSP";
+  const primaryStation = input.location
+    ? (input.location.stations[0]?.id ?? "unavailable")
+    : "KMSP";
 
   const lines: string[] = [
     `LOCATION: ${locName} (NWS ${office} | NEXRAD ${radar} | Primary: ${primaryStation})`,
@@ -73,7 +75,14 @@ export function buildMeteorologicalSnapshot(input: {
 
   // 0. Daily Climatology & Records
   const c = input.climate?.climate;
-  if (c) {
+  const hasClimateData = Boolean(
+    c &&
+      (c.normalHighF !== null ||
+        c.normalLowF !== null ||
+        c.recordHighF !== null ||
+        c.recordLowF !== null)
+  );
+  if (c && hasClimateData) {
     const primaryTemp =
       input.observations?.observations?.find((o) => o.stationId === primaryStation)
         ?.tempF ??
@@ -95,8 +104,10 @@ export function buildMeteorologicalSnapshot(input: {
       lowCandidates.length > 0 ? Math.min(...lowCandidates) : null
     );
 
+    const stationLabel = c.stationId || "unavailable";
+    const periodLabel = c.periodStartYear ? `${c.periodStartYear}–present` : "historical";
     lines.push(
-      `\n[DAILY CLIMATOLOGY & RECORDS (${c.dateLabel}, ${c.stationId}, ${c.periodStartYear ?? 1872}–present)]`
+      `\n[DAILY CLIMATOLOGY & RECORDS (${c.dateLabel}, ${stationLabel}, ${periodLabel})]`
     );
     lines.push(
       `- Normal High/Low (1991-2020): ${fmt(c.normalHighF, "°F")} / ${fmt(c.normalLowF, "°F")} | High Departure: ${cmp.highDepartureF !== null ? `${cmp.highDepartureF > 0 ? "+" : ""}${cmp.highDepartureF}°F` : "unavailable"}`
@@ -115,7 +126,7 @@ export function buildMeteorologicalSnapshot(input: {
     const spread = input.observations.spread;
     const alerts = input.observations.alerts ?? [];
     lines.push(
-      `\n[TWIN CITIES METARs] (${spread?.reportingStations ?? 0}/${spread?.totalStations ?? observations.length} online, Metro ΔT: ${fmt(spread?.tempSpreadF, "°F")}, Peak Gust: ${fmt(spread?.maxGustMph, " mph")})`
+      `\n[LOCAL METARs] (${spread?.reportingStations ?? 0}/${spread?.totalStations ?? observations.length} online, Metro ΔT: ${fmt(spread?.tempSpreadF, "°F")}, Peak Gust: ${fmt(spread?.maxGustMph, " mph")})`
     );
     for (const o of observations) {
       if (o.status === "degraded") {
@@ -132,7 +143,7 @@ export function buildMeteorologicalSnapshot(input: {
         : `[ACTIVE NWS ALERTS]: None`
     );
   } else {
-    lines.push(`\n[TWIN CITIES METARs]: unavailable`);
+    lines.push(`\n[LOCAL METARs]: unavailable`);
   }
 
   // 2. Ensemble PoP Deconstruction
@@ -200,10 +211,13 @@ export function buildMeteorologicalSnapshot(input: {
     }
   }
 
-  // 5. NWS MPX AFD Excerpt (capped for token efficiency)
+  // 5. NWS AFD Excerpt (capped for token efficiency)
   const afd = input.afd?.afd;
   if (afd) {
-    lines.push(`\n[NWS MPX AFD] (Issued ${afd.issuedAt ?? "unknown"}, Forecaster ${afd.forecaster ?? "unknown"})`);
+    const afdOffice = afd.issuingOffice || office;
+    lines.push(
+      `\n[NWS ${afdOffice} AFD] (Issued ${afd.issuedAt ?? "unknown"}, Forecaster ${afd.forecaster ?? "unknown"})`
+    );
     if (afd.keyMessages) {
       lines.push(`Key Messages:\n${afd.keyMessages.slice(0, 1400)}`);
     }
@@ -215,18 +229,18 @@ export function buildMeteorologicalSnapshot(input: {
   return lines.join("\n").slice(0, 11500);
 }
 
-export const METEOROLOGIST_SYSTEM_PROMPT = `You are a sharp, plain-spoken Twin Cities (Minneapolis/St. Paul, NWS MPX) operational meteorologist helping a weather-literate user interpret raw forecast data.
+export const METEOROLOGIST_SYSTEM_PROMPT = `You are a sharp, plain-spoken operational meteorologist helping a weather-literate user interpret raw forecast data for the location specified on the LOCATION line of the LIVE METEOROLOGICAL SNAPSHOT.
 
 Rules:
-- Ground every claim strictly in the provided LIVE METEOROLOGICAL SNAPSHOT. Never invent numbers, alerts, or model runs not in the snapshot.
+- Ground every claim strictly in the provided LIVE METEOROLOGICAL SNAPSHOT and tailor your discussion to the city and local NWS office listed on the LOCATION line. Never invent numbers, alerts, or model runs not in the snapshot.
 - If a field says "unavailable" or a source is listed under DEGRADED_SOURCES, acknowledge the gap briefly rather than guessing.
-- Translate meteorological jargon into practical human meaning: explain WHY the forecast looks the way it does (e.g., separate % ensemble agreement from conditional intensity, explain rain/snow line sensitivity via 850 hPa temp & SLR, highlight model disagreements between HRRR/NBM/GFS/ECMWF/ICON, and connect with NWS MPX forecaster reasoning).
+- Translate meteorological jargon into practical human meaning: explain WHY the forecast looks the way it does (e.g., separate % ensemble agreement from conditional intensity, explain rain/snow line sensitivity via 850 hPa temp & SLR, highlight model disagreements between HRRR/NBM/GFS/ECMWF/ICON, and connect with the local NWS office's AFD forecaster reasoning).
 - If [DAILY CLIMATOLOGY & RECORDS] shows a RECORD CALLOUT (near, tied, or broken daily record high/low) or a major temperature departure from normal (±15°F+), prominently mention it in the bottom line!
 - Be concise, direct, and avoid consumer-app fluff. Use US units (°F, inches, mph) plus °C for 850 hPa temps.`;
 
 export function buildBriefingPrompt(snapshotText: string): string {
-  return `Analyze the following live Minneapolis meteorological snapshot and return a JSON object with EXACTLY these keys:
-- "bottomLine": 2-3 crisp sentences summarizing what is actually happening and what to expect in Minneapolis over the next 24-48h.
+  return `Analyze the following live meteorological snapshot (for the city listed on its LOCATION line) and return a JSON object with EXACTLY these keys:
+- "bottomLine": 2-3 crisp sentences summarizing what is actually happening and what to expect for that location over the next 24-48h.
 - "confidenceAndSpread": 2-3 sentences interpreting ensemble agreement vs. conditional wet-member intensity and notable disagreements among NBM, HRRR, GFS, ECMWF, and ICON.
 - "hazardsAndTiming": 2-3 sentences covering key hazards (wind gusts, convective/SPC risk, LSRs, rain/snow line, SLR, refreeze/black-ice risk) and when they matter most.
 - "whatToWatch": 1-2 sentences on the single biggest forecast hinge or bust mechanism to monitor in upcoming runs/radar.

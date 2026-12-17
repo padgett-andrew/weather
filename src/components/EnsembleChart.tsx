@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { Layers } from "@/components/ui/Icons";
 import { InfoHint, SegmentedControl, Skeleton, useChartTheme } from "@/components/ui/Primitives";
@@ -12,13 +12,17 @@ interface EnsembleChartProps {
 
 type MetricMode = "snow" | "qpf";
 
+function formatBandIn(v: number | null): string {
+  return v === null ? "—" : `${v}"`;
+}
+
 export function EnsembleChart(props: EnsembleChartProps) {
   const [mode, setMode] = createSignal<MetricMode>("qpf");
   const getChartTheme = useChartTheme();
 
   const hasSnowSignal = createMemo(() => {
     const snow72 = props.ensemble?.windows.h72.snowIn;
-    return (snow72?.p90 ?? 0) > 0 || (snow72?.max ?? 0) > 0;
+    return (snow72?.p90 ?? 0) > 0;
   });
 
   const activeMode = (): MetricMode => (hasSnowSignal() ? mode() : "qpf");
@@ -44,6 +48,17 @@ export function EnsembleChart(props: EnsembleChartProps) {
     return activeMode() === "snow" ? h72?.snowIn : h72?.qpfIn;
   };
 
+  const validBand72 = () => {
+    const b = band72();
+    return b && b.validMembers > 0 ? b : null;
+  };
+
+  const isDry72h = createMemo(() => {
+    const b = validBand72();
+    if (!b || b.p90 === null) return false;
+    return b.p90 === 0 && (b.p50 === null || b.p50 === 0);
+  });
+
   return (
     <Show
       when={!(props.loading && !props.ensemble)}
@@ -53,11 +68,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
             <Skeleton class="h-6 w-52 max-w-full rounded-lg" />
             <Skeleton class="h-9 w-36 rounded-full" />
           </div>
-          <div class="grid grid-cols-3 gap-2.5 sm:max-w-md">
-            <For each={[0, 1, 2]}>
-              {() => <Skeleton class="h-14 w-full rounded-[14px]" />}
-            </For>
-          </div>
+          <Skeleton class="h-4 w-56 rounded-md" />
           <Skeleton class="h-56 w-full rounded-2xl" />
         </section>
       }
@@ -71,120 +82,102 @@ export function EnsembleChart(props: EnsembleChartProps) {
             </h2>
             <Show when={props.onExplain}>
               <InfoHint
-                label="How to read P10, P50, and P90 ensemble charts"
+                label="How to read precipitation spread"
                 onClick={() => props.onExplain!()}
               />
             </Show>
           </div>
 
-          <div class="flex flex-wrap items-center gap-3">
-            <Show when={band72()}>
-              {(b) => (
-                <div class="num hidden items-center gap-1.5 lg:flex">
-                  <span class="inline-flex items-center gap-1.5 rounded-full bg-surface-calm px-3 py-1.5 text-xs">
-                    <span class="text-muted">P10</span>
-                    <strong class="font-semibold text-text">{b().p10 ?? "—"}&quot;</strong>
-                  </span>
-                  <span class="inline-flex items-center gap-1.5 rounded-full bg-surface-calm px-3 py-1.5 text-xs">
-                    <span class="text-muted">Median</span>
-                    <strong class="font-semibold text-accent-bright">{b().p50 ?? "—"}&quot;</strong>
-                  </span>
-                  <span class="inline-flex items-center gap-1.5 rounded-full bg-surface-calm px-3 py-1.5 text-xs">
-                    <span class="text-muted">P90</span>
-                    <strong class="font-semibold text-amber-bright">{b().p90 ?? "—"}&quot;</strong>
-                  </span>
-                </div>
-              )}
-            </Show>
-
-            <Show when={hasSnowSignal()}>
-              <SegmentedControl
-                value={activeMode()}
-                onChange={setMode}
-                ariaLabel="Ensemble variable"
-                options={[
-                  { value: "qpf", label: "Liquid" },
-                  { value: "snow", label: "Snow" },
-                ]}
-              />
-            </Show>
-          </div>
-        </div>
-
-        <Show when={band72()}>
-          {(b) => (
-            <div class="num grid grid-cols-3 gap-2.5 sm:max-w-md lg:hidden">
-              <div class="tonal-tile px-3 py-2">
-                <div class="text-[11px] text-muted">P10</div>
-                <div class="mt-0.5 text-sm font-semibold text-text">{b().p10 ?? "—"}&quot;</div>
-              </div>
-              <div class="tonal-tile px-3 py-2">
-                <div class="text-[11px] text-muted">Median</div>
-                <div class="mt-0.5 text-sm font-semibold text-accent-bright">
-                  {b().p50 ?? "—"}&quot;
-                </div>
-              </div>
-              <div class="tonal-tile px-3 py-2">
-                <div class="text-[11px] text-muted">P90</div>
-                <div class="mt-0.5 text-sm font-semibold text-amber-bright">
-                  {b().p90 ?? "—"}&quot;
-                </div>
-              </div>
-            </div>
-          )}
-        </Show>
-
-        <div>
-          <Show
-            when={sampled().length > 0}
-            fallback={
-              <div class="flex h-56 items-center justify-center text-xs text-muted">
-                Ensemble chart unavailable.
-              </div>
-            }
-          >
-            <WeatherSvgChart
-              ariaLabel="72-hour precipitation spread chart"
-              labels={sampled().map((d) => d.label)}
-              yUnit='"'
-              yMin={0}
-              height={215}
-              band={{
-                label: "P10–P90 spread",
-                color: getChartTheme().amber,
-                lower: sampled().map((d) => d.p10),
-                upper: sampled().map((d) => d.p90),
-                opacity: 0.16,
-                showInLegend: false,
-              }}
-              series={[
-                {
-                  id: "p90",
-                  label: "P90",
-                  color: getChartTheme().amber,
-                  values: sampled().map((d) => d.p90),
-                  dashed: true,
-                  strokeWidth: 1.6,
-                },
-                {
-                  id: "p50",
-                  label: "Median",
-                  color: getChartTheme().teal,
-                  values: sampled().map((d) => d.p50),
-                  strokeWidth: 2.5,
-                },
-                {
-                  id: "p10",
-                  label: "P10",
-                  color: getChartTheme().muted,
-                  values: sampled().map((d) => d.p10),
-                  dashed: true,
-                  strokeWidth: 1.4,
-                },
+          <Show when={hasSnowSignal()}>
+            <SegmentedControl
+              value={activeMode()}
+              onChange={setMode}
+              ariaLabel="Ensemble variable"
+              options={[
+                { value: "qpf", label: "Liquid" },
+                { value: "snow", label: "Snow" },
               ]}
             />
           </Show>
         </div>
+
+        <Show when={!isDry72h() ? validBand72() : null}>
+          {(b) => (
+            <div class="num flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+              <span>
+                Low <strong class="font-semibold text-text">{formatBandIn(b().p10)}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Median{" "}
+                <strong class="font-semibold text-accent-bright">{formatBandIn(b().p50)}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                High <strong class="font-semibold text-amber-bright">{formatBandIn(b().p90)}</strong>
+              </span>
+            </div>
+          )}
+        </Show>
+
+        <Show
+          when={!isDry72h()}
+          fallback={
+            <p class="text-sm text-muted">Dry across models over the next 72 hours.</p>
+          }
+        >
+          <div>
+            <Show
+              when={sampled().length > 0 && validBand72() !== null}
+              fallback={
+                <div class="flex h-56 items-center justify-center text-xs text-muted">
+                  Ensemble chart unavailable.
+                </div>
+              }
+            >
+              <WeatherSvgChart
+                ariaLabel="72-hour precipitation spread chart"
+                labels={sampled().map((d) => d.label)}
+                yUnit='"'
+                yMin={0}
+                height={215}
+                band={{
+                  label: "Low–High spread",
+                  color: getChartTheme().amber,
+                  lower: sampled().map((d) => d.p10),
+                  upper: sampled().map((d) => d.p90),
+                  opacity: 0.16,
+                  showInLegend: false,
+                }}
+                series={[
+                  {
+                    id: "p90",
+                    label: "High",
+                    color: getChartTheme().amber,
+                    values: sampled().map((d) => d.p90),
+                    dashed: true,
+                    strokeWidth: 1.6,
+                  },
+                  {
+                    id: "p50",
+                    label: "Median",
+                    color: getChartTheme().teal,
+                    values: sampled().map((d) => d.p50),
+                    strokeWidth: 2.5,
+                  },
+                  {
+                    id: "p10",
+                    label: "Low",
+                    color: getChartTheme().muted,
+                    values: sampled().map((d) => d.p10),
+                    dashed: true,
+                    strokeWidth: 1.4,
+                  },
+                ]}
+              />
+            </Show>
+          </div>
+        </Show>
       </section>
     </Show>
   );

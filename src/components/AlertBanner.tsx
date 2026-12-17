@@ -33,6 +33,7 @@ export function AlertBanner(props: AlertBannerProps) {
               <div class={`rounded-2xl px-4 py-2.5 ${severityStyle(alert.severity)}`}>
                 <button
                   type="button"
+                  aria-expanded={isOpen() ? "true" : "false"}
                   onClick={() => setExpandedId(isOpen() ? null : alert.id)}
                   class="flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-3 text-left sm:min-h-[32px]"
                 >

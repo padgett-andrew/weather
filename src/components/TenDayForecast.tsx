@@ -110,7 +110,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
                         >
                           {label().weekday}
                         </div>
-                        <div class="num text-[10px] text-muted">{label().monthDay}</div>
+                        <div class="num text-[11px] text-muted">{label().monthDay}</div>
                       </div>
 
                       <div class="flex min-w-0 flex-1 items-center gap-2">
@@ -118,7 +118,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
                         <div class="min-w-0">
                           <div class="truncate text-xs text-text-secondary">{cond().shortLabel}</div>
                           <Show when={showPrecipBadge()}>
-                            <div class="num flex items-center gap-1 text-[10px]">
+                            <div class="num flex items-center gap-1 text-[11px]">
                               <Droplets class="h-2.5 w-2.5 text-accent-bright" />
                               <span class={hasSnow() ? "text-teal-bright" : "text-accent-bright"}>
                                 {day.precipProbMaxPct}%

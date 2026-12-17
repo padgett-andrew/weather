@@ -64,6 +64,19 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
     return code ? (PTYPE_META[code] ?? null) : null;
   };
 
+  const showSnowRatio = () =>
+    props.winter?.estimatedSlr !== null && props.winter?.estimatedSlr !== undefined;
+  const showRefreeze = () =>
+    props.winter?.refreezeRisk === "high" || props.winter?.refreezeRisk === "watch";
+  const tileGridClass = () => {
+    const count = 2 + (showSnowRatio() ? 1 : 0) + (showRefreeze() ? 1 : 0);
+    if (count === 2) return "grid grid-cols-2 gap-2.5";
+    if (count === 3) {
+      return "grid grid-cols-2 gap-2.5 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1";
+    }
+    return "grid grid-cols-2 gap-2.5 sm:grid-cols-4";
+  };
+
   return (
     <Show
       when={!(props.loading && !props.winter)}
@@ -95,7 +108,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
             </h2>
             <Show when={props.onExplain}>
               <InfoHint
-                label="Explain 850 hPa thermal profile and snow-to-liquid ratio"
+                label="Explain thermal profile and snow ratio"
                 onClick={() => props.onExplain!()}
               />
             </Show>
@@ -105,18 +118,16 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
           </Show>
         </div>
 
-        <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div class={tileGridClass()}>
+          <Show when={showSnowRatio()}>
+            <StatBox
+              label="Snow Ratio"
+              value={`${props.winter!.estimatedSlr}:1`}
+              sub={slrCharacter(props.winter?.estimatedSlr)}
+            />
+          </Show>
           <StatBox
-            label="Snow Ratio"
-            value={
-              props.winter?.estimatedSlr !== null && props.winter?.estimatedSlr !== undefined
-                ? `${props.winter.estimatedSlr}:1`
-                : "—"
-            }
-            sub={slrCharacter(props.winter?.estimatedSlr)}
-          />
-          <StatBox
-            label="850 hPa"
+            label="Aloft (850 hPa)"
             value={
               props.winter?.minTemp850C !== null &&
               props.winter?.minTemp850C !== undefined &&
@@ -135,29 +146,27 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
                 : "—"
             }
           />
-          <StatBox
-            label="Refreeze Risk"
-            value={
-              props.winter?.refreezeRisk === "high"
-                ? "High"
-                : props.winter?.refreezeRisk === "watch"
-                  ? "Watch"
-                  : "Low"
-            }
-            sub={props.winter?.rainSnowLineRisk ? "Rain/snow line" : null}
-            accent={
-              props.winter?.refreezeRisk === "high"
-                ? "text-rose-bright"
-                : props.winter?.refreezeRisk === "watch"
-                  ? "text-amber-bright"
-                  : "text-sage-bright"
-            }
-          />
+          <Show when={showRefreeze()}>
+            <StatBox
+              label="Refreeze Risk"
+              value={props.winter?.refreezeRisk === "high" ? "High" : "Watch"}
+              sub={props.winter?.rainSnowLineRisk ? "Rain/snow line" : null}
+              accent={
+                props.winter?.refreezeRisk === "high" ? "text-rose-bright" : "text-amber-bright"
+              }
+            />
+          </Show>
         </div>
 
         <Show when={props.winter?.refreezeReason}>
           {(reason) => (
-            <div class="flex items-center gap-2 rounded-2xl bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">
+            <div
+              class={`flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-xs ${
+                props.winter?.refreezeRisk === "high"
+                  ? "bg-rose-soft text-rose-bright"
+                  : "bg-amber-soft text-amber-bright"
+              }`}
+            >
               <AlertOctagon class="h-4 w-4 shrink-0" />
               <span>{reason()}</span>
             </div>
@@ -195,7 +204,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
                 },
                 {
                   id: "aloft",
-                  label: "850 hPa",
+                  label: "Aloft (850 hPa)",
                   color: getChartTheme().amber,
                   values: sampled().map((d) => d.temp850F),
                   dashed: true,

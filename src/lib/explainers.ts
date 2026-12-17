@@ -88,30 +88,38 @@ export function buildDewPointExplainer(params: {
   };
 }
 
+function formatExplainerInches(v: number | null): string {
+  return v === null ? "—" : `${v}"`;
+}
+
 export function buildEnsembleSpreadExplainer(params: {
   readonly totalMembers: number;
   readonly p10: number | null;
   readonly p50: number | null;
   readonly p90: number | null;
 }): MeteorologyExplainer {
+  const isDry72h = params.p90 === 0 && (params.p50 === null || params.p50 === 0);
+  const currentReading = isDry72h
+    ? "Dry next 72h"
+    : params.p50 !== null
+      ? `72h Low ${formatExplainerInches(params.p10)} · Median ${formatExplainerInches(params.p50)} · High ${formatExplainerInches(params.p90)}`
+      : params.totalMembers > 0
+        ? `${params.totalMembers} ensemble runs`
+        : undefined;
+
   return {
     id: "ensemble-spread",
     title: "Ensemble Spread",
     tone: "violet",
-    currentReading:
-      params.p50 !== null
-        ? `72h P10 ${params.p10 ?? "—"}" · Median ${params.p50}" · P90 ${params.p90 ?? "—"}"`
-        : params.totalMembers > 0
-          ? `${params.totalMembers} ensemble runs`
-          : undefined,
+    currentReading,
     sections: [
       {
         heading: "Reading the band",
-        body: "Median (P50) is the middle outcome across 100+ perturbed GEFS, ECMWF, and ICON runs. P10 marks the drier lower bound and P90 the wetter upper tail.",
+        body: "Median (P50) is the middle outcome across 100+ GEFS, ECMWF, and ICON runs. Low (P10) marks the drier end and High (P90) the wetter end.",
       },
       {
         heading: "Spread means uncertainty",
-        body: "A narrow P10–P90 band signals high confidence. A wide fan means storm track or banding is still shifting.",
+        body: "A narrow band signals high confidence. A wide spread means storm track or intensity is still shifting.",
       },
     ],
   };
@@ -174,9 +182,10 @@ export function buildThermalSlrExplainer(params: {
 }
 
 export function buildAfdExplainer(nwsOffice: string): MeteorologyExplainer {
+  const office = nwsOffice.trim();
   return {
     id: "nws-afd",
-    title: `NWS ${nwsOffice} Discussion`,
+    title: office ? `NWS ${office} Discussion` : "NWS Discussion",
     tone: "sage",
     sections: [
       {

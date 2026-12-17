@@ -259,6 +259,16 @@ describe("@apadgett/design v1.4.0 parity, skeletons, motion & mobile ergonomics"
       "No snow signal",
       "Stable profile",
       "ensemble members",
+      "vs normal",
+      "Wet models",
+      "SPC Day 1",
+      "% clouds",
+      "perturbed",
+      "uppercase tracking-wider",
+      "uppercase tracking-wide",
+      "text-[9.5px]",
+      "° spread",
+      "{obs.pressureHpa} hPa",
     ];
 
     for (const file of uiFiles) {
@@ -269,5 +279,48 @@ describe("@apadgett/design v1.4.0 parity, skeletons, motion & mobile ergonomics"
         );
       }
     }
+  });
+
+  it("locks in F15/F16 anti-clutter and location-agnostic copy invariants", () => {
+    const hero = fs.readFileSync(path.join(componentsDir, "TodayHeroCard.tsx"), "utf8");
+    expect(hero).not.toMatch(/<Badge\b/);
+
+    const metro = fs.readFileSync(path.join(componentsDir, "MetroStrip.tsx"), "utf8");
+    expect(metro).toMatch(/<Badge\s+tone="amber"[^>]*>\s*Offline\s*<\/Badge>/);
+    expect(metro).not.toContain("pressureHpa");
+    expect(metro).not.toContain("° spread");
+    expect(metro).not.toContain("offline</Badge>");
+
+    const radarMap = fs.readFileSync(path.join(componentsDir, "RadarMap.tsx"), "utf8");
+    expect(radarMap).not.toMatch(/<Badge\b/);
+    expect(radarMap).not.toContain('label="SPC"');
+    expect(radarMap).not.toContain("{props.location.nexradSite} Radar");
+    expect(radarMap).toContain("formatSpcCategory");
+
+    const radarMapInner = fs.readFileSync(path.join(componentsDir, "RadarMapInner.tsx"), "utf8");
+    expect(radarMapInner).toContain("formatSpcCategory");
+
+    const indexHtml = fs.readFileSync(path.join(rootDir, "index.html"), "utf8");
+    expect(indexHtml).toContain("<title>Weather</title>");
+    expect(indexHtml).not.toContain("Minneapolis");
+
+    const popDeconstruct = fs.readFileSync(
+      path.join(srcDir, "services", "pop-deconstruct.ts"),
+      "utf8"
+    );
+    expect(popDeconstruct).not.toContain("Every forecast model stays dry.");
+    expect(popDeconstruct).not.toContain("Light precip possible");
+    expect(popDeconstruct).not.toContain("Significant precip likely");
+    expect(popDeconstruct).not.toContain("Light precip likely");
+
+    const nuanceSynthesis = fs.readFileSync(
+      path.join(srcDir, "services", "nuance-synthesis.ts"),
+      "utf8"
+    );
+    expect(nuanceSynthesis).not.toContain("DeterministicBriefingBullet");
+
+    const aiContext = fs.readFileSync(path.join(srcDir, "services", "ai-context.ts"), "utf8");
+    expect(aiContext).not.toContain("[TWIN CITIES METARs]");
+    expect(aiContext).not.toContain("[NWS MPX AFD]");
   });
 });

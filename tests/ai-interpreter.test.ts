@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/weather/interpret/route";
-import { buildMeteorologicalSnapshot } from "@/services/ai-context";
+import {
+  buildBriefingPrompt,
+  buildMeteorologicalSnapshot,
+  METEOROLOGIST_SYSTEM_PROMPT,
+} from "@/services/ai-context";
 
 describe("AI meteorologist interpreter", () => {
   const originalKey = process.env.GEMINI_API_KEY;
@@ -26,7 +30,123 @@ describe("AI meteorologist interpreter", () => {
 
     expect(snap).toContain("Minneapolis, MN");
     expect(snap).toContain("DEGRADED_SOURCES: NWS KMIC (timeout)");
-    expect(snap).toContain("[TWIN CITIES METARs]: unavailable");
+    expect(snap).toContain("[LOCAL METARs]: unavailable");
+  });
+
+  it("keeps system prompt, briefing prompt, and non-Minneapolis snapshots location-agnostic", () => {
+    expect(METEOROLOGIST_SYSTEM_PROMPT).not.toMatch(/minneapolis|twin cities|nws mpx/i);
+    expect(buildBriefingPrompt("LOCATION: Denver, CO (NWS BOU)")).not.toMatch(
+      /minneapolis|twin cities|nws mpx/i
+    );
+
+    const denverSnap = buildMeteorologicalSnapshot({
+      location: {
+        id: "denver-co",
+        name: "Denver",
+        state: "CO",
+        lat: 39.7392,
+        lon: -104.9903,
+        timezone: "America/Denver",
+        nwsOffice: "BOU",
+        nwsGridX: 62,
+        nwsGridY: 60,
+        nexradSite: "KFTG",
+        stations: [
+          {
+            id: "KDEN",
+            name: "Denver Intl",
+            lat: 39.8561,
+            lon: -104.6737,
+            role: "primary",
+          },
+        ],
+      },
+      observations: {
+        location: "Denver, CO",
+        observations: [
+          {
+            stationId: "KDEN",
+            stationName: "Denver Intl",
+            role: "primary",
+            observedAt: "2026-12-14T12:00:00Z",
+            tempF: 42,
+            dewpointF: 18,
+            windMph: 10,
+            windGustMph: null,
+            windDirDeg: 270,
+            pressureHpa: 1018,
+            visibilityMi: 10,
+            textDescription: "Clear",
+            status: "ok",
+          },
+        ],
+        spread: {
+          primaryStationId: "KDEN",
+          reportingStations: 1,
+          totalStations: 1,
+          tempMinF: 42,
+          tempMaxF: 42,
+          tempSpreadF: 0,
+          maxGustMph: null,
+        },
+        alerts: [],
+        degradedSources: [],
+        fetchedAt: "2026-12-14T12:00:00Z",
+      },
+      ensemble: null,
+      models: null,
+      afd: {
+        afd: {
+          productId: "afd-bou-1",
+          issuingOffice: "BOU",
+          issuedAt: "2026-12-14T11:00:00Z",
+          forecaster: "TEST",
+          keyMessages: "Dry and breezy across the Front Range.",
+          shortTerm: "Downslope warming through afternoon.",
+          longTerm: null,
+          discussion: null,
+          aviation: null,
+          sections: [],
+          rawText: "Dry and breezy across the Front Range.",
+        },
+        degradedSources: [],
+        fetchedAt: "2026-12-14T12:00:00Z",
+      },
+      convective: null,
+      degradedSources: [],
+    });
+
+    expect(denverSnap).toContain("LOCATION: Denver, CO");
+    expect(denverSnap).toContain("[LOCAL METARs]");
+    expect(denverSnap).toContain("[NWS BOU AFD]");
+    expect(denverSnap).not.toMatch(/minneapolis|twin cities|mpx/i);
+
+    const barrowSnap = buildMeteorologicalSnapshot({
+      location: {
+        id: "barrow-ak",
+        name: "Barrow",
+        state: "AK",
+        lat: 71.2906,
+        lon: -156.7886,
+        timezone: "America/Anchorage",
+        nwsOffice: "AFG",
+        nwsGridX: 40,
+        nwsGridY: 85,
+        nexradSite: "PABC",
+        stations: [],
+      },
+      observations: null,
+      ensemble: null,
+      models: null,
+      afd: null,
+      convective: null,
+      degradedSources: [],
+    });
+
+    expect(barrowSnap).toContain(
+      "LOCATION: Barrow, AK (NWS AFG | NEXRAD PABC | Primary: unavailable)"
+    );
+    expect(barrowSnap).not.toMatch(/kmsp|minneapolis|twin cities|mpx/i);
   });
 
   it("returns 503 when GEMINI_API_KEY is not configured", async () => {

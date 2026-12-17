@@ -10,6 +10,12 @@ interface ModelComparisonProps {
   readonly onExplain?: () => void;
 }
 
+function formatModelQpf(qpfIn: number | null): string {
+  if (qpfIn === null) return "—";
+  if (qpfIn < 0.005) return "Dry";
+  return `${qpfIn.toFixed(2)}"`;
+}
+
 export function ModelComparison(props: ModelComparisonProps) {
   const [chartVar, setChartVar] = createSignal<"temp" | "precip">("temp");
   const getChartTheme = useChartTheme();
@@ -55,7 +61,7 @@ export function ModelComparison(props: ModelComparisonProps) {
     (props.modelsData?.models ?? []).some((m) => (m.snow24hIn ?? 0) > 0 || (m.snow48hIn ?? 0) > 0)
   );
   const hasCape = createMemo(() =>
-    (props.modelsData?.models ?? []).some((m) => (m.peakCape24hJKg ?? 0) >= 100)
+    (props.modelsData?.models ?? []).some((m) => (m.peakCape24hJKg ?? 0) >= 500)
   );
 
   return (
@@ -95,145 +101,146 @@ export function ModelComparison(props: ModelComparisonProps) {
             </Show>
           </div>
 
-          <SegmentedControl
-            value={chartVar()}
-            onChange={setChartVar}
-            ariaLabel="Model comparison metric"
-            options={[
-              { value: "temp", label: "Temp" },
-              { value: "precip", label: "Precip" },
-            ]}
-          />
-        </div>
-
-        {/* Mobile compact 24h comparison (zero horizontal scroll overflow) */}
-        <div class="num divide-y divide-border/50 sm:hidden">
-          <For each={props.modelsData?.models ?? []}>
-            {(m) => (
-              <div class="flex items-center justify-between gap-3 py-2.5 text-xs">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2 font-semibold text-text">
-                    <span
-                      class="h-2 w-2 shrink-0 rounded-full"
-                      style={{ "background-color": modelColor(m.modelId) }}
-                    />
-                    <span class="truncate">{m.label}</span>
-                    <Show when={m.status === "degraded"}>
-                      <Badge tone="amber" class="px-1.5 py-0 text-[10px]">
-                        N/A
-                      </Badge>
-                    </Show>
-                  </div>
-                  <div class="mt-0.5 text-[11px] text-muted">
-                    {m.minTemp24hF !== null && m.maxTemp24hF !== null
-                      ? `${Math.round(m.minTemp24hF)}°–${Math.round(m.maxTemp24hF)}°`
-                      : "—"}
-                    {m.maxGust24hMph !== null && m.maxGust24hMph >= 15
-                      ? ` · Gusts ${Math.round(m.maxGust24hMph)} mph`
-                      : ""}
-                  </div>
-                </div>
-                <div class="shrink-0 text-right">
-                  <div class="font-semibold text-text">
-                    {m.qpf24hIn === null
-                      ? "—"
-                      : m.qpf24hIn === 0
-                        ? "Dry"
-                        : `${m.qpf24hIn.toFixed(2)}"`}
-                  </div>
-                  <Show when={hasSnow() && (m.snow24hIn ?? 0) > 0}>
-                    <div class="text-[11px] text-teal-bright">
-                      {m.snow24hIn!.toFixed(1)}&quot; snow
-                    </div>
-                  </Show>
-                </div>
-              </div>
-            )}
-          </For>
-        </div>
-
-        {/* Tablet & Desktop comparison matrix */}
-        <div class="hidden overflow-x-auto sm:block">
-          <table class="num w-full text-left text-xs">
-            <thead>
-              <tr class="border-b border-border/60 text-[11px] uppercase tracking-wide text-muted">
-                <th class="pb-2 pr-3 font-medium">Model</th>
-                <th class="px-2 pb-2 text-right font-medium">24h Precip</th>
-                <th class="px-2 pb-2 text-right font-medium">48h Precip</th>
-                <Show when={hasSnow()}>
-                  <th class="px-2 pb-2 text-right font-medium">24h Snow</th>
-                  <th class="px-2 pb-2 text-right font-medium">48h Snow</th>
-                </Show>
-                <th class="px-2 pb-2 text-right font-medium">Low / High</th>
-                <th class="px-2 pb-2 text-right font-medium">Max Gust</th>
-                <Show when={hasCape()}>
-                  <th class="pb-2 pl-2 text-right font-medium">CAPE</th>
-                </Show>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-border/50">
-              <For each={props.modelsData?.models ?? []}>
-                {(m) => (
-                  <tr class="transition-colors hover:bg-surface-calm/70">
-                    <td class="py-2.5 pr-3 font-medium text-text">
-                      <span class="inline-flex items-center gap-2">
-                        <span
-                          class="h-2 w-2 rounded-full"
-                          style={{ "background-color": modelColor(m.modelId) }}
-                        />
-                        {m.label}
-                        <Show when={m.status === "degraded"}>
-                          <Badge tone="amber" class="px-1.5 py-0 text-[10px]">
-                            N/A
-                          </Badge>
-                        </Show>
-                      </span>
-                    </td>
-                    <td class="px-2 py-2.5 text-right text-text">
-                      {m.qpf24hIn !== null ? `${m.qpf24hIn.toFixed(2)}"` : "—"}
-                    </td>
-                    <td class="px-2 py-2.5 text-right text-text-secondary">
-                      {m.qpf48hIn !== null ? `${m.qpf48hIn.toFixed(2)}"` : "—"}
-                    </td>
-                    <Show when={hasSnow()}>
-                      <td class="px-2 py-2.5 text-right text-teal-bright">
-                        {m.snow24hIn !== null ? `${m.snow24hIn.toFixed(1)}"` : "—"}
-                      </td>
-                      <td class="px-2 py-2.5 text-right text-teal">
-                        {m.snow48hIn !== null ? `${m.snow48hIn.toFixed(1)}"` : "—"}
-                      </td>
-                    </Show>
-                    <td class="px-2 py-2.5 text-right text-text-secondary">
-                      {m.minTemp24hF !== null && m.maxTemp24hF !== null
-                        ? `${Math.round(m.minTemp24hF)}° / ${Math.round(m.maxTemp24hF)}°`
-                        : "—"}
-                    </td>
-                    <td class="px-2 py-2.5 text-right text-amber-bright">
-                      {m.maxGust24hMph !== null ? `${Math.round(m.maxGust24hMph)} mph` : "—"}
-                    </td>
-                    <Show when={hasCape()}>
-                      <td class="py-2.5 pl-2 text-right text-text-secondary">
-                        {m.peakCape24hJKg !== null ? `${m.peakCape24hJKg}` : "—"}
-                      </td>
-                    </Show>
-                  </tr>
-                )}
-              </For>
-            </tbody>
-          </table>
-        </div>
-
-        <Show when={labels().length > 0 && series().length > 0}>
-          <div>
-            <WeatherSvgChart
-              ariaLabel="Model comparison chart"
-              labels={labels()}
-              series={series()}
-              yUnit={chartVar() === "temp" ? "°" : '"'}
-              yMin={chartVar() === "precip" ? 0 : undefined}
-              height={220}
+          <Show when={labels().length > 0 && series().length > 0}>
+            <SegmentedControl
+              value={chartVar()}
+              onChange={setChartVar}
+              ariaLabel="Model comparison metric"
+              options={[
+                { value: "temp", label: "Temp" },
+                { value: "precip", label: "Precip" },
+              ]}
             />
+          </Show>
+        </div>
+
+        <Show
+          when={(props.modelsData?.models.length ?? 0) > 0}
+          fallback={<p class="text-xs text-muted">Model comparison unavailable.</p>}
+        >
+          {/* Mobile compact 24h comparison (zero horizontal scroll overflow) */}
+          <div class="num divide-y divide-border/50 sm:hidden">
+            <For each={props.modelsData?.models ?? []}>
+              {(m) => (
+                <div class="flex items-center justify-between gap-3 py-2.5 text-xs">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 font-semibold text-text">
+                      <span
+                        class="h-2 w-2 shrink-0 rounded-full"
+                        style={{ "background-color": modelColor(m.modelId) }}
+                      />
+                      <span class="truncate">{m.label}</span>
+                      <Show when={m.status === "degraded"}>
+                        <Badge tone="amber" class="px-1.5 py-0 text-[11px]">
+                          N/A
+                        </Badge>
+                      </Show>
+                    </div>
+                    <div class="mt-0.5 text-[11px] text-muted">
+                      {m.minTemp24hF !== null && m.maxTemp24hF !== null
+                        ? `${Math.round(m.minTemp24hF)}°–${Math.round(m.maxTemp24hF)}°`
+                        : "—"}
+                      {m.maxGust24hMph !== null && m.maxGust24hMph >= 15
+                        ? ` · Gusts ${Math.round(m.maxGust24hMph)} mph`
+                        : ""}
+                    </div>
+                  </div>
+                  <div class="shrink-0 text-right">
+                    <div class="font-semibold text-text">{formatModelQpf(m.qpf24hIn)}</div>
+                    <Show when={hasSnow() && (m.snow24hIn ?? 0) > 0}>
+                      <div class="text-[11px] text-teal-bright">
+                        {m.snow24hIn!.toFixed(1)}&quot; snow
+                      </div>
+                    </Show>
+                  </div>
+                </div>
+              )}
+            </For>
           </div>
+
+          {/* Tablet & Desktop comparison matrix */}
+          <div class="hidden overflow-x-auto sm:block">
+            <table class="num w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-border/60 text-xs text-muted">
+                  <th class="pb-2 pr-3 font-medium">Model</th>
+                  <th class="px-2 pb-2 text-right font-medium">24h Precip</th>
+                  <th class="px-2 pb-2 text-right font-medium">48h Precip</th>
+                  <Show when={hasSnow()}>
+                    <th class="px-2 pb-2 text-right font-medium">24h Snow</th>
+                    <th class="px-2 pb-2 text-right font-medium">48h Snow</th>
+                  </Show>
+                  <th class="px-2 pb-2 text-right font-medium">Low / High</th>
+                  <th class="px-2 pb-2 text-right font-medium">Max Gust</th>
+                  <Show when={hasCape()}>
+                    <th class="pb-2 pl-2 text-right font-medium">CAPE (J/kg)</th>
+                  </Show>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border/50">
+                <For each={props.modelsData?.models ?? []}>
+                  {(m) => (
+                    <tr class="transition-colors hover:bg-surface-calm/70">
+                      <td class="py-2.5 pr-3 font-medium text-text">
+                        <span class="inline-flex items-center gap-2">
+                          <span
+                            class="h-2 w-2 rounded-full"
+                            style={{ "background-color": modelColor(m.modelId) }}
+                          />
+                          {m.label}
+                          <Show when={m.status === "degraded"}>
+                            <Badge tone="amber" class="px-1.5 py-0 text-[11px]">
+                              N/A
+                            </Badge>
+                          </Show>
+                        </span>
+                      </td>
+                      <td class="px-2 py-2.5 text-right text-text">
+                        {formatModelQpf(m.qpf24hIn)}
+                      </td>
+                      <td class="px-2 py-2.5 text-right text-text-secondary">
+                        {formatModelQpf(m.qpf48hIn)}
+                      </td>
+                      <Show when={hasSnow()}>
+                        <td class="px-2 py-2.5 text-right text-teal-bright">
+                          {m.snow24hIn !== null ? `${m.snow24hIn.toFixed(1)}"` : "—"}
+                        </td>
+                        <td class="px-2 py-2.5 text-right text-teal">
+                          {m.snow48hIn !== null ? `${m.snow48hIn.toFixed(1)}"` : "—"}
+                        </td>
+                      </Show>
+                      <td class="px-2 py-2.5 text-right text-text-secondary">
+                        {m.minTemp24hF !== null && m.maxTemp24hF !== null
+                          ? `${Math.round(m.minTemp24hF)}° / ${Math.round(m.maxTemp24hF)}°`
+                          : "—"}
+                      </td>
+                      <td class="px-2 py-2.5 text-right text-amber-bright">
+                        {m.maxGust24hMph !== null ? `${Math.round(m.maxGust24hMph)} mph` : "—"}
+                      </td>
+                      <Show when={hasCape()}>
+                        <td class="py-2.5 pl-2 text-right text-text-secondary">
+                          {m.peakCape24hJKg !== null ? m.peakCape24hJKg.toLocaleString() : "—"}
+                        </td>
+                      </Show>
+                    </tr>
+                  )}
+                </For>
+              </tbody>
+            </table>
+          </div>
+
+          <Show when={labels().length > 0 && series().length > 0}>
+            <div>
+              <WeatherSvgChart
+                ariaLabel="Model comparison chart"
+                labels={labels()}
+                series={series()}
+                yUnit={chartVar() === "temp" ? "°" : '"'}
+                yMin={chartVar() === "precip" ? 0 : undefined}
+                height={220}
+              />
+            </div>
+          </Show>
         </Show>
       </section>
     </Show>

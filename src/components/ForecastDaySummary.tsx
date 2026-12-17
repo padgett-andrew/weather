@@ -36,8 +36,13 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
 
   const windValue = () => {
     if (props.day.windMaxMph === null) return "—";
-    if (Math.round(props.day.windMaxMph) === 0) return "Calm";
-    return `${degToCompass16(props.day.windDirDominantDeg)} ${Math.round(props.day.windMaxMph)} mph`;
+    const speed = Math.round(props.day.windMaxMph);
+    if (speed === 0) return "Calm";
+    const dir =
+      props.day.windDirDominantDeg !== null
+        ? degToCompass16(props.day.windDirDominantDeg)
+        : null;
+    return dir && dir !== "—" ? `${dir} ${speed} mph` : `${speed} mph`;
   };
 
   const windSub = () => {
@@ -93,10 +98,8 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
         />
         <DetailStat
           icon={<Cloud class="h-3 w-3 text-muted" />}
-          label="Sky"
-          value={
-            props.day.cloudCoverMeanPct !== null ? `${props.day.cloudCoverMeanPct}% clouds` : "—"
-          }
+          label="Clouds"
+          value={props.day.cloudCoverMeanPct !== null ? `${props.day.cloudCoverMeanPct}%` : "—"}
           sub={props.day.uvIndexMax !== null ? `UV ${Math.round(props.day.uvIndexMax)}` : null}
         />
         <DetailStat

@@ -293,3 +293,77 @@ export function formatLsrLocation(raw: string): string {
   }
   return parts.join(", ");
 }
+
+const SPC_CATEGORY_LABELS: Record<string, string> = {
+  TSTM: "Thunderstorm Risk",
+  MRGL: "Marginal Risk",
+  SLGT: "Slight Risk",
+  ENH: "Enhanced Risk",
+  MDT: "Moderate Risk",
+  HIGH: "High Risk",
+  "GENERAL THUNDERSTORMS": "Thunderstorm Risk",
+  "GENERAL THUNDERSTORMS RISK": "Thunderstorm Risk",
+  "MARGINAL RISK": "Marginal Risk",
+  "SLIGHT RISK": "Slight Risk",
+  "ENHANCED RISK": "Enhanced Risk",
+  "MODERATE RISK": "Moderate Risk",
+  "HIGH RISK": "High Risk",
+};
+
+const SPC_NONE_LABELS = new Set([
+  "NONE",
+  "NO THUNDERSTORM",
+  "NO THUNDERSTORMS",
+  "NO TSTM",
+  "NO SEVERE",
+]);
+
+export function formatSpcCategory(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const upper = trimmed.toUpperCase();
+  if (SPC_NONE_LABELS.has(upper)) return null;
+  if (SPC_CATEGORY_LABELS[upper]) return SPC_CATEGORY_LABELS[upper];
+  return trimmed.toLowerCase().replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function hasCoordinatePair(coords: unknown): boolean {
+  if (!Array.isArray(coords) || coords.length === 0) return false;
+  if (
+    coords.length >= 2 &&
+    typeof coords[0] === "number" &&
+    Number.isFinite(coords[0]) &&
+    typeof coords[1] === "number" &&
+    Number.isFinite(coords[1])
+  ) {
+    return true;
+  }
+  return coords.some(hasCoordinatePair);
+}
+
+function hasDrawableGeometry(geometry: unknown): boolean {
+  if (!geometry || typeof geometry !== "object") return false;
+  const g = geometry as { type?: unknown; coordinates?: unknown; geometries?: unknown };
+  if (g.type === "GeometryCollection") {
+    return Array.isArray(g.geometries) && g.geometries.some(hasDrawableGeometry);
+  }
+  return hasCoordinatePair(g.coordinates);
+}
+
+export function hasSpcOutlookPolygons(geoJson: unknown): boolean {
+  if (!geoJson || typeof geoJson !== "object") return false;
+  const features = (geoJson as { features?: unknown }).features;
+  if (!Array.isArray(features)) return false;
+  return features.some((feature) => {
+    if (!feature || typeof feature !== "object") return false;
+    const f = feature as { geometry?: unknown; properties?: unknown };
+    if (!hasDrawableGeometry(f.geometry)) return false;
+    const props = f.properties;
+    if (!props || typeof props !== "object") return false;
+    const p = props as Record<string, unknown>;
+    const label = typeof p.LABEL === "string" ? p.LABEL : null;
+    const label2 = typeof p.LABEL2 === "string" ? p.LABEL2 : null;
+    return (formatSpcCategory(label) ?? formatSpcCategory(label2)) !== null;
+  });
+}

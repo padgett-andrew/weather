@@ -42,7 +42,7 @@ describe("winter thermal profile & SLR analysis", () => {
     expect(shouldShowThermalProfile(summary)).toBe(true);
   });
 
-  it("hides thermal profile on warm dry days and shows it when near-freezing", () => {
+  it("hides thermal profile on dry days and shows it when winter precipitation or cold rain is present", () => {
     expect(shouldShowThermalProfile(null)).toBe(false);
 
     const warmSummer = analyzeWinterReality({
@@ -55,7 +55,17 @@ describe("winter thermal profile & SLR analysis", () => {
     });
     expect(shouldShowThermalProfile(warmSummer)).toBe(false);
 
-    const chillySpring = analyzeWinterReality({
+    const dryColdWinter = analyzeWinterReality({
+      times: ["2026-01-20T12:00", "2026-01-20T13:00"],
+      temp2mC: [-12, -10],
+      temp850C: [-15, -14],
+      freezingLevelM: [0, 0],
+      precipMm: [0, 0],
+      snowfallCm: [0, 0],
+    });
+    expect(shouldShowThermalProfile(dryColdWinter)).toBe(false);
+
+    const dryChillySpring = analyzeWinterReality({
       times: ["2026-04-05T12:00", "2026-04-05T13:00"],
       temp2mC: [8, 9],
       temp850C: [1.5, 2.5],
@@ -63,6 +73,84 @@ describe("winter thermal profile & SLR analysis", () => {
       precipMm: [0, 0],
       snowfallCm: [0, 0],
     });
-    expect(shouldShowThermalProfile(chillySpring)).toBe(true);
+    expect(shouldShowThermalProfile(dryChillySpring)).toBe(false);
+
+    // Warm rain followed 36h later by dry cold air (>12h gap, no refreeze, no cold precip)
+    const hours40 = Array.from({ length: 40 }, (_, i) => {
+      const day = 10 + Math.floor(i / 24);
+      const hh = String(i % 24).padStart(2, "0");
+      return `2026-11-${day}T${hh}:00`;
+    });
+    const warmRainThenLaterDryCold = analyzeWinterReality({
+      times: hours40,
+      temp2mC: hours40.map((_, i) => (i < 36 ? 13 : -4)),
+      temp850C: hours40.map((_, i) => (i < 36 ? 8 : -6)),
+      freezingLevelM: hours40.map((_, i) => (i < 36 ? 3200 : 200)),
+      precipMm: hours40.map((_, i) => (i < 3 ? 4.0 : 0)),
+      snowfallCm: hours40.map(() => 0),
+    });
+    expect(shouldShowThermalProfile(warmRainThenLaterDryCold)).toBe(false);
+
+    const wetChillySpring = analyzeWinterReality({
+      times: ["2026-04-05T12:00", "2026-04-05T13:00"],
+      temp2mC: [3, 4],
+      temp850C: [1.5, 2.0],
+      freezingLevelM: [1200, 1300],
+      precipMm: [2.0, 1.5],
+      snowfallCm: [0, 0],
+    });
+    expect(shouldShowThermalProfile(wetChillySpring)).toBe(true);
+
+    const freezingRainOnly = analyzeWinterReality({
+      times: ["2026-12-01T12:00", "2026-12-01T13:00"],
+      temp2mC: [-1, -1],
+      temp850C: [2.0, 2.0],
+      freezingLevelM: [900, 900],
+      precipMm: [3.0, 2.0],
+      snowfallCm: [0, 0],
+    });
+    expect(shouldShowThermalProfile(freezingRainOnly)).toBe(true);
+  });
+
+  it("keeps estimatedSlr null on all-rain and freezing-rain days without leaking a 7:1 ratio", () => {
+    // 42°F (5.5°C) all-rain with 850 hPa +1.2°C and zero snow
+    const chillyAllRain = analyzeWinterReality({
+      times: ["2026-11-12T12:00", "2026-11-12T13:00"],
+      temp2mC: [5.5, 5.5],
+      temp850C: [1.2, 1.2],
+      freezingLevelM: [1200, 1200],
+      precipMm: [4.0, 4.0],
+      snowfallCm: [0, 0],
+    });
+    expect(chillyAllRain.dominantPType).toBe("all-rain");
+    expect(chillyAllRain.estimatedSlr).toBeNull();
+    expect(chillyAllRain.slrSource).toBe("none");
+
+    // 29°F (-1.7°C) freezing rain with 850 hPa +1.0°C and zero snow
+    const freezingRain = analyzeWinterReality({
+      times: ["2026-12-05T12:00", "2026-12-05T13:00"],
+      temp2mC: [-1.7, -1.7],
+      temp850C: [1.0, 1.0],
+      freezingLevelM: [900, 900],
+      precipMm: [4.0, 4.0],
+      snowfallCm: [0, 0],
+    });
+    expect(freezingRain.dominantPType).toBe("freezing-rain-risk");
+    expect(freezingRain.estimatedSlr).toBeNull();
+    expect(freezingRain.slrSource).toBe("none");
+    expect(shouldShowThermalProfile(freezingRain)).toBe(true);
+
+    // Cold snow event without explicit model snowfall still uses thermal-estimate SLR
+    const lightSnowThermal = analyzeWinterReality({
+      times: ["2026-01-15T12:00", "2026-01-15T13:00"],
+      temp2mC: [-6.0, -6.0],
+      temp850C: [-10.0, -10.0],
+      freezingLevelM: [0, 0],
+      precipMm: [1.5, 1.5],
+      snowfallCm: [0, 0],
+    });
+    expect(lightSnowThermal.dominantPType).toBe("all-snow");
+    expect(lightSnowThermal.estimatedSlr).toBe(15);
+    expect(lightSnowThermal.slrSource).toBe("thermal-estimate");
   });
 });

@@ -68,4 +68,140 @@ describe("PoP deconstruction", () => {
         .label
     ).toBe("steady");
   });
+
+  it("suppresses redundant detail copy on dry high-confidence days", () => {
+    for (const agreement of [0, 10]) {
+      const res = deconstructPop({
+        window24h: makeWindow(agreement, 0, 0),
+        rainMm: [0, 0, 0],
+        showersMm: [0, 0, 0],
+        capeJKg: [0, 0, 0],
+        pressureMslHpa: [1020, 1020, 1020, 1020, 1020, 1020, 1020],
+      });
+      expect(res.storyType).toBe("dry-high-confidence");
+      expect(res.headline).toBe("Dry next 24 hours");
+      expect(res.detail).toBe("");
+    }
+  });
+
+  it("folds precipitation regime into plain-English headlines without 'precip' jargon", () => {
+    const steadyRain = deconstructPop({
+      window24h: makeWindow(80, 0.55, 0.85),
+      rainMm: [4, 5, 3],
+      showersMm: [0, 0, 0],
+      capeJKg: [0, 0, 0],
+      pressureMslHpa: [1014, 1013, 1012, 1011, 1010, 1009, 1008],
+      snowLikely: false,
+    });
+    expect(steadyRain.headline).toBe("Steady rain likely");
+
+    const steadySnow = deconstructPop({
+      window24h: makeWindow(80, 0.55, 0.85),
+      rainMm: [4, 5, 3],
+      showersMm: [0, 0, 0],
+      capeJKg: [0, 0, 0],
+      pressureMslHpa: [1014, 1013, 1012, 1011, 1010, 1009, 1008],
+      snowLikely: true,
+    });
+    expect(steadySnow.headline).toBe("Steady snow likely");
+
+    const popupShowers = deconstructPop({
+      window24h: makeWindow(30, 0.1, 0.2),
+      rainMm: [0, 0.2, 0],
+      showersMm: [0, 3.0, 2.0],
+      capeJKg: [350, 450, 300],
+      pressureMslHpa: [1014, 1014, 1014, 1014, 1014, 1014, 1014],
+    });
+    expect(popupShowers.headline).toBe("Pop-up showers possible");
+
+    const passingShowers = deconstructPop({
+      window24h: makeWindow(35, 0.08, 0.15),
+      rainMm: [2.0, 2.0, 1.0],
+      showersMm: [1.5, 1.5, 0.5],
+      capeJKg: [50, 80, 40],
+      pressureMslHpa: [1014, 1013.5, 1013, 1013, 1013, 1013, 1013],
+    });
+    expect(passingShowers.headline).toBe("Passing showers possible");
+
+    const stormsLikely = deconstructPop({
+      window24h: makeWindow(70, 0.65, 1.2),
+      rainMm: [0, 0.5, 0],
+      showersMm: [2.0, 8.0, 4.0],
+      capeJKg: [800, 1500, 1100],
+      pressureMslHpa: [1012, 1011, 1010, 1009, 1008, 1007, 1006],
+    });
+    expect(stormsLikely.headline).toBe("Storms likely");
+
+    for (const r of [steadyRain, steadySnow, popupShowers, passingShowers, stormsLikely]) {
+      expect(r.headline.toLowerCase()).not.toContain("precip");
+    }
+  });
+
+  it("produces freezing-rain headlines and consistent mixed-frontal snow wording", () => {
+    const freezingRainLikely = deconstructPop({
+      window24h: makeWindow(80, 0.5, 0.8),
+      rainMm: [4, 4, 3],
+      showersMm: [0, 0, 0],
+      capeJKg: [0, 0, 0],
+      pressureMslHpa: [1014, 1013, 1012, 1011, 1010, 1009, 1008],
+      freezingRainLikely: true,
+    });
+    expect(freezingRainLikely.storyType).toBe("widespread-significant");
+    expect(freezingRainLikely.headline).toBe("Freezing rain likely");
+
+    const lightFreezingRainPossible = deconstructPop({
+      window24h: makeWindow(30, 0.08, 0.15),
+      rainMm: [2, 2, 1],
+      showersMm: [0, 0, 0],
+      capeJKg: [0, 0, 0],
+      pressureMslHpa: [1014, 1014, 1014, 1014, 1014, 1014, 1014],
+      freezingRainLikely: true,
+    });
+    expect(lightFreezingRainPossible.storyType).toBe("light-scattered-cells");
+    expect(lightFreezingRainPossible.headline).toBe("Light freezing rain possible");
+
+    const lightFreezingRainLikely = deconstructPop({
+      window24h: makeWindow(75, 0.15, 0.25),
+      rainMm: [2, 2, 1],
+      showersMm: [0, 0, 0],
+      capeJKg: [0, 0, 0],
+      pressureMslHpa: [1014, 1014, 1014, 1014, 1014, 1014, 1014],
+      freezingRainLikely: true,
+    });
+    expect(lightFreezingRainLikely.storyType).toBe("widespread-light");
+    expect(lightFreezingRainLikely.headline).toBe("Light freezing rain likely");
+
+    const boomOrBustFreezing = deconstructPop({
+      window24h: makeWindow(30, 0.45, 0.8),
+      rainMm: [3, 3, 2],
+      showersMm: [0, 0, 0],
+      capeJKg: [0, 0, 0],
+      pressureMslHpa: [1014, 1013, 1012, 1011, 1010, 1009, 1008],
+      freezingRainLikely: true,
+    });
+    expect(boomOrBustFreezing.storyType).toBe("boom-or-bust-miss");
+    expect(boomOrBustFreezing.headline).toBe("Boom-or-bust storm track");
+
+    const passingSnowShowers = deconstructPop({
+      window24h: makeWindow(35, 0.08, 0.15),
+      rainMm: [2.0, 2.0, 1.0],
+      showersMm: [1.5, 1.5, 0.5],
+      capeJKg: [50, 80, 40],
+      pressureMslHpa: [1014, 1013.5, 1013, 1013, 1013, 1013, 1013],
+      snowLikely: true,
+    });
+    expect(passingSnowShowers.storyType).toBe("light-scattered-cells");
+    expect(passingSnowShowers.regime).toBe("mixed-frontal");
+    expect(passingSnowShowers.headline).toBe("Passing snow showers possible");
+
+    for (const r of [
+      freezingRainLikely,
+      lightFreezingRainPossible,
+      lightFreezingRainLikely,
+      boomOrBustFreezing,
+      passingSnowShowers,
+    ]) {
+      expect(r.headline.toLowerCase()).not.toContain("precip");
+    }
+  });
 });

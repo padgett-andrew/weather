@@ -44,6 +44,8 @@ export interface RegimeInput {
   readonly showersMm: readonly (number | null)[];
   readonly capeJKg: readonly (number | null)[];
   readonly pressureMslHpa: readonly (number | null)[];
+  readonly snowLikely?: boolean;
+  readonly freezingRainLikely?: boolean;
 }
 
 export function classifyPressureTrend(
@@ -74,8 +76,62 @@ function formatCondRange(median: number, p90: number | null): string {
   return `around ${median.toFixed(2)}"`;
 }
 
+function formatNaturalHeadline(
+  storyType: "light-scattered-cells" | "widespread-significant" | "widespread-light",
+  regime: PrecipRegime,
+  snowLikely: boolean,
+  freezingRainLikely: boolean
+): string {
+  if (freezingRainLikely) {
+    if (storyType === "light-scattered-cells") return "Light freezing rain possible";
+    if (storyType === "widespread-significant") return "Freezing rain likely";
+    return "Light freezing rain likely";
+  }
+
+  if (storyType === "light-scattered-cells") {
+    if (regime === "organized-convective") return "Isolated storms possible";
+    if (regime === "convective-popups") return "Pop-up showers possible";
+    if (regime === "mixed-frontal") {
+      return snowLikely ? "Passing snow showers possible" : "Passing showers possible";
+    }
+    if (regime === "stratiform-synoptic") {
+      return snowLikely ? "Light snow possible" : "Light rain possible";
+    }
+    return snowLikely ? "Light snow possible" : "Light showers possible";
+  }
+
+  if (storyType === "widespread-significant") {
+    if (regime === "organized-convective") return "Storms likely";
+    if (regime === "convective-popups") return "Showers and storms likely";
+    if (regime === "mixed-frontal") {
+      return snowLikely ? "Periods of snow likely" : "Periods of rain likely";
+    }
+    return snowLikely ? "Steady snow likely" : "Steady rain likely";
+  }
+
+  // widespread-light
+  if (regime === "organized-convective") return "Storms likely";
+  if (regime === "convective-popups") return "Pop-up showers likely";
+  if (regime === "mixed-frontal") {
+    return snowLikely ? "Passing snow showers likely" : "Passing showers likely";
+  }
+  return snowLikely ? "Light snow likely" : "Light rain likely";
+}
+
 export function deconstructPop(input: RegimeInput): PopDeconstruction {
-  const { window24h, rainMm, showersMm, capeJKg, pressureMslHpa } = input;
+  const {
+    window24h,
+    rainMm,
+    showersMm,
+    capeJKg,
+    pressureMslHpa,
+    freezingRainLikely = false,
+  } = input;
+  const snowLikely =
+    !freezingRainLikely &&
+    (input.snowLikely ??
+      ((window24h.snowIn.p50 ?? 0) >= 0.1 ||
+        (window24h.conditionalSnowIn.p50 ?? 0) >= 0.2));
   const { label: pressureTrend, delta6hHpa: pressureDelta6hHpa } =
     classifyPressureTrend(pressureMslHpa);
 
@@ -112,7 +168,7 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
   const condP90 = window24h.conditionalQpfIn.p90;
 
   let regime: PrecipRegime = "unknown";
-  if (agreement !== null && agreement < 10 && combined < 0.25) {
+  if (agreement !== null && agreement < 15 && combined < 0.25) {
     regime = "dry";
   } else if (
     (peakCapeJKg !== null && peakCapeJKg >= 1000) ||
@@ -128,7 +184,7 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
     regime = "convective-popups";
   } else if (convectiveSharePct !== null && convectiveSharePct >= 25) {
     regime = "mixed-frontal";
-  } else if (agreement !== null && agreement >= 10) {
+  } else if (agreement !== null && agreement >= 15) {
     regime = "stratiform-synoptic";
   }
 
@@ -149,10 +205,7 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
     return {
       storyType: "dry-high-confidence",
       headline: "Dry next 24 hours",
-      detail:
-        agreement === 0
-          ? "Every forecast model stays dry."
-          : "Nearly every forecast model stays dry.",
+      detail: "",
       regime,
       convectiveSharePct,
       peakCapeJKg,
@@ -177,7 +230,12 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
   if (agreement < 50) {
     return {
       storyType: "light-scattered-cells",
-      headline: "Light precip possible",
+      headline: formatNaturalHeadline(
+        "light-scattered-cells",
+        regime,
+        snowLikely,
+        freezingRainLikely
+      ),
       detail:
         condMedian !== null && condMedian >= 0.05
           ? `Only a minority of models turn wet, averaging around ${condMedian.toFixed(2)}".`
@@ -193,7 +251,12 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
   if (condMedian !== null && condMedian >= 0.35) {
     return {
       storyType: "widespread-significant",
-      headline: "Significant precip likely",
+      headline: formatNaturalHeadline(
+        "widespread-significant",
+        regime,
+        snowLikely,
+        freezingRainLikely
+      ),
       detail: `Strong model agreement for ${formatCondRange(condMedian, condP90)} over the next 24 hours.`,
       regime,
       convectiveSharePct,
@@ -205,7 +268,12 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
 
   return {
     storyType: "widespread-light",
-    headline: "Light precip likely",
+    headline: formatNaturalHeadline(
+      "widespread-light",
+      regime,
+      snowLikely,
+      freezingRainLikely
+    ),
     detail:
       condMedian !== null && condMedian >= 0.05
         ? `Most models agree on light amounts around ${condMedian.toFixed(2)}".`

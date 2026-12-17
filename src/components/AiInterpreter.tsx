@@ -1,5 +1,9 @@
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { AlertCircle, Loader2, Send, Sparkles } from "@/components/ui/Icons";
+import {
+  createAiInterpreterController,
+  type QaTurn,
+} from "@/lib/ai-interpreter-controller";
 import type { LocationConfig } from "@/lib/config/locations";
 import type {
   AfdApiResponse,
@@ -23,18 +27,11 @@ interface AiInterpreterProps {
   readonly dataLoading: boolean;
 }
 
-interface QaTurn {
-  readonly role: "user" | "assistant";
-  readonly text: string;
-}
-
 const DEFAULT_PROMPTS = [
   "How confident is this forecast?",
   "Any hazards to watch for?",
   "Where do the models disagree?",
 ];
-
-const FRIENDLY_AI_ERROR = "Couldn’t generate a response right now.";
 
 export function AiInterpreter(props: AiInterpreterProps) {
   const [briefing, setBriefing] = createSignal<AiBriefing | null>(null);
@@ -44,14 +41,23 @@ export function AiInterpreter(props: AiInterpreterProps) {
   const [question, setQuestion] = createSignal("");
   const [history, setHistory] = createSignal<QaTurn[]>([]);
 
+  const controller = createAiInterpreterController({
+    setBriefing,
+    setBriefingLoading,
+    setQaLoading,
+    setError,
+    setQuestion,
+    setHistory,
+  });
+
   createEffect(
     () => props.location.id,
     () => {
-      setBriefing(null);
-      setHistory([]);
-      setError(null);
+      controller.resetForLocation();
     }
   );
+
+  onCleanup(() => controller.abortAll());
 
   const hasAnyData = () =>
     Boolean(props.observations || props.ensemble || props.models || props.afd);
@@ -70,66 +76,12 @@ export function AiInterpreter(props: AiInterpreterProps) {
   }
 
   async function handleGenerateBriefing() {
-    setBriefingLoading(true);
-    setError(null);
-    try {
-      const snapshotText = getSnapshotText();
-      const res = await fetch("/api/weather/interpret", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "briefing", snapshotText }),
-      });
-      const data = (await res.json()) as {
-        briefing?: AiBriefing;
-      };
-      if (!res.ok || !data.briefing) {
-        setError(FRIENDLY_AI_ERROR);
-      } else {
-        setBriefing(data.briefing);
-      }
-    } catch {
-      setError(FRIENDLY_AI_ERROR);
-    } finally {
-      setBriefingLoading(false);
-    }
+    await controller.generateBriefing(getSnapshotText());
   }
 
   async function handleAsk(promptText: string) {
-    const trimmed = promptText.trim();
-    if (!trimmed || qaLoading()) return;
-
-    const prevHistory = history();
-    const nextHistory: QaTurn[] = [...prevHistory, { role: "user", text: trimmed }];
-    setHistory(nextHistory);
-    setQuestion("");
-    setQaLoading(true);
-    setError(null);
-
-    try {
-      const snapshotText = getSnapshotText();
-      const res = await fetch("/api/weather/interpret", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "qa",
-          snapshotText,
-          question: trimmed,
-          history: prevHistory.slice(-4),
-        }),
-      });
-      const data = (await res.json()) as {
-        answer?: string;
-      };
-      if (!res.ok || !data.answer) {
-        setError(FRIENDLY_AI_ERROR);
-      } else {
-        setHistory([...nextHistory, { role: "assistant", text: data.answer }]);
-      }
-    } catch {
-      setError(FRIENDLY_AI_ERROR);
-    } finally {
-      setQaLoading(false);
-    }
+    if (!promptText.trim() || qaLoading()) return;
+    await controller.askQuestion(promptText, getSnapshotText(), history());
   }
 
   const chips = () => {
@@ -140,10 +92,8 @@ export function AiInterpreter(props: AiInterpreterProps) {
   return (
     <section class="border-t border-border/60 pt-7 sm:pt-8">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-soft text-violet-bright">
-            <Sparkles class="h-4 w-4" />
-          </div>
+        <div class="flex items-center gap-2">
+          <Sparkles class="h-4 w-4 shrink-0 text-violet-bright" />
           <h2 class="font-display text-lg font-semibold tracking-tight text-text">Forecast Q&amp;A</h2>
         </div>
 
@@ -180,10 +130,10 @@ export function AiInterpreter(props: AiInterpreterProps) {
       <Show when={briefing()}>
         {(b) => (
           <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <BriefingBlock title="Bottom Line" body={b().bottomLine} tone="accent" />
+            <BriefingBlock title="Bottom line" body={b().bottomLine} tone="accent" />
             <BriefingBlock title="Confidence" body={b().confidenceAndSpread} tone="teal" />
             <BriefingBlock title="Hazards" body={b().hazardsAndTiming} tone="amber" />
-            <BriefingBlock title="What to Watch" body={b().whatToWatch} tone="sage" />
+            <BriefingBlock title="What to watch" body={b().whatToWatch} tone="sage" />
           </div>
         )}
       </Show>
@@ -272,9 +222,7 @@ function BriefingBlock(props: {
 }) {
   return (
     <div class="tonal-tile space-y-1 p-3.5">
-      <div
-        class={`text-[11px] font-semibold uppercase tracking-wider ${BRIEFING_HEADING_TONE[props.tone]}`}
-      >
+      <div class={`text-xs font-medium ${BRIEFING_HEADING_TONE[props.tone]}`}>
         {props.title}
       </div>
       <p class="text-xs leading-relaxed text-text-secondary">{props.body}</p>
