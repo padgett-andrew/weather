@@ -65,18 +65,17 @@ export function EnsembleChart(props: EnsembleChartProps) {
             <div>
               <div class="flex items-center gap-1.5">
                 <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-                  72h Ensemble Spread (P10 / P50 / P90)
+                  72h Precipitation Spread
                 </h2>
                 <Show when={props.onExplain}>
                   <InfoHint
-                    label="How to read P10, P50, and P90 ensemble fan charts"
+                    label="How to read P10, P50, and P90 ensemble charts"
                     onClick={() => props.onExplain!()}
                   />
                 </Show>
               </div>
-              <p class="text-xs text-muted">
-                {props.ensemble?.totalMembers ?? 0} members across GEFS, ECMWF &amp; ICON — boom vs.
-                bust range
+              <p class="num text-xs text-muted">
+                {props.ensemble?.totalMembers ?? 0} ensemble members
               </p>
             </div>
           </div>
@@ -106,7 +105,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
               onChange={setMode}
               ariaLabel="Ensemble variable"
               options={[
-                { value: "qpf", label: "QPF (in)" },
+                { value: "qpf", label: "Liquid (in)" },
                 { value: "snow", label: "Snow (in)" },
               ]}
             />
@@ -117,7 +116,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
           {(b) => (
             <div class="num grid grid-cols-3 gap-2.5 sm:max-w-md lg:hidden">
               <div class="tonal-tile px-3 py-2">
-                <div class="text-[11px] text-muted">P10 (Bust)</div>
+                <div class="text-[11px] text-muted">P10</div>
                 <div class="mt-0.5 text-sm font-semibold text-text">{b().p10 ?? "—"}&quot;</div>
               </div>
               <div class="tonal-tile px-3 py-2">
@@ -127,7 +126,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
                 </div>
               </div>
               <div class="tonal-tile px-3 py-2">
-                <div class="text-[11px] text-muted">P90 (Boom)</div>
+                <div class="text-[11px] text-muted">P90</div>
                 <div class="mt-0.5 text-sm font-semibold text-amber-bright">
                   {b().p90 ?? "—"}&quot;
                 </div>
@@ -146,7 +145,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
             }
           >
             <WeatherSvgChart
-              ariaLabel="72-hour ensemble spread chart"
+              ariaLabel="72-hour precipitation spread chart"
               labels={sampled().map((d) => d.label)}
               yUnit='"'
               yMin={0}
@@ -157,11 +156,12 @@ export function EnsembleChart(props: EnsembleChartProps) {
                 lower: sampled().map((d) => d.p10),
                 upper: sampled().map((d) => d.p90),
                 opacity: 0.16,
+                showInLegend: false,
               }}
               series={[
                 {
                   id: "p90",
-                  label: "P90 (Boom)",
+                  label: "P90",
                   color: getChartTheme().amber,
                   values: sampled().map((d) => d.p90),
                   dashed: true,
@@ -176,7 +176,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
                 },
                 {
                   id: "p10",
-                  label: "P10 (Bust)",
+                  label: "P10",
                   color: getChartTheme().muted,
                   values: sampled().map((d) => d.p10),
                   dashed: true,

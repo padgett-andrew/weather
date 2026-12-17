@@ -1,12 +1,11 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { CalendarDays, ChartSpline, Cloud, Droplets, Wind } from "@/components/ui/Icons";
+import { CalendarDays, Droplets } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/Primitives";
 import type { ForecastApiResponse } from "@/lib/types/dashboard";
 import {
   computeCurrentTempDotPct,
   computeThermalBarGeometry,
   computeThermalBounds,
-  degToCompass16,
   formatDayLabel,
 } from "@/services/forecast-utils";
 import { describeWmoCode } from "@/services/wmo-codes";
@@ -21,7 +20,6 @@ interface TenDayForecastProps {
 
 export function TenDayForecast(props: TenDayForecastProps) {
   const [selectedIndex, setSelectedIndex] = createSignal(0);
-  const [showGraphs, setShowGraphs] = createSignal(true);
 
   const daily = () => props.forecast?.daily ?? [];
   const hourly = () => props.forecast?.hourly ?? [];
@@ -41,13 +39,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
           aria-label="Loading 10-day forecast"
           class="border-t border-border/60 pt-7 sm:pt-8"
         >
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="space-y-1.5">
-              <Skeleton class="h-6 w-52 rounded-lg" />
-              <Skeleton variant="text" class="w-64 max-w-full" />
-            </div>
-            <Skeleton class="h-9 w-28 rounded-full" />
-          </div>
+          <Skeleton class="h-6 w-40 rounded-lg" />
           <div class="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
             <div class="space-y-2 lg:col-span-5">
               <For each={[0, 1, 2, 3, 4, 5, 6]}>
@@ -66,41 +58,12 @@ export function TenDayForecast(props: TenDayForecastProps) {
         </section>
       }
     >
-      <section aria-label="10-Day Weather Forecast" class="border-t border-border/60 pt-7 sm:pt-8">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-start gap-2.5">
-            <CalendarDays class="mt-1 h-4 w-4 shrink-0 text-accent-bright" />
-            <div>
-              <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-                10-Day Outlook &amp; Hourly Detail
-              </h2>
-              <p class="text-xs text-muted">
-                {props.forecast?.sourceModel ?? "Open-Meteo Best Match"} · Select any day to inspect
-                hourly curves
-              </p>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-2.5">
-            <Show when={bounds().globalMinF !== null && bounds().globalMaxF !== null}>
-              <span class="num hidden text-[11px] text-muted sm:inline">
-                10d span {Math.round(bounds().globalMinF!)}°–{Math.round(bounds().globalMaxF!)}°F
-              </span>
-            </Show>
-            <button
-              type="button"
-              onClick={() => setShowGraphs((prev) => !prev)}
-              aria-pressed={showGraphs() ? "true" : "false"}
-              class={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] ${
-                showGraphs()
-                  ? "bg-accent-soft text-accent-bright"
-                  : "bg-surface-calm text-text-secondary hover:bg-surface-elevated hover:text-text"
-              }`}
-            >
-              <ChartSpline class="h-3.5 w-3.5" />
-              {showGraphs() ? "Hide Graphs" : "Show Graphs"}
-            </button>
-          </div>
+      <section aria-label="10-Day Forecast" class="border-t border-border/60 pt-7 sm:pt-8">
+        <div class="flex items-center gap-2">
+          <CalendarDays class="h-4 w-4 shrink-0 text-accent-bright" />
+          <h2 class="font-display text-lg font-semibold tracking-tight text-text">
+            10-Day Forecast
+          </h2>
         </div>
 
         <Show
@@ -111,9 +74,9 @@ export function TenDayForecast(props: TenDayForecastProps) {
             </div>
           }
         >
-          <div class={`mt-5 grid grid-cols-1 gap-6 lg:gap-8 ${showGraphs() ? "lg:grid-cols-12" : ""}`}>
+          <div class="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
             <div
-              class={`divide-y divide-border/50 ${showGraphs() ? "lg:col-span-5" : ""}`}
+              class="divide-y divide-border/50 lg:col-span-5"
               role="listbox"
               aria-label="Daily forecast rows"
             >
@@ -134,7 +97,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
                       aria-selected={isSelected() ? "true" : "false"}
                       onClick={() => setSelectedIndex(idx())}
                       class={`group flex min-h-[48px] w-full cursor-pointer items-center gap-2.5 px-2.5 py-2.5 text-left transition-colors ${
-                        isSelected() && showGraphs()
+                        isSelected()
                           ? "rounded-xl bg-accent-soft/65"
                           : "hover:rounded-xl hover:bg-surface-calm/70"
                       }`}
@@ -169,25 +132,6 @@ export function TenDayForecast(props: TenDayForecastProps) {
                           </Show>
                         </div>
                       </div>
-
-                      <Show when={!showGraphs()}>
-                        <div class="num hidden items-center gap-4 text-[11px] text-muted md:flex">
-                          <span class="inline-flex w-28 items-center gap-1">
-                            <Wind class="h-3 w-3 text-teal-bright" />
-                            {day.windMaxMph !== null
-                              ? `${degToCompass16(day.windDirDominantDeg)} ${Math.round(day.windMaxMph)}${
-                                  day.windGustMaxMph !== null
-                                    ? `G${Math.round(day.windGustMaxMph)}`
-                                    : ""
-                                }`
-                              : "—"}
-                          </span>
-                          <span class="inline-flex w-16 items-center gap-1">
-                            <Cloud class="h-3 w-3" />
-                            {day.cloudCoverMeanPct !== null ? `${day.cloudCoverMeanPct}%` : "—"}
-                          </span>
-                        </div>
-                      </Show>
 
                       <div class="num flex w-36 shrink-0 items-center gap-2 sm:w-44">
                         <span class="w-8 text-right text-xs text-muted">
@@ -224,15 +168,13 @@ export function TenDayForecast(props: TenDayForecastProps) {
               </For>
             </div>
 
-            <Show when={showGraphs()}>
-              <div class="lg:col-span-7">
-                <ForecastGraphs
-                  selectedDay={selectedDay()}
-                  selectedDayIndex={safeIndex()}
-                  hourly={hourly()}
-                />
-              </div>
-            </Show>
+            <div class="lg:col-span-7">
+              <ForecastGraphs
+                selectedDay={selectedDay()}
+                selectedDayIndex={safeIndex()}
+                hourly={hourly()}
+              />
+            </div>
           </div>
         </Show>
       </section>

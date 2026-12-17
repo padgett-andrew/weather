@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { WeatherSvgChart, type ChartSeries } from "@/components/charts/SvgCharts";
 import { Cloud, CloudRain, Thermometer, Wind, type IconProps } from "@/components/ui/Icons";
 import { SegmentedControl, useChartTheme } from "@/components/ui/Primitives";
@@ -32,6 +32,13 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
   const [metric, setMetric] = createSignal<ForecastChartMetric>("temp");
   const [scope, setScope] = createSignal<ForecastChartScope>("day");
   const getChartTheme = useChartTheme();
+
+  createEffect(
+    () => props.selectedDayIndex,
+    () => {
+      setScope("day");
+    }
+  );
 
   const chartData = createMemo(() => {
     if (props.hourly.length === 0) return [];
@@ -115,6 +122,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
       };
     }
     if (m === "precip") {
+      const hasSnow = data.some((d) => (d.snowfallIn ?? 0) > 0);
       return {
         yUnit: "%",
         yMin: 0,
@@ -130,13 +138,16 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
             unit: "%",
           },
           {
-            id: "qpf",
-            label: "Liquid QPF (×100)",
+            id: "precip",
+            label: hasSnow ? "Precip" : "Rainfall",
             color: ct.teal,
             values: data.map((d) => (d.precipIn !== null ? Math.min(100, d.precipIn * 100) : null)),
             kind: "bar",
             fillOpacity: 0.65,
-            unit: "% scale",
+            formatValue: (_v, idx) => {
+              const raw = data[idx]?.precipIn;
+              return raw !== null && raw !== undefined ? `${raw.toFixed(2)}"` : "—";
+            },
           },
         ],
       };
@@ -196,7 +207,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
 
   return (
     <div class="flex h-full flex-col justify-between gap-4">
-      <Show when={props.selectedDay}>
+      <Show when={scope() === "day" && props.selectedDay}>
         {(day) => <ForecastDaySummary day={day()} dayIndex={props.selectedDayIndex} />}
       </Show>
 

@@ -13,7 +13,6 @@ import type { WinterRealitySummary } from "@/services/winter-metrics";
 
 interface WinterRealityPanelProps {
   readonly winter: WinterRealitySummary | null;
-  readonly sourceModel: string | null;
   readonly loading: boolean;
   readonly onExplain?: () => void;
 }
@@ -21,11 +20,22 @@ interface WinterRealityPanelProps {
 const PTYPE_META: Record<string, { label: string; tone: SemanticTone }> = {
   "all-snow": { label: "All Snow", tone: "teal" },
   "mixed-rain-snow": { label: "Rain / Snow Line Risk", tone: "amber" },
-  "freezing-rain-risk": { label: "Freezing Rain / Warm Nose", tone: "rose" },
+  "freezing-rain-risk": { label: "Freezing Rain Risk", tone: "rose" },
   "all-rain": { label: "All Rain", tone: "accent" },
   dry: { label: "Dry", tone: "neutral" },
   unknown: { label: "Unavailable", tone: "neutral" },
 };
+
+function cToRoundedF(c: number): number {
+  return Math.round((c * 9) / 5 + 32);
+}
+
+function slrCharacter(slr: number | null | undefined): string {
+  if (slr === null || slr === undefined) return "No snow signal";
+  if (slr >= 15) return "Dry, fluffy snow";
+  if (slr >= 10) return "Typical snow";
+  return "Heavy, wet snow";
+}
 
 export function WinterRealityPanel(props: WinterRealityPanelProps) {
   const getChartTheme = useChartTheme();
@@ -41,6 +51,16 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
       }));
   });
 
+  const showFreezingLine = createMemo(() => {
+    const temps: number[] = [];
+    for (const pt of sampled()) {
+      if (pt.temp2mF !== null) temps.push(pt.temp2mF);
+      if (pt.temp850F !== null) temps.push(pt.temp850F);
+    }
+    if (temps.length === 0) return false;
+    return Math.min(...temps) <= 40 && Math.max(...temps) >= 20;
+  });
+
   const pTypeInfo = () => PTYPE_META[props.winter?.dominantPType ?? "unknown"] ?? PTYPE_META.unknown!;
 
   return (
@@ -49,14 +69,11 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
       fallback={
         <section
           role="status"
-          aria-label="Loading vertical thermal profile"
+          aria-label="Loading thermal profile"
           class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
         >
           <div class="flex flex-wrap items-center justify-between gap-2.5">
-            <div class="space-y-1.5">
-              <Skeleton class="h-6 w-64 max-w-full rounded-lg" />
-              <Skeleton variant="text" class="w-60 max-w-full" />
-            </div>
+            <Skeleton class="h-6 w-44 max-w-full rounded-lg" />
             <Skeleton class="h-6 w-24 rounded-full" />
           </div>
           <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -70,44 +87,30 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
     >
       <section class="space-y-4 border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-2.5">
-          <div class="flex items-start gap-2">
-            <Snowflake class="mt-1 h-4 w-4 shrink-0 text-accent-bright" />
-            <div>
-              <div class="flex items-center gap-1.5">
-                <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-                  Vertical Thermal Profile &amp; Rain/Snow Line
-                </h2>
-                <Show when={props.onExplain}>
-                  <InfoHint
-                    label="Explain 850 hPa thermal profile, warm nose, and SLR"
-                    onClick={() => props.onExplain!()}
-                  />
-                </Show>
-              </div>
-              <p class="text-xs text-muted">
-                Surface °F vs. 850 hPa °F (dashed 32°F / 0°C freezing line) ·{" "}
-                {props.sourceModel ?? "NWP"}
-              </p>
-            </div>
+          <div class="flex items-center gap-2">
+            <Snowflake class="h-4 w-4 shrink-0 text-accent-bright" />
+            <h2 class="font-display text-lg font-semibold tracking-tight text-text">
+              Thermal Profile
+            </h2>
+            <Show when={props.onExplain}>
+              <InfoHint
+                label="Explain 850 hPa thermal profile and snow-to-liquid ratio"
+                onClick={() => props.onExplain!()}
+              />
+            </Show>
           </div>
           <Badge tone={pTypeInfo().tone}>{pTypeInfo().label}</Badge>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           <StatBox
-            label="Implied SLR"
+            label="Snow Ratio"
             value={
               props.winter?.estimatedSlr !== null && props.winter?.estimatedSlr !== undefined
                 ? `${props.winter.estimatedSlr}:1`
                 : "—"
             }
-            sub={
-              props.winter?.slrSource === "model-ratio"
-                ? "From model snow/QPF"
-                : props.winter?.slrSource === "thermal-estimate"
-                  ? "From 850 hPa profile"
-                  : "No snow signal"
-            }
+            sub={slrCharacter(props.winter?.estimatedSlr)}
           />
           <StatBox
             label="850 hPa Range"
@@ -116,31 +119,31 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
               props.winter?.minTemp850C !== undefined &&
               props.winter?.maxTemp850C !== null &&
               props.winter?.maxTemp850C !== undefined
-                ? `${props.winter.minTemp850C}° to ${props.winter.maxTemp850C}°C`
+                ? `${cToRoundedF(props.winter.minTemp850C)}° to ${cToRoundedF(props.winter.maxTemp850C)}°F`
                 : "—"
             }
-            sub="≤ -2°C supports snow"
+            sub="≤ 28°F supports snow"
           />
           <StatBox
-            label="Min Freezing Lvl"
+            label="Min Freezing Level"
             value={
               props.winter?.minFreezingLevelFt !== null &&
               props.winter?.minFreezingLevelFt !== undefined
                 ? `${props.winter.minFreezingLevelFt.toLocaleString()} ft`
                 : "—"
             }
-            sub="0 ft = freezing at sfc"
+            sub="0 ft = freezing at ground"
           />
           <StatBox
             label="Refreeze Risk"
             value={
               props.winter?.refreezeRisk === "high"
-                ? "HIGH"
+                ? "High"
                 : props.winter?.refreezeRisk === "watch"
-                  ? "WATCH"
+                  ? "Watch"
                   : "Low"
             }
-            sub={props.winter?.rainSnowLineRisk ? "Marginal boundary" : "Stable thermal"}
+            sub={props.winter?.rainSnowLineRisk ? "Marginal boundary" : "Stable profile"}
             accent={
               props.winter?.refreezeRisk === "high"
                 ? "text-rose-bright"
@@ -171,11 +174,15 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
             }
           >
             <WeatherSvgChart
-              ariaLabel="Vertical thermal profile chart"
+              ariaLabel="Thermal profile chart"
               labels={sampled().map((d) => d.label)}
               yUnit="°"
               height={220}
-              referenceLines={[{ value: 32, color: getChartTheme().amber, label: "32°F / 0°C" }]}
+              referenceLines={
+                showFreezingLine()
+                  ? [{ value: 32, color: getChartTheme().amber, label: "32°F" }]
+                  : undefined
+              }
               series={[
                 {
                   id: "sfc",

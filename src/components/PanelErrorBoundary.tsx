@@ -8,12 +8,12 @@ interface PanelErrorBoundaryProps extends ParentProps {
 export function PanelErrorBoundary(props: PanelErrorBoundaryProps) {
   return (
     <Errored
-      fallback={(err, reset) => (
+      fallback={(_err, reset) => (
         <section class="rounded-2xl bg-rose-soft p-5 text-xs text-rose-bright">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2 font-semibold">
-              <AlertTriangle class="h-4 w-4" />
-              <span>{props.title} failed to render</span>
+              <AlertTriangle class="h-4 w-4 shrink-0" />
+              <span>{props.title}</span>
             </div>
             <button
               type="button"
@@ -24,9 +24,7 @@ export function PanelErrorBoundary(props: PanelErrorBoundaryProps) {
               Retry
             </button>
           </div>
-          <p class="mt-2 font-mono text-[11px] opacity-85">
-            {err() instanceof Error ? (err() as Error).message : "Unexpected rendering error"}
-          </p>
+          <p class="mt-2 text-xs opacity-90">Couldn&apos;t load this section.</p>
         </section>
       )}
     >

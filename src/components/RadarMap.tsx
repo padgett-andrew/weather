@@ -34,6 +34,11 @@ export function RadarMap(props: RadarMapProps) {
 
   const safeIdx = () => (frames().length > 0 ? Math.min(frameIdx(), frames().length - 1) : 0);
   const activeFrame = () => frames()[safeIdx()];
+  const spcCategory = () => {
+    const raw = props.convective?.spcDay1Category?.trim();
+    return raw && raw.toUpperCase() !== "NONE" ? raw : null;
+  };
+  const reportCount = () => props.convective?.localStormReports.length ?? 0;
 
   return (
     <section class="space-y-4">
@@ -42,47 +47,63 @@ export function RadarMap(props: RadarMapProps) {
           <Radar class="mt-1 h-4 w-4 shrink-0 text-teal-bright" />
           <div>
             <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-              {props.location.nexradSite} NEXRAD Radar &amp; Convective Awareness
+              {props.location.nexradSite} Radar
             </h2>
-            <p class="text-xs text-muted">
-              IEM composite reflectivity loop · SPC Day 1:{" "}
-              <strong class="num font-semibold text-text">
-                {props.convective?.spcDay1Category ?? "—"}
-              </strong>{" "}
-              · {props.convective?.localStormReports.length ?? 0} LSRs (24h)
-            </p>
+            <Show when={spcCategory() || reportCount() > 0}>
+              <p class="text-xs text-muted">
+                <Show when={spcCategory()}>
+                  {(cat) => (
+                    <>
+                      SPC Day 1: <strong class="num font-semibold text-text">{cat()}</strong>
+                    </>
+                  )}
+                </Show>
+                <Show when={spcCategory() && reportCount() > 0}> · </Show>
+                <Show when={reportCount() > 0}>
+                  <span class="num">
+                    {reportCount()} storm {reportCount() === 1 ? "report" : "reports"} (24h)
+                  </span>
+                </Show>
+              </p>
+            </Show>
           </div>
         </div>
 
-        <div class="scroll-strip flex items-center gap-1.5 text-xs">
-          <LayerToggle
-            active={showRadar()}
-            label="NEXRAD"
-            onClick={() => setShowRadar((v) => !v)}
-          />
-          <LayerToggle
-            active={showSpc()}
-            label="SPC Day 1"
-            onClick={() => setShowSpc((v) => !v)}
-          />
-          <LayerToggle
-            active={showAlerts()}
-            label={`Alerts (${props.alerts.length})`}
-            onClick={() => setShowAlerts((v) => !v)}
-          />
-        </div>
+        <Show when={spcCategory() || props.alerts.length > 0}>
+          <div class="scroll-strip flex items-center gap-1.5 text-xs">
+            <LayerToggle
+              active={showRadar()}
+              label="Radar"
+              onClick={() => setShowRadar((v) => !v)}
+            />
+            <Show when={spcCategory()}>
+              <LayerToggle
+                active={showSpc()}
+                label="SPC Day 1"
+                onClick={() => setShowSpc((v) => !v)}
+              />
+            </Show>
+            <Show when={props.alerts.length > 0}>
+              <LayerToggle
+                active={showAlerts()}
+                label={`Alerts (${props.alerts.length})`}
+                onClick={() => setShowAlerts((v) => !v)}
+              />
+            </Show>
+          </div>
+        </Show>
       </div>
 
       <div class="-mx-4 overflow-hidden sm:mx-0 sm:rounded-2xl">
         <Loading
           fallback={
-            <div role="status" aria-label="Loading NEXRAD radar" class="relative h-80 w-full sm:h-96">
+            <div role="status" aria-label="Loading radar" class="relative h-80 w-full sm:h-96">
               <Skeleton class="h-full w-full rounded-none sm:rounded-2xl" />
               <span
                 aria-hidden="true"
                 class="pointer-events-none absolute inset-0 flex items-center justify-center text-xs font-medium text-muted"
               >
-                Loading NEXRAD radar…
+                Loading radar…
               </span>
             </div>
           }
@@ -140,7 +161,7 @@ export function RadarMap(props: RadarMapProps) {
       <Show when={props.convective && props.convective.localStormReports.length > 0}>
         <div class="border-t border-border/60 pt-4">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Recent Local Storm Reports (24h, 100 mi radius)
+            Storm Reports (24h)
           </div>
           <ul class="mt-2 max-h-40 divide-y divide-border/50 overflow-y-auto text-xs text-text-secondary">
             <For each={props.convective!.localStormReports.slice(0, 8)}>

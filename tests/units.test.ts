@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatClockTime } from "@/lib/types/dashboard";
 import {
   cToF,
   cmToIn,
@@ -34,5 +35,14 @@ describe("unit conversions preserve null vs zero", () => {
     expect(paToHpa(101325)).toBe(1013.3);
     expect(mToFt(1000)).toBe(3281);
     expect(mToFt(null)).toBeNull();
+  });
+
+  it("formats clock times using the provided location timezone", () => {
+    const iso = "2026-07-15T18:00:00Z";
+    const pacific = formatClockTime(iso, "America/Los_Angeles");
+    const eastern = formatClockTime(iso, "America/New_York");
+    expect(pacific).toContain("11:00 AM");
+    expect(eastern).toContain("2:00 PM");
+    expect(formatClockTime(null, "America/Denver")).toBe("—");
   });
 });

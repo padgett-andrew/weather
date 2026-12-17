@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
-import { AlertCircle, Loader2, MessageSquare, Send, Sparkles } from "@/components/ui/Icons";
+import { AlertCircle, Loader2, Send, Sparkles } from "@/components/ui/Icons";
 import { Badge } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import type {
@@ -35,9 +35,10 @@ const DEFAULT_PROMPTS = [
   "Where do HRRR, NBM, GFS, and ECMWF disagree most?",
 ];
 
+const FRIENDLY_AI_ERROR = "AI briefing is temporarily unavailable.";
+
 export function AiInterpreter(props: AiInterpreterProps) {
   const [briefing, setBriefing] = createSignal<AiBriefing | null>(null);
-  const [modelUsed, setModelUsed] = createSignal<string | null>(null);
   const [briefingLoading, setBriefingLoading] = createSignal(false);
   const [qaLoading, setQaLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
@@ -81,19 +82,14 @@ export function AiInterpreter(props: AiInterpreterProps) {
       });
       const data = (await res.json()) as {
         briefing?: AiBriefing;
-        model?: string;
-        error?: string;
       };
       if (!res.ok || !data.briefing) {
-        setError(data.error ?? `Request failed (HTTP ${res.status})`);
+        setError(FRIENDLY_AI_ERROR);
       } else {
         setBriefing(data.briefing);
-        setModelUsed(data.model ?? null);
       }
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Network error while contacting AI interpreter."
-      );
+    } catch {
+      setError(FRIENDLY_AI_ERROR);
     } finally {
       setBriefingLoading(false);
     }
@@ -124,17 +120,14 @@ export function AiInterpreter(props: AiInterpreterProps) {
       });
       const data = (await res.json()) as {
         answer?: string;
-        model?: string;
-        error?: string;
       };
       if (!res.ok || !data.answer) {
-        setError(data.error ?? `Request failed (HTTP ${res.status})`);
+        setError(FRIENDLY_AI_ERROR);
       } else {
         setHistory([...nextHistory, { role: "assistant", text: data.answer }]);
-        if (data.model) setModelUsed(data.model);
       }
     } catch {
-      setError("Network error while asking follow-up question.");
+      setError(FRIENDLY_AI_ERROR);
     } finally {
       setQaLoading(false);
     }
@@ -152,18 +145,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
           <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-violet-soft text-violet-bright">
             <Sparkles class="h-4 w-4" />
           </div>
-          <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-                AI Meteorologist Briefing &amp; Q&amp;A
-              </h2>
-              <Show when={modelUsed()}>{(m) => <Badge tone="violet">{m()}</Badge>}</Show>
-            </div>
-            <p class="text-xs text-muted">
-              On-demand Gemini synthesis across live METARs, 100+ ensemble members, thermal profile,
-              and NWS {props.location.nwsOffice} AFD
-            </p>
-          </div>
+          <h2 class="font-display text-lg font-semibold tracking-tight text-text">Forecast Q&amp;A</h2>
         </div>
 
         <button
@@ -177,12 +159,12 @@ export function AiInterpreter(props: AiInterpreterProps) {
             fallback={
               <>
                 <Sparkles class="h-3.5 w-3.5" />
-                {briefing() ? "Regenerate Briefing" : "Generate AI Deep-Dive"}
+                {briefing() ? "Refresh" : "Summarize forecast"}
               </>
             }
           >
             <Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
-            Interpreting…
+            Summarizing…
           </Show>
         </button>
       </div>
@@ -201,7 +183,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
           <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
             <BriefingBlock title="Bottom Line" body={b().bottomLine} tone="accent" />
             <BriefingBlock
-              title="Confidence & Boom/Bust"
+              title="Confidence & Spread"
               body={b().confidenceAndSpread}
               tone="teal"
             />
@@ -212,11 +194,6 @@ export function AiInterpreter(props: AiInterpreterProps) {
       </Show>
 
       <div class="mt-5 space-y-3">
-        <div class="flex items-center gap-1.5 text-xs font-medium text-muted">
-          <MessageSquare class="h-3.5 w-3.5" />
-          <span>Ask about this data</span>
-        </div>
-
         <div class="scroll-strip flex items-center gap-2">
           <For each={chips()}>
             {(chip) => (
@@ -243,9 +220,6 @@ export function AiInterpreter(props: AiInterpreterProps) {
                       : "mr-8 whitespace-pre-line bg-surface-calm text-text-secondary"
                   }`}
                 >
-                  <span class="mr-1.5 text-[10px] font-semibold uppercase tracking-wider opacity-75">
-                    {turn.role === "user" ? "You:" : "AI Met:"}
-                  </span>
                   {turn.text}
                 </div>
               )}
@@ -253,7 +227,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
             <Show when={qaLoading()}>
               <div class="flex items-center gap-2 px-3 py-1 text-xs text-muted">
                 <Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none text-accent-bright" />
-                Analyzing live meteorological data…
+                Thinking…
               </div>
             </Show>
           </div>

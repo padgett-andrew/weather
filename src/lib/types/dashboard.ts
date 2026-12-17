@@ -107,14 +107,25 @@ export function formatShortHour(iso: string): string {
   return `${Number(month)}/${Number(day)} ${h12}${ampm}`;
 }
 
-export function formatClockTime(iso: string | null | undefined): string {
+export function formatClockTime(
+  iso: string | null | undefined,
+  timeZone = "America/Chicago"
+): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "America/Chicago",
-    timeZoneName: "short",
-  });
+  try {
+    return d.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+      timeZoneName: "short",
+    });
+  } catch {
+    return d.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    });
+  }
 }

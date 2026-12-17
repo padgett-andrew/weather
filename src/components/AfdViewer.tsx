@@ -1,54 +1,62 @@
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { FileText } from "@/components/ui/Icons";
-import { Badge, InfoHint, Skeleton } from "@/components/ui/Primitives";
+import { InfoHint, Skeleton } from "@/components/ui/Primitives";
 import { formatClockTime } from "@/lib/types/dashboard";
 import type { ParsedAfd } from "@/services/afd-parser";
 
 interface AfdViewerProps {
   readonly nwsOffice?: string;
   readonly afd: ParsedAfd | null;
+  readonly timeZone?: string;
   readonly loading: boolean;
   readonly onExplain?: () => void;
 }
 
-type AfdTab = "keyMessages" | "shortTerm" | "longTerm" | "aviation" | "raw";
+type AfdTab = "keyMessages" | "shortTerm" | "discussion" | "longTerm" | "aviation" | "raw";
 
-const TABS: readonly { readonly id: AfdTab; readonly label: string }[] = [
-  { id: "keyMessages", label: "Key Messages" },
-  { id: "shortTerm", label: "Short Term" },
-  { id: "longTerm", label: "Long Term" },
-  { id: "aviation", label: "Aviation" },
-  { id: "raw", label: "Full AFD" },
-];
+interface VisibleTab {
+  readonly id: AfdTab;
+  readonly label: string;
+  readonly text: string;
+}
 
 export function AfdViewer(props: AfdViewerProps) {
-  const [tab, setTab] = createSignal<AfdTab>("keyMessages");
+  const [selectedTab, setSelectedTab] = createSignal<AfdTab>("keyMessages");
   const [expanded, setExpanded] = createSignal(false);
   const office = () => props.nwsOffice ?? "MPX";
 
-  const getTabText = (): string => {
+  const visibleTabs = createMemo<VisibleTab[]>(() => {
     const afd = props.afd;
-    if (!afd) {
-      return `NWS ${office()} Area Forecast Discussion is temporarily unavailable.`;
+    if (!afd) return [];
+    const tabs: VisibleTab[] = [];
+    if (afd.keyMessages?.trim()) {
+      tabs.push({ id: "keyMessages", label: "Key Messages", text: afd.keyMessages });
     }
-    const current = tab();
-    if (current === "raw") return afd.rawText;
-    if (current === "keyMessages") {
-      return (
-        afd.keyMessages ??
-        afd.discussion ??
-        afd.shortTerm ??
-        "No Key Messages section in latest AFD."
-      );
+    if (afd.shortTerm?.trim()) {
+      tabs.push({ id: "shortTerm", label: "Short Term", text: afd.shortTerm });
+    } else if (afd.discussion?.trim()) {
+      tabs.push({ id: "discussion", label: "Discussion", text: afd.discussion });
     }
-    if (current === "shortTerm") {
-      return afd.shortTerm ?? afd.discussion ?? "No Short Term section in latest AFD.";
+    if (afd.longTerm?.trim()) {
+      tabs.push({ id: "longTerm", label: "Long Term", text: afd.longTerm });
     }
-    if (current === "longTerm") {
-      return afd.longTerm ?? "No Long Term section in latest AFD.";
+    if (afd.aviation?.trim()) {
+      tabs.push({ id: "aviation", label: "Aviation", text: afd.aviation });
     }
-    return afd.aviation ?? "No Aviation section in latest AFD.";
-  };
+    if (afd.rawText.trim()) {
+      tabs.push({ id: "raw", label: "Full AFD", text: afd.rawText });
+    }
+    return tabs;
+  });
+
+  const activeTab = createMemo<VisibleTab | null>(() => {
+    const tabs = visibleTabs();
+    if (tabs.length === 0) return null;
+    return tabs.find((t) => t.id === selectedTab()) ?? tabs[0] ?? null;
+  });
+
+  const displayText = () =>
+    activeTab()?.text ?? `NWS ${office()} Area Forecast Discussion is temporarily unavailable.`;
 
   return (
     <Show
@@ -57,14 +65,14 @@ export function AfdViewer(props: AfdViewerProps) {
         <section
           role="status"
           aria-label="Loading NWS Area Forecast Discussion"
-          class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
+          class="space-y-4"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <Skeleton class="h-6 w-60 max-w-full rounded-lg" />
-            <Skeleton class="h-6 w-32 rounded-full" />
+            <Skeleton class="h-5 w-28 rounded-full" />
           </div>
           <div class="scroll-strip flex items-center gap-1.5 pb-1">
-            <For each={[0, 1, 2, 3, 4]}>
+            <For each={[0, 1, 2, 3]}>
               {() => <Skeleton class="h-9 w-24 shrink-0 rounded-full" />}
             </For>
           </div>
@@ -72,7 +80,7 @@ export function AfdViewer(props: AfdViewerProps) {
         </section>
       }
     >
-      <section class="flex flex-col border-t border-border/60 pt-7 sm:pt-8">
+      <section class="flex flex-col">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <FileText class="h-4 w-4 text-sage-bright" />
@@ -89,50 +97,49 @@ export function AfdViewer(props: AfdViewerProps) {
 
           <Show when={props.afd}>
             {(afd) => (
-              <div class="num flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                <span>Issued {formatClockTime(afd().issuedAt)}</span>
-                <Show when={afd().forecaster}>
-                  {(f) => <Badge tone="sage">Forecaster: {f()}</Badge>}
-                </Show>
-              </div>
+              <span class="num text-[11px] text-muted">
+                Issued {formatClockTime(afd().issuedAt, props.timeZone)}
+              </span>
             )}
           </Show>
         </div>
 
-        <div class="scroll-strip mt-3 flex items-center gap-1.5 pb-1">
-          <For each={TABS}>
-            {(t) => (
-              <button
-                type="button"
-                onClick={() => {
-                  setTab(t.id);
-                  setExpanded(false);
-                }}
-                class={`min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
-                  tab() === t.id
-                    ? "bg-sage-soft text-sage-bright"
-                    : "bg-surface-calm text-muted hover:text-text"
-                }`}
-              >
-                {t.label}
-              </button>
-            )}
-          </For>
-        </div>
+        <Show when={visibleTabs().length > 0}>
+          <div class="scroll-strip mt-3 flex items-center gap-1.5 pb-1">
+            <For each={visibleTabs()}>
+              {(t) => (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTab(t.id);
+                    setExpanded(false);
+                  }}
+                  class={`min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
+                    activeTab()?.id === t.id
+                      ? "bg-sage-soft text-sage-bright"
+                      : "bg-surface-calm text-muted hover:text-text"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
 
         <div
           class={`mt-3.5 text-[13px] leading-relaxed text-text-secondary ${
             expanded() ? "" : "max-h-96 overflow-hidden"
           } ${
-            tab() === "raw"
+            activeTab()?.id === "raw"
               ? "overflow-x-auto whitespace-pre-wrap font-mono text-xs"
               : "whitespace-pre-line"
           }`}
         >
-          {getTabText()}
+          {displayText()}
         </div>
 
-        <Show when={getTabText().length > 650}>
+        <Show when={displayText().length > 650}>
           <div class="mt-3">
             <button
               type="button"

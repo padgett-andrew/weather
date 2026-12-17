@@ -1,5 +1,4 @@
-import { createSignal, Show } from "solid-js";
-import { BookOpen, ChevronDown, ChevronUp } from "@/components/ui/Icons";
+import { Show } from "solid-js";
 import { Badge } from "@/components/ui/Primitives";
 import { Sheet } from "@/components/ui/Sheet";
 import type { MeteorologyExplainer } from "@/lib/explainers";
@@ -10,16 +9,11 @@ interface ExplainerSheetProps {
 }
 
 export function ExplainerSheet(props: ExplainerSheetProps) {
-  const [showRef, setShowRef] = createSignal(false);
-
   return (
     <Sheet
       open={Boolean(props.explainer)}
-      onClose={() => {
-        setShowRef(false);
-        props.onClose();
-      }}
-      title={props.explainer?.title ?? "Meteorology Context"}
+      onClose={props.onClose}
+      title={props.explainer?.title ?? "Forecast Context"}
       subtitle={props.explainer?.category}
     >
       <Show when={props.explainer}>
@@ -41,27 +35,6 @@ export function ExplainerSheet(props: ExplainerSheetProps) {
             <SectionBlock heading="What it is" body={exp().whatItIs} />
             <SectionBlock heading="How today reads" body={exp().howTodayReads} />
             <SectionBlock heading="Why it matters" body={exp().whyItMatters} />
-
-            <div class="border-t border-border/60 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowRef((v) => !v)}
-                class="flex min-h-[44px] w-full cursor-pointer items-center justify-between text-xs font-medium text-muted transition hover:text-text"
-              >
-                <span class="inline-flex items-center gap-1.5">
-                  <BookOpen class="h-3.5 w-3.5 text-accent-bright" />
-                  Meteorological reference
-                </span>
-                <Show when={showRef()} fallback={<ChevronDown class="h-3.5 w-3.5" />}>
-                  <ChevronUp class="h-3.5 w-3.5" />
-                </Show>
-              </button>
-              <Show when={showRef()}>
-                <p class="tonal-tile mt-1 px-3.5 py-2.5 text-xs leading-relaxed text-text-secondary">
-                  {exp().reference}
-                </p>
-              </Show>
-            </div>
           </div>
         )}
       </Show>

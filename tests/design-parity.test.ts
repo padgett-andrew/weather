@@ -70,10 +70,9 @@ describe("@apadgett/design v1.4.0 parity, skeletons, motion & mobile ergonomics"
     expect(offenders).toEqual([]);
   });
 
-  it("uses borderless v1.4.0 <Skeleton> with accessible loading status across all 9 loading components", () => {
+  it("uses borderless v1.4.0 <Skeleton> with accessible loading status across all 8 loading components", () => {
     const loadingComponents = [
       "TodayHeroCard.tsx",
-      "WhyForecastCard.tsx",
       "TenDayForecast.tsx",
       "MetroStrip.tsx",
       "EnsembleChart.tsx",
@@ -115,7 +114,7 @@ describe("@apadgett/design v1.4.0 parity, skeletons, motion & mobile ergonomics"
       });
     }
 
-    expect(spinLines.length).toBeGreaterThanOrEqual(4);
+    expect(spinLines.length).toBeGreaterThanOrEqual(3);
     expect(unguarded).toEqual([]);
   });
 
@@ -228,8 +227,36 @@ describe("@apadgett/design v1.4.0 parity, skeletons, motion & mobile ergonomics"
 
     const hero = fs.readFileSync(path.join(componentsDir, "TodayHeroCard.tsx"), "utf8");
     expect(hero).toMatch(/transition-all duration-500 motion-reduce:transition-none/);
+  });
 
-    const whyCard = fs.readFileSync(path.join(componentsDir, "WhyForecastCard.tsx"), "utf8");
-    expect(whyCard).toMatch(/transition-all duration-500 motion-reduce:transition-none/);
+  it("keeps UI components and explainers free of leaked jargon, citations, and removed duplicate cards", () => {
+    expect(fs.existsSync(path.join(componentsDir, "WhyForecastCard.tsx"))).toBe(false);
+    expect(fs.existsSync(path.join(componentsDir, "DeterministicBriefingCard.tsx"))).toBe(false);
+
+    const uiFiles = [
+      ...walkFiles(componentsDir, new Set([".tsx"])),
+      path.join(srcDir, "lib", "explainers.ts"),
+    ];
+    const forbidden = [
+      "Warm Midnight / Alabaster Light",
+      "Liquid QPF (×100)",
+      "% scale",
+      "Instant Deterministic Synthesis",
+      "Joslyn & Savelli",
+      "Magnus-Tetens",
+      "Bourgouin",
+      "Partial upstream data:",
+      "NWP upstream rate-limited",
+      "IEM composite reflectivity loop",
+    ];
+
+    for (const file of uiFiles) {
+      const source = fs.readFileSync(file, "utf8");
+      for (const phrase of forbidden) {
+        expect(source, `${path.relative(rootDir, file)} should not contain "${phrase}"`).not.toContain(
+          phrase
+        );
+      }
+    }
   });
 });

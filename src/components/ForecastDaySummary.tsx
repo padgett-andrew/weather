@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { Cloud, Droplets, Sun, Sunrise, Sunset, Wind } from "@/components/ui/Icons";
+import { Cloud, Droplets, Sunrise, Sunset, Wind } from "@/components/ui/Icons";
 import type { DailyForecastPoint } from "@/providers/open-meteo/forecast";
 import { degToCompass16, formatDayLabel, formatLocalTimeHm } from "@/services/forecast-utils";
 import { describeWmoCode } from "@/services/wmo-codes";
@@ -54,7 +54,7 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
             (props.day.snowfallSumIn ?? 0) >= 0.1
               ? `${props.day.snowfallSumIn?.toFixed(1)}" snow`
               : props.day.precipSumIn !== null
-                ? `${props.day.precipSumIn.toFixed(2)}" QPF`
+                ? `${props.day.precipSumIn.toFixed(2)}" precip`
                 : "—"
           }
         />
@@ -81,7 +81,6 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
           sub={props.day.uvIndexMax !== null ? `UV ${props.day.uvIndexMax.toFixed(1)}` : "UV —"}
         />
         <DetailStat
-          icon={<Sun class="h-3 w-3 text-amber-bright" />}
           label="Daylight"
           value={formatLocalTimeHm(props.day.sunrise)}
           sub={`Set ${formatLocalTimeHm(props.day.sunset)}`}
@@ -94,7 +93,7 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
 }
 
 function DetailStat(props: {
-  readonly icon: JSX.Element;
+  readonly icon?: JSX.Element;
   readonly label: string;
   readonly value: string;
   readonly sub: string;

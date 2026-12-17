@@ -20,7 +20,7 @@ export function ClimateStrip(props: ClimateStripProps) {
     <Show when={climate() && (hasNormals() || hasRecords())}>
       <div class="num flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border/60 pt-4 text-xs text-muted">
         <span class="font-medium text-text-secondary">
-          {climate()!.dateLabel} Climatology ({climate()!.stationId})
+          {climate()!.dateLabel} Averages &amp; Records
         </span>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Show when={hasNormals()}>

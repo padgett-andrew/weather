@@ -20,6 +20,7 @@ export interface ChartSeries {
   readonly strokeWidth?: number;
   readonly fillOpacity?: number;
   readonly unit?: string;
+  readonly formatValue?: (value: number, index: number) => string;
 }
 
 export interface ChartBand {
@@ -28,12 +29,14 @@ export interface ChartBand {
   readonly lower: readonly (number | null)[];
   readonly upper: readonly (number | null)[];
   readonly opacity?: number;
+  readonly showInLegend?: boolean;
 }
 
 export interface ReferenceLineSpec {
   readonly value: number;
   readonly color: string;
   readonly label?: string;
+  readonly includeInBounds?: boolean;
 }
 
 export interface WeatherSvgChartProps {
@@ -76,7 +79,9 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
       for (const v of props.band.upper) if (typeof v === "number" && Number.isFinite(v)) nums.push(v);
     }
     if (props.referenceLines) {
-      for (const r of props.referenceLines) nums.push(r.value);
+      for (const r of props.referenceLines) {
+        if (r.includeInBounds !== false) nums.push(r.value);
+      }
     }
     let min = props.yMin ?? (nums.length ? Math.min(...nums) : 0);
     let max = props.yMax ?? (nums.length ? Math.max(...nums) : 10);
@@ -166,7 +171,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
                   </span>
                 )}
               </For>
-              <Show when={props.band}>
+              <Show when={props.band && props.band.showInLegend !== false ? props.band : null}>
                 {(b) => (
                   <span class="inline-flex items-center gap-1.5">
                     <span
@@ -200,7 +205,9 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
                             />
                             <span class="truncate">{s.label}</span>
                             <strong class="font-semibold text-text">
-                              {formatReadoutValue(v()!, s.unit ?? props.yUnit ?? "", chartBox.isCompact())}
+                              {s.formatValue
+                                ? s.formatValue(v()!, idx())
+                                : formatReadoutValue(v()!, s.unit ?? props.yUnit ?? "", chartBox.isCompact())}
                             </strong>
                           </span>
                         </Show>
@@ -272,36 +279,42 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
           {(lines) => (
             <For each={lines()}>
               {(refLine) => {
+                const inBounds = () => {
+                  const { min, max } = bounds();
+                  return refLine.value >= min && refLine.value <= max;
+                };
                 const y = () => yAt(refLine.value);
                 return (
-                  <g>
-                    <line
-                      x1={pad().left}
-                      x2={width() - pad().right}
-                      y1={y()}
-                      y2={y()}
-                      stroke={refLine.color}
-                      stroke-dasharray="4 4"
-                      stroke-width="1.2"
-                      opacity="0.85"
-                    />
-                    <Show when={refLine.label}>
-                      <text
-                        x={width() - pad().right - 2}
-                        y={y() - 5}
-                        text-anchor="end"
-                        fill={refLine.color}
-                        stroke="var(--pd-color-bg)"
-                        stroke-width="3"
-                        paint-order="stroke"
-                        stroke-linejoin="round"
-                        font-size="12"
-                        font-weight="600"
-                      >
-                        {refLine.label}
-                      </text>
-                    </Show>
-                  </g>
+                  <Show when={inBounds()}>
+                    <g>
+                      <line
+                        x1={pad().left}
+                        x2={width() - pad().right}
+                        y1={y()}
+                        y2={y()}
+                        stroke={refLine.color}
+                        stroke-dasharray="4 4"
+                        stroke-width="1.2"
+                        opacity="0.85"
+                      />
+                      <Show when={refLine.label}>
+                        <text
+                          x={width() - pad().right - 2}
+                          y={y() - 5}
+                          text-anchor="end"
+                          fill={refLine.color}
+                          stroke="var(--pd-color-bg)"
+                          stroke-width="3"
+                          paint-order="stroke"
+                          stroke-linejoin="round"
+                          font-size="12"
+                          font-weight="600"
+                        >
+                          {refLine.label}
+                        </text>
+                      </Show>
+                    </g>
+                  </Show>
                 );
               }}
             </For>

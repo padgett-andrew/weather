@@ -3,6 +3,7 @@ import {
   analyzeWinterReality,
   classifyPType,
   estimateSlrFrom850Temp,
+  shouldShowThermalProfile,
 } from "@/services/winter-metrics";
 
 describe("winter thermal profile & SLR analysis", () => {
@@ -38,5 +39,30 @@ describe("winter thermal profile & SLR analysis", () => {
     expect(summary.refreezeReason).toContain("black-ice / refreeze");
     expect(summary.minTemp850C).toBe(-10);
     expect(summary.minFreezingLevelFt).toBe(0);
+    expect(shouldShowThermalProfile(summary)).toBe(true);
+  });
+
+  it("hides thermal profile on warm dry days and shows it when near-freezing", () => {
+    expect(shouldShowThermalProfile(null)).toBe(false);
+
+    const warmSummer = analyzeWinterReality({
+      times: ["2026-07-15T12:00", "2026-07-15T13:00"],
+      temp2mC: [29, 30],
+      temp850C: [16, 17],
+      freezingLevelM: [4200, 4300],
+      precipMm: [0, 0],
+      snowfallCm: [0, 0],
+    });
+    expect(shouldShowThermalProfile(warmSummer)).toBe(false);
+
+    const chillySpring = analyzeWinterReality({
+      times: ["2026-04-05T12:00", "2026-04-05T13:00"],
+      temp2mC: [8, 9],
+      temp850C: [1.5, 2.5],
+      freezingLevelM: [2500, 2600],
+      precipMm: [0, 0],
+      snowfallCm: [0, 0],
+    });
+    expect(shouldShowThermalProfile(chillySpring)).toBe(true);
   });
 });

@@ -51,20 +51,24 @@ export function ModelComparison(props: ModelComparisonProps) {
     }));
   });
 
+  const hasSnow = createMemo(() =>
+    (props.modelsData?.models ?? []).some((m) => (m.snow24hIn ?? 0) > 0 || (m.snow48hIn ?? 0) > 0)
+  );
+  const hasCape = createMemo(() =>
+    (props.modelsData?.models ?? []).some((m) => (m.peakCape24hJKg ?? 0) >= 100)
+  );
+
   return (
     <Show
       when={!(props.loading && !props.modelsData)}
       fallback={
         <section
           role="status"
-          aria-label="Loading multi-model guidance comparison"
+          aria-label="Loading model comparison"
           class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
         >
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="space-y-1.5">
-              <Skeleton class="h-6 w-56 max-w-full rounded-lg" />
-              <Skeleton variant="text" class="w-64 max-w-full" />
-            </div>
+            <Skeleton class="h-6 w-44 max-w-full rounded-lg" />
             <Skeleton class="h-9 w-44 rounded-full" />
           </div>
           <div class="space-y-2">
@@ -78,24 +82,17 @@ export function ModelComparison(props: ModelComparisonProps) {
     >
       <section class="space-y-4 border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-start gap-2">
-            <GitCompare class="mt-1 h-4 w-4 shrink-0 text-violet-bright" />
-            <div>
-              <div class="flex items-center gap-1.5">
-                <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-                  Multi-Model Guidance Comparison
-                </h2>
-                <Show when={props.onExplain}>
-                  <InfoHint
-                    label="How NBM, HRRR, GFS, ECMWF, and ICON differ"
-                    onClick={() => props.onExplain!()}
-                  />
-                </Show>
-              </div>
-              <p class="text-xs text-muted">
-                NOAA NBM · HRRR · GFS · ECMWF IFS · ICON side-by-side
-              </p>
-            </div>
+          <div class="flex items-center gap-2">
+            <GitCompare class="h-4 w-4 shrink-0 text-violet-bright" />
+            <h2 class="font-display text-lg font-semibold tracking-tight text-text">
+              Model Comparison
+            </h2>
+            <Show when={props.onExplain}>
+              <InfoHint
+                label="How NBM, HRRR, GFS, ECMWF, and ICON differ"
+                onClick={() => props.onExplain!()}
+              />
+            </Show>
           </div>
 
           <SegmentedControl
@@ -104,7 +101,7 @@ export function ModelComparison(props: ModelComparisonProps) {
             ariaLabel="Model comparison metric"
             options={[
               { value: "temp", label: "Temp (°F)" },
-              { value: "precip", label: "Hourly QPF (in)" },
+              { value: "precip", label: "Hourly Precip (in)" },
             ]}
           />
         </div>
@@ -123,7 +120,7 @@ export function ModelComparison(props: ModelComparisonProps) {
                     <span class="truncate">{m.label}</span>
                     <Show when={m.status === "degraded"}>
                       <Badge tone="amber" class="px-1.5 py-0 text-[10px]">
-                        off
+                        N/A
                       </Badge>
                     </Show>
                   </div>
@@ -137,30 +134,36 @@ export function ModelComparison(props: ModelComparisonProps) {
                 </div>
                 <div class="shrink-0 text-right">
                   <div class="font-semibold text-text">
-                    {m.qpf24hIn !== null ? `${m.qpf24hIn.toFixed(2)}" QPF` : "—"}
+                    {m.qpf24hIn !== null ? `${m.qpf24hIn.toFixed(2)}" precip` : "—"}
                   </div>
-                  <div class="text-[11px] text-teal-bright">
-                    {m.snow24hIn !== null ? `${m.snow24hIn.toFixed(1)}" snow` : "—"}
-                  </div>
+                  <Show when={hasSnow()}>
+                    <div class="text-[11px] text-teal-bright">
+                      {m.snow24hIn !== null ? `${m.snow24hIn.toFixed(1)}" snow` : "—"}
+                    </div>
+                  </Show>
                 </div>
               </div>
             )}
           </For>
         </div>
 
-        {/* Tablet & Desktop full 8-column matrix */}
+        {/* Tablet & Desktop comparison matrix */}
         <div class="hidden overflow-x-auto sm:block">
           <table class="num w-full text-left text-xs">
             <thead>
               <tr class="border-b border-border/60 text-[11px] uppercase tracking-wide text-muted">
                 <th class="pb-2 pr-3 font-medium">Model</th>
-                <th class="px-2 pb-2 text-right font-medium">24h QPF</th>
-                <th class="px-2 pb-2 text-right font-medium">48h QPF</th>
-                <th class="px-2 pb-2 text-right font-medium">24h Snow</th>
-                <th class="px-2 pb-2 text-right font-medium">48h Snow</th>
+                <th class="px-2 pb-2 text-right font-medium">24h Precip</th>
+                <th class="px-2 pb-2 text-right font-medium">48h Precip</th>
+                <Show when={hasSnow()}>
+                  <th class="px-2 pb-2 text-right font-medium">24h Snow</th>
+                  <th class="px-2 pb-2 text-right font-medium">48h Snow</th>
+                </Show>
                 <th class="px-2 pb-2 text-right font-medium">24h Min/Max</th>
                 <th class="px-2 pb-2 text-right font-medium">Max Gust</th>
-                <th class="pb-2 pl-2 text-right font-medium">Peak CAPE</th>
+                <Show when={hasCape()}>
+                  <th class="pb-2 pl-2 text-right font-medium">Peak CAPE</th>
+                </Show>
               </tr>
             </thead>
             <tbody class="divide-y divide-border/50">
@@ -176,7 +179,7 @@ export function ModelComparison(props: ModelComparisonProps) {
                         {m.label}
                         <Show when={m.status === "degraded"}>
                           <Badge tone="amber" class="px-1.5 py-0 text-[10px]">
-                            off
+                            N/A
                           </Badge>
                         </Show>
                       </span>
@@ -187,12 +190,14 @@ export function ModelComparison(props: ModelComparisonProps) {
                     <td class="px-2 py-2.5 text-right text-text-secondary">
                       {m.qpf48hIn !== null ? `${m.qpf48hIn.toFixed(2)}"` : "—"}
                     </td>
-                    <td class="px-2 py-2.5 text-right text-teal-bright">
-                      {m.snow24hIn !== null ? `${m.snow24hIn.toFixed(1)}"` : "—"}
-                    </td>
-                    <td class="px-2 py-2.5 text-right text-teal">
-                      {m.snow48hIn !== null ? `${m.snow48hIn.toFixed(1)}"` : "—"}
-                    </td>
+                    <Show when={hasSnow()}>
+                      <td class="px-2 py-2.5 text-right text-teal-bright">
+                        {m.snow24hIn !== null ? `${m.snow24hIn.toFixed(1)}"` : "—"}
+                      </td>
+                      <td class="px-2 py-2.5 text-right text-teal">
+                        {m.snow48hIn !== null ? `${m.snow48hIn.toFixed(1)}"` : "—"}
+                      </td>
+                    </Show>
                     <td class="px-2 py-2.5 text-right text-text-secondary">
                       {m.minTemp24hF !== null && m.maxTemp24hF !== null
                         ? `${Math.round(m.minTemp24hF)}° / ${Math.round(m.maxTemp24hF)}°`
@@ -201,9 +206,11 @@ export function ModelComparison(props: ModelComparisonProps) {
                     <td class="px-2 py-2.5 text-right text-amber-bright">
                       {m.maxGust24hMph !== null ? `${Math.round(m.maxGust24hMph)} mph` : "—"}
                     </td>
-                    <td class="py-2.5 pl-2 text-right text-text-secondary">
-                      {m.peakCape24hJKg !== null ? `${m.peakCape24hJKg}` : "—"}
-                    </td>
+                    <Show when={hasCape()}>
+                      <td class="py-2.5 pl-2 text-right text-text-secondary">
+                        {m.peakCape24hJKg !== null ? `${m.peakCape24hJKg}` : "—"}
+                      </td>
+                    </Show>
                   </tr>
                 )}
               </For>
@@ -214,7 +221,7 @@ export function ModelComparison(props: ModelComparisonProps) {
         <Show when={labels().length > 0 && series().length > 0}>
           <div>
             <WeatherSvgChart
-              ariaLabel="Multi-model guidance comparison chart"
+              ariaLabel="Model comparison chart"
               labels={labels()}
               series={series()}
               yUnit={chartVar() === "temp" ? "°" : '"'}

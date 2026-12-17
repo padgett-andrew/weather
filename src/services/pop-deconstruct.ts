@@ -155,7 +155,7 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
     return {
       storyType: "boom-or-bust-miss",
       headline: "Low-probability, high-impact track uncertainty",
-      detail: `${agreement}% of members hit MSP, but wet members average ${condMedian.toFixed(2)}" (P90 ${condP90?.toFixed(2) ?? "—"}"): a storm track shift could mean either a miss or a solid soaking.`,
+      detail: `${agreement}% of members hit the area, but wet members average ${condMedian.toFixed(2)}" (P90 ${condP90?.toFixed(2) ?? "—"}"): a storm track shift could mean either a miss or a solid soaking.`,
       regime,
       convectiveSharePct,
       peakCapeJKg,

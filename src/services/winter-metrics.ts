@@ -210,3 +210,31 @@ export function analyzeWinterReality(
     hourly,
   };
 }
+
+/**
+ * Returns true when vertical thermal profile / winter signals are relevant
+ * (near-freezing column aloft or surface, low freezing level, snow, or refreeze risk).
+ */
+export function shouldShowThermalProfile(
+  winter: WinterRealitySummary | null
+): boolean {
+  if (!winter) return false;
+  if (winter.minFreezingLevelFt !== null && winter.minFreezingLevelFt <= 6000) {
+    return true;
+  }
+  if (winter.minTemp850C !== null && winter.minTemp850C <= 2) {
+    return true;
+  }
+  if (winter.estimatedSlr !== null || winter.rainSnowLineRisk || winter.refreezeRisk !== "none") {
+    return true;
+  }
+  if (
+    winter.dominantPType === "all-snow" ||
+    winter.dominantPType === "mixed-rain-snow" ||
+    winter.dominantPType === "freezing-rain-risk"
+  ) {
+    return true;
+  }
+  return winter.hourly.some((h) => (h.snowIn ?? 0) > 0);
+}
+

@@ -38,6 +38,8 @@ describe("PoP deconstruction", () => {
     });
 
     expect(result.storyType).toBe("boom-or-bust-miss");
+    expect(result.detail).toContain("hit the area");
+    expect(result.detail).not.toContain("MSP");
     expect(result.regime).toBe("stratiform-synoptic");
     expect(result.pressureTrend).toBe("falling-rapidly");
     expect(result.pressureDelta6hHpa).toBe(-7);

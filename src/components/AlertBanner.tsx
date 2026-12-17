@@ -5,7 +5,8 @@ import type { ActiveAlert } from "@/providers/nws/client";
 
 interface AlertBannerProps {
   readonly alerts: readonly ActiveAlert[];
-  readonly degradedSources: readonly string[];
+  readonly degradedAreas: readonly string[];
+  readonly timeZone?: string;
 }
 
 function severityStyle(severity: string): string {
@@ -23,7 +24,7 @@ export function AlertBanner(props: AlertBannerProps) {
   const [expandedId, setExpandedId] = createSignal<string | null>(null);
 
   return (
-    <Show when={props.alerts.length > 0 || props.degradedSources.length > 0}>
+    <Show when={props.alerts.length > 0 || props.degradedAreas.length > 0}>
       <div class="space-y-2">
         <For each={props.alerts}>
           {(alert) => {
@@ -40,7 +41,9 @@ export function AlertBanner(props: AlertBannerProps) {
                     <span class="font-display text-sm font-semibold">{alert.event}</span>
                     <Show when={alert.expires}>
                       {(exp) => (
-                        <span class="num text-xs opacity-80">until {formatClockTime(exp())}</span>
+                        <span class="num text-xs opacity-80">
+                          until {formatClockTime(exp(), props.timeZone)}
+                        </span>
                       )}
                     </Show>
                   </div>
@@ -66,11 +69,12 @@ export function AlertBanner(props: AlertBannerProps) {
           }}
         </For>
 
-        <Show when={props.degradedSources.length > 0}>
+        <Show when={props.degradedAreas.length > 0}>
           <div class="flex flex-wrap items-center gap-2 rounded-2xl bg-amber-soft px-3.5 py-2.5 text-xs text-amber-bright">
             <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
-            <span class="font-semibold">Partial upstream data:</span>
-            <span class="opacity-90">{props.degradedSources.join(" · ")}</span>
+            <span>
+              Some forecast data is temporarily unavailable ({props.degradedAreas.join(", ")}).
+            </span>
           </div>
         </Show>
       </div>

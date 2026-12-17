@@ -1,29 +1,25 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
-import { ArrowRight, Clock, Droplets, GitCompare, Wind } from "@/components/ui/Icons";
+import { Clock, Droplets, GitCompare, Wind } from "@/components/ui/Icons";
 import { Badge, InfoHint, Skeleton, type SemanticTone } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import {
   formatClockTime,
-  type ClimateApiResponse,
   type ForecastApiResponse,
   type ObservationsApiResponse,
 } from "@/lib/types/dashboard";
 import { degToCompass16 } from "@/services/forecast-utils";
 import type { WeatherNuanceSnapshot } from "@/services/nuance-synthesis";
 import { describeWmoCode } from "@/services/wmo-codes";
-import type { WeatherTab } from "./AppHeader";
 import { WeatherIcon } from "./WeatherIcon";
 
 interface TodayHeroCardProps {
   readonly location: LocationConfig;
   readonly observations: ObservationsApiResponse | null;
   readonly forecast: ForecastApiResponse | null;
-  readonly climate: ClimateApiResponse | null;
   readonly nuance: WeatherNuanceSnapshot;
   readonly lastRefreshed: string | null;
   readonly loading: boolean;
-  readonly onSelectTab: (tab: WeatherTab) => void;
   readonly onExplainPop: () => void;
   readonly onExplainDewPoint: () => void;
   readonly onExplainModels: () => void;
@@ -106,7 +102,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
       fallback={
         <section role="status" aria-label="Loading current conditions" class="space-y-5">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <Skeleton variant="text" class="w-48" />
+            <Skeleton variant="text" class="w-28" />
             <Skeleton variant="text" class="w-24" />
           </div>
           <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
@@ -118,7 +114,6 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
                   <Skeleton variant="text" class="w-40" />
                 </div>
               </div>
-              <Skeleton variant="text" class="w-36" />
             </div>
             <div class="tonal-panel flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5 lg:col-span-7">
               <Skeleton variant="circle" class="h-24 w-24 shrink-0" />
@@ -141,31 +136,30 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
       }
     >
       <section class="space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="font-medium text-text">
-              {props.location.name}, {props.location.state}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span class="num">
-              NWS {props.location.nwsOffice} / {props.location.nexradSite}
-            </span>
-            <Show when={props.nuance.climateDepartureF !== null}>
-              <Badge
-                tone={Math.abs(props.nuance.climateDepartureF!) >= 12 ? "amber" : "neutral"}
-                class="num"
-              >
-                {props.nuance.climateDepartureF! > 0 ? "+" : ""}
-                {props.nuance.climateDepartureF}° vs normal
-              </Badge>
+        <Show when={props.nuance.climateDepartureF !== null || props.lastRefreshed}>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+            <div>
+              <Show when={props.nuance.climateDepartureF !== null}>
+                <Badge
+                  tone={Math.abs(props.nuance.climateDepartureF!) >= 12 ? "amber" : "neutral"}
+                  class="num"
+                >
+                  {props.nuance.climateDepartureF! > 0 ? "+" : ""}
+                  {props.nuance.climateDepartureF}° vs normal
+                </Badge>
+              </Show>
+            </div>
+            <Show when={props.lastRefreshed}>
+              <span class="num text-[11px] text-muted">
+                Observed{" "}
+                {formatClockTime(
+                  primaryObs()?.observedAt ?? props.lastRefreshed!,
+                  props.location.timezone
+                )}
+              </span>
             </Show>
           </div>
-          <Show when={props.lastRefreshed}>
-            <span class="num text-[11px] text-muted">
-              Observed {formatClockTime(primaryObs()?.observedAt ?? props.lastRefreshed!)}
-            </span>
-          </Show>
-        </div>
+        </Show>
 
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
           <div class="space-y-2.5 lg:col-span-5">
@@ -195,21 +189,6 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
                 </p>
               </div>
             </div>
-
-            <Show
-              when={
-                props.climate?.climate.normalHighF !== null &&
-                props.climate?.climate.normalHighF !== undefined
-              }
-            >
-              <p class="num text-xs text-muted">
-                {props.climate!.climate.dateLabel} normal:{" "}
-                {Math.round(props.climate!.climate.normalHighF!)}° /{" "}
-                {props.climate!.climate.normalLowF !== null
-                  ? `${Math.round(props.climate!.climate.normalLowF!)}°F`
-                  : "—"}
-              </p>
-            </Show>
           </div>
 
           <div class="tonal-panel flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5 lg:col-span-7">
@@ -264,15 +243,9 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
                 </Show>
               </div>
 
-              <div class="flex items-center gap-1.5">
-                <h2 class="font-display text-lg font-semibold leading-snug tracking-tight text-text">
-                  {props.nuance.decisionHeadline}
-                </h2>
-                <InfoHint
-                  label="What does precipitation agreement vs. conditional rainfall mean?"
-                  onClick={() => props.onExplainPop()}
-                />
-              </div>
+              <h2 class="font-display text-lg font-semibold leading-snug tracking-tight text-text">
+                {props.nuance.decisionHeadline}
+              </h2>
               <p class="text-xs leading-relaxed text-text-secondary">
                 {props.nuance.decisionDetail}
               </p>
@@ -294,12 +267,12 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
           <NuanceTile
             icon={<Droplets class="h-3.5 w-3.5 text-teal-bright" />}
             label="Dew Point"
-            value={props.nuance.dewPointComfort.label}
-            sub={
+            value={
               props.nuance.dewPointComfort.dewpointF !== null
-                ? `Dew point ${props.nuance.dewPointComfort.dewpointF}°F`
-                : "Awaiting obs"
+                ? `${props.nuance.dewPointComfort.dewpointF}°F`
+                : "—"
             }
+            sub={props.nuance.dewPointComfort.label}
             onExplain={props.onExplainDewPoint}
             explainLabel="Why dew point beats relative humidity"
           />
@@ -323,23 +296,13 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
             }
             sub={
               props.nuance.modelConsensus.activeCount > 0
-                ? `${props.nuance.modelConsensus.activeCount} NWP suites`
+                ? `${props.nuance.modelConsensus.activeCount} models`
                 : props.loading
-                  ? "Comparing NWP suites"
-                  : "NWP upstream rate-limited"
+                  ? "Comparing models"
+                  : "Temporarily unavailable"
             }
             onExplain={props.onExplainModels}
             explainLabel="How multi-model consensus works"
-          />
-        </div>
-
-        <div class="hidden flex-wrap items-center gap-2 pt-1 text-xs md:flex">
-          <span class="text-muted">Dig deeper:</span>
-          <DeepLink label="Live Radar & METARs" onClick={() => props.onSelectTab("radar")} />
-          <DeepLink label="Ensemble & 5-Model Lab" onClick={() => props.onSelectTab("models")} />
-          <DeepLink
-            label={`NWS ${props.location.nwsOffice} Forecaster Notes`}
-            onClick={() => props.onSelectTab("discussion")}
           />
         </div>
       </section>
@@ -369,18 +332,5 @@ function NuanceTile(props: {
       <div class="num mt-1 truncate text-sm font-semibold text-text">{props.value}</div>
       <div class="num mt-0.5 truncate text-[11px] text-muted">{props.sub}</div>
     </div>
-  );
-}
-
-function DeepLink(props: { readonly label: string; readonly onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={() => props.onClick()}
-      class="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-full bg-surface-calm px-3 py-1.5 font-medium text-text-secondary transition hover:bg-accent-soft hover:text-accent-bright"
-    >
-      {props.label}
-      <ArrowRight class="h-3 w-3" />
-    </button>
   );
 }

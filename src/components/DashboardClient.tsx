@@ -19,12 +19,12 @@ import type {
   ObservationsApiResponse,
 } from "@/lib/types/dashboard";
 import { buildWeatherNuanceSnapshot } from "@/services/nuance-synthesis";
+import { shouldShowThermalProfile } from "@/services/winter-metrics";
 import { AfdViewer } from "./AfdViewer";
 import { AiInterpreter } from "./AiInterpreter";
 import { AlertBanner } from "./AlertBanner";
 import { AppHeader, type WeatherTab } from "./AppHeader";
 import { ClimateStrip } from "./ClimateStrip";
-import { DeterministicBriefingCard } from "./DeterministicBriefingCard";
 import { EnsembleChart } from "./EnsembleChart";
 import { ExplainerSheet } from "./ExplainerSheet";
 import { LocationSheet } from "./LocationSheet";
@@ -35,7 +35,6 @@ import { PanelErrorBoundary } from "./PanelErrorBoundary";
 import { RadarMap } from "./RadarMap";
 import { TenDayForecast } from "./TenDayForecast";
 import { TodayHeroCard } from "./TodayHeroCard";
-import { WhyForecastCard } from "./WhyForecastCard";
 import { WinterRealityPanel } from "./WinterRealityPanel";
 
 const FAVORITES_KEY = "msp-meteo:favorites:v1";
@@ -87,6 +86,7 @@ export function DashboardClient() {
   const [convective, setConvective] = createSignal<ConvectiveApiResponse | null>(null);
   const [climate, setClimate] = createSignal<ClimateApiResponse | null>(null);
   const [clientErrors, setClientErrors] = createSignal<string[]>([]);
+  const [failedAreas, setFailedAreas] = createSignal<string[]>([]);
   const [loading, setLoading] = createSignal(true);
   const [lastRefreshed, setLastRefreshed] = createSignal<string | null>(null);
 
@@ -115,6 +115,7 @@ export function DashboardClient() {
   async function loadAll(loc: LocationConfig) {
     setLoading(true);
     const errors: string[] = [];
+    const failed = new Set<string>();
 
     const coordParams = new URLSearchParams({
       lat: String(loc.lat),
@@ -140,22 +141,29 @@ export function DashboardClient() {
       fetchEndpoint<ClimateApiResponse>(`/api/weather/climate?${climParams.toString()}`),
     ]);
 
-    if (obsRes.status === "fulfilled") setObservations(obsRes.value);
-    else errors.push("Observations API failed");
-    if (fcRes.status === "fulfilled") setForecast(fcRes.value);
-    else errors.push("10-Day Forecast API failed");
-    if (ensRes.status === "fulfilled") setEnsemble(ensRes.value);
-    else errors.push("Ensemble API failed");
-    if (modRes.status === "fulfilled") setModels(modRes.value);
-    else errors.push("Models API failed");
-    if (afdRes.status === "fulfilled") setAfd(afdRes.value);
-    else errors.push("AFD API failed");
-    if (convRes.status === "fulfilled") setConvective(convRes.value);
-    else errors.push("Convective API failed");
-    if (climRes.status === "fulfilled") setClimate(climRes.value);
-    else errors.push("Climate API failed");
+    function applyResult<T>(
+      res: PromiseSettledResult<T>,
+      setter: (val: T) => void,
+      errLabel: string,
+      area: string
+    ) {
+      if (res.status === "fulfilled") setter(res.value);
+      else {
+        errors.push(errLabel);
+        failed.add(area);
+      }
+    }
+
+    applyResult(obsRes, setObservations, "Observations API failed", "Observations");
+    applyResult(fcRes, setForecast, "10-Day Forecast API failed", "10-Day Forecast");
+    applyResult(ensRes, setEnsemble, "Ensemble API failed", "Models");
+    applyResult(modRes, setModels, "Models API failed", "Models");
+    applyResult(afdRes, setAfd, "AFD API failed", "Discussion");
+    applyResult(convRes, setConvective, "Convective API failed", "Radar");
+    applyResult(climRes, setClimate, "Climate API failed", "Climate");
 
     setClientErrors(errors);
+    setFailedAreas([...failed]);
     setLastRefreshed(new Date().toISOString());
     setLoading(false);
   }
@@ -177,6 +185,22 @@ export function DashboardClient() {
     ...(convective()?.degradedSources ?? []),
     ...(climate()?.degradedSources ?? []),
   ]);
+
+  const degradedAreas = createMemo(() => {
+    const areas = new Set<string>(failedAreas());
+    if ((observations()?.degradedSources.length ?? 0) > 0) areas.add("Observations");
+    if ((forecast()?.degradedSources.length ?? 0) > 0) areas.add("10-Day Forecast");
+    if (
+      (ensemble()?.degradedSources.length ?? 0) > 0 ||
+      (models()?.degradedSources.length ?? 0) > 0
+    ) {
+      areas.add("Models");
+    }
+    if ((convective()?.degradedSources.length ?? 0) > 0) areas.add("Radar");
+    if ((afd()?.degradedSources.length ?? 0) > 0) areas.add("Discussion");
+    if ((climate()?.degradedSources.length ?? 0) > 0) areas.add("Climate");
+    return [...areas];
+  });
 
   const primaryObsTempF = createMemo(() => {
     const primary = observations()?.observations.find((o) => o.role === "primary");
@@ -257,12 +281,14 @@ export function DashboardClient() {
         onSelectTab={handleSelectTab}
         activeLocation={activeLocation()}
         onOpenLocations={() => setLocationSheetOpen(true)}
-        onRefresh={() => void loadAll(activeLocation())}
-        loading={loading()}
       />
 
       <main class="relative z-10 mx-auto max-w-5xl space-y-8 px-4 pb-[calc(5.5rem+var(--safe-bottom))] pt-5 sm:space-y-10 sm:px-6 md:pb-12">
-        <AlertBanner alerts={observations()?.alerts ?? []} degradedSources={degradedSources()} />
+        <AlertBanner
+          alerts={observations()?.alerts ?? []}
+          degradedAreas={degradedAreas()}
+          timeZone={activeLocation().timezone}
+        />
 
         <Show when={activeTab() === "today"}>
           <div class="space-y-8 sm:space-y-10">
@@ -270,24 +296,13 @@ export function DashboardClient() {
               location={activeLocation()}
               observations={observations()}
               forecast={forecast()}
-              climate={climate()}
               nuance={nuance()}
               lastRefreshed={lastRefreshed()}
               loading={loading()}
-              onSelectTab={handleSelectTab}
               onExplainPop={openPopExplainer}
               onExplainDewPoint={openDewPointExplainer}
               onExplainModels={openModelsExplainer}
             />
-
-            <PanelErrorBoundary title="Why This Forecast">
-              <WhyForecastCard
-                ensemble={ensemble()}
-                models={models()}
-                loading={loading()}
-                onExplain={openPopExplainer}
-              />
-            </PanelErrorBoundary>
 
             <PanelErrorBoundary title="10-Day Forecast">
               <TenDayForecast
@@ -303,7 +318,7 @@ export function DashboardClient() {
 
         <Show when={activeTab() === "radar"}>
           <div class="space-y-8 sm:space-y-10">
-            <PanelErrorBoundary title={`${activeLocation().nexradSite} NEXRAD Radar`}>
+            <PanelErrorBoundary title={`${activeLocation().nexradSite} Radar`}>
               <RadarMap
                 location={activeLocation()}
                 convective={convective()}
@@ -311,11 +326,11 @@ export function DashboardClient() {
               />
             </PanelErrorBoundary>
 
-            <PanelErrorBoundary title="Local METAR Network">
+            <PanelErrorBoundary title="Nearby Stations">
               <MetroStrip
-                locationName={activeLocation().name}
                 observations={observations()?.observations ?? []}
                 spread={observations()?.spread ?? null}
+                timeZone={activeLocation().timezone}
                 loading={loading()}
               />
             </PanelErrorBoundary>
@@ -324,7 +339,7 @@ export function DashboardClient() {
 
         <Show when={activeTab() === "models"}>
           <div class="space-y-8 sm:space-y-10">
-            <PanelErrorBoundary title="72h Ensemble Spread">
+            <PanelErrorBoundary title="72h Precipitation Spread">
               <EnsembleChart
                 ensemble={ensemble()}
                 loading={loading()}
@@ -332,7 +347,7 @@ export function DashboardClient() {
               />
             </PanelErrorBoundary>
 
-            <PanelErrorBoundary title="Multi-Model Guidance">
+            <PanelErrorBoundary title="Model Comparison">
               <ModelComparison
                 modelsData={models()}
                 loading={loading()}
@@ -340,34 +355,31 @@ export function DashboardClient() {
               />
             </PanelErrorBoundary>
 
-            <PanelErrorBoundary title="Vertical Thermal Profile">
-              <WinterRealityPanel
-                winter={models()?.winter ?? null}
-                sourceModel={models()?.primarySeries?.sourceModel ?? null}
-                loading={loading()}
-                onExplain={openThermalExplainer}
-              />
-            </PanelErrorBoundary>
+            <Show when={shouldShowThermalProfile(models()?.winter ?? null)}>
+              <PanelErrorBoundary title="Thermal Profile">
+                <WinterRealityPanel
+                  winter={models()?.winter ?? null}
+                  loading={loading()}
+                  onExplain={openThermalExplainer}
+                />
+              </PanelErrorBoundary>
+            </Show>
           </div>
         </Show>
 
         <Show when={activeTab() === "discussion"}>
           <div class="space-y-8 sm:space-y-10">
-            <DeterministicBriefingCard
-              locationLabel={`${activeLocation().name}, ${activeLocation().state} · NWS ${activeLocation().nwsOffice}`}
-              nuance={nuance()}
-            />
-
             <PanelErrorBoundary title={`NWS ${activeLocation().nwsOffice} Forecast Discussion`}>
               <AfdViewer
                 nwsOffice={activeLocation().nwsOffice}
                 afd={afd()?.afd ?? null}
+                timeZone={activeLocation().timezone}
                 loading={loading()}
                 onExplain={() => setActiveExplainer(buildAfdExplainer(activeLocation().nwsOffice))}
               />
             </PanelErrorBoundary>
 
-            <PanelErrorBoundary title="AI Meteorologist Briefing">
+            <PanelErrorBoundary title="Forecast Q&A">
               <AiInterpreter
                 location={activeLocation()}
                 observations={observations()}

@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import { ChevronDown, MapPin, Moon, RefreshCw, Sun } from "@/components/ui/Icons";
+import { ChevronDown, MapPin, Moon, Sun } from "@/components/ui/Icons";
 import { useTheme } from "@/components/ui/ThemeProvider";
 import type { LocationConfig } from "@/lib/config/locations";
 
@@ -27,8 +27,6 @@ interface AppHeaderProps {
   readonly onSelectTab: (tab: WeatherTab) => void;
   readonly activeLocation: LocationConfig;
   readonly onOpenLocations: () => void;
-  readonly onRefresh: () => void;
-  readonly loading: boolean;
 }
 
 export function AppHeader(props: AppHeaderProps) {
@@ -53,16 +51,10 @@ export function AppHeader(props: AppHeaderProps) {
               W
             </span>
             <h1 class="truncate font-display text-base font-semibold tracking-tight text-text sm:text-[22px]">
-              {TAB_TITLES[props.activeTab]}
+              <span class="md:hidden">{TAB_TITLES[props.activeTab]}</span>
+              <span class="hidden md:inline">Weather</span>
             </h1>
           </button>
-          <a
-            href="https://apadgett.com"
-            class="hidden items-center gap-1 rounded-full bg-surface-calm px-2.5 py-1 text-[11px] font-medium text-muted transition hover:bg-surface-elevated hover:text-text lg:inline-flex"
-          >
-            <span class="h-1.5 w-1.5 rounded-full bg-accent" />
-            apadgett.com
-          </a>
         </div>
 
         <nav
@@ -94,7 +86,7 @@ export function AppHeader(props: AppHeaderProps) {
           <button
             type="button"
             onClick={() => props.onOpenLocations()}
-            class="inline-flex h-11 max-w-[132px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3 text-xs font-medium text-text transition hover:bg-surface-elevated sm:h-9 sm:max-w-[220px]"
+            class="inline-flex h-11 max-w-[190px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3 text-xs font-medium text-text transition hover:bg-surface-elevated sm:h-9 sm:max-w-[220px]"
             aria-label="Change location"
           >
             <MapPin class="h-3.5 w-3.5 shrink-0 text-accent-bright" />
@@ -106,22 +98,9 @@ export function AppHeader(props: AppHeaderProps) {
 
           <button
             type="button"
-            onClick={() => props.onRefresh()}
-            disabled={props.loading}
-            aria-label="Refresh forecast data"
-            title="Refresh live weather data"
-            class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-surface-calm text-text-secondary transition hover:bg-surface-elevated hover:text-text disabled:opacity-50 sm:h-9 sm:w-9"
-          >
-            <RefreshCw
-              class={`h-4 w-4 sm:h-3.5 sm:w-3.5 ${props.loading ? "animate-spin motion-reduce:animate-none text-accent-bright" : ""}`}
-            />
-          </button>
-
-          <button
-            type="button"
             onClick={() => theme.toggle()}
             aria-label="Toggle theme"
-            title="Switch Warm Midnight / Alabaster Light"
+            title="Toggle theme"
             class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-surface-calm text-text-secondary transition hover:bg-surface-elevated hover:text-text sm:h-9 sm:w-9"
           >
             <Show when={theme.resolved() === "dark"} fallback={<Moon class="h-4 w-4" />}>

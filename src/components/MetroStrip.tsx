@@ -5,9 +5,9 @@ import { formatClockTime } from "@/lib/types/dashboard";
 import type { MetroSpreadSummary, StationObservation } from "@/services/metro-spread";
 
 interface MetroStripProps {
-  readonly locationName?: string;
   readonly observations: readonly StationObservation[];
   readonly spread: MetroSpreadSummary | null;
+  readonly timeZone?: string;
   readonly loading: boolean;
 }
 
@@ -24,19 +24,10 @@ export function MetroStrip(props: MetroStripProps) {
       fallback={
         <section
           role="status"
-          aria-label="Loading local METAR station network"
+          aria-label="Loading nearby stations"
           class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
         >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="space-y-1.5">
-              <Skeleton class="h-6 w-48 rounded-lg" />
-              <Skeleton variant="text" class="w-60 max-w-full" />
-            </div>
-            <div class="flex items-center gap-2">
-              <Skeleton class="h-6 w-24 rounded-full" />
-              <Skeleton class="h-6 w-20 rounded-full" />
-            </div>
-          </div>
+          <Skeleton class="h-6 w-40 rounded-lg" />
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <For each={[0, 1, 2, 3]}>
               {() => <Skeleton class="h-28 w-full rounded-2xl" />}
@@ -45,34 +36,35 @@ export function MetroStrip(props: MetroStripProps) {
         </section>
       }
     >
-      <section aria-label="Local METAR Station Network" class="border-t border-border/60 pt-7 sm:pt-8">
+      <section aria-label="Nearby Stations" class="border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-              {props.locationName ?? "Twin Cities"} METAR Network
-            </h2>
-            <p class="text-xs text-muted">
-              Live airport surface observations &amp; local microclimate spread
-            </p>
-          </div>
+          <h2 class="font-display text-lg font-semibold tracking-tight text-text">
+            Nearby Stations
+          </h2>
 
           <Show when={props.spread}>
-            {(s) => (
-              <div class="num flex flex-wrap items-center gap-2 text-xs">
-                <Badge tone="accent">
-                  Metro ΔT {s().tempSpreadF !== null ? `${s().tempSpreadF}°F` : "—"}
-                  {s().tempMinF !== null && s().tempMaxF !== null
-                    ? ` (${s().tempMinF}–${s().tempMaxF}°)`
-                    : ""}
-                </Badge>
-                <Show when={s().maxGustMph !== null}>
-                  <Badge tone="amber">Peak gust {s().maxGustMph} mph</Badge>
+            {(s) => {
+              const showSpread = () =>
+                s().tempSpreadF !== null &&
+                s().tempSpreadF! >= 3 &&
+                s().tempMinF !== null &&
+                s().tempMaxF !== null;
+              const offlineCount = () => Math.max(0, s().totalStations - s().reportingStations);
+              return (
+                <Show when={showSpread() || offlineCount() > 0}>
+                  <div class="num flex flex-wrap items-center gap-2 text-xs">
+                    <Show when={showSpread()}>
+                      <Badge tone="accent">
+                        {Math.round(s().tempMinF!)}–{Math.round(s().tempMaxF!)}° spread
+                      </Badge>
+                    </Show>
+                    <Show when={offlineCount() > 0}>
+                      <Badge tone="amber">{offlineCount()} offline</Badge>
+                    </Show>
+                  </div>
                 </Show>
-                <Badge tone="neutral">
-                  {s().reportingStations}/{s().totalStations} online
-                </Badge>
-              </div>
-            )}
+              );
+            }}
           </Show>
         </div>
 
@@ -92,11 +84,8 @@ export function MetroStrip(props: MetroStripProps) {
                         <span class="num font-mono text-sm font-semibold text-text">
                           {obs.stationId}
                         </span>
-                        <Show when={isPrimary}>
-                          <Badge tone="accent">Primary</Badge>
-                        </Show>
                         <Show when={obs.status === "degraded"}>
-                          <Badge tone="amber">Degraded</Badge>
+                          <Badge tone="amber">Offline</Badge>
                         </Show>
                       </div>
                       <Show
@@ -114,7 +103,7 @@ export function MetroStrip(props: MetroStripProps) {
                         {obs.tempF !== null ? `${Math.round(obs.tempF)}°` : "—"}
                       </div>
                       <div class="mt-1 text-[11px] text-muted">
-                        DP {obs.dewpointF !== null ? `${Math.round(obs.dewpointF)}°` : "—"}
+                        Dew {obs.dewpointF !== null ? `${Math.round(obs.dewpointF)}°` : "—"}
                       </div>
                     </div>
                   </div>
@@ -136,7 +125,9 @@ export function MetroStrip(props: MetroStripProps) {
 
                   <div class="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-muted">
                     <span class="truncate">{obs.textDescription}</span>
-                    <span class="num shrink-0">{formatClockTime(obs.observedAt)}</span>
+                    <span class="num shrink-0">
+                      {formatClockTime(obs.observedAt, props.timeZone)}
+                    </span>
                   </div>
                 </div>
               );

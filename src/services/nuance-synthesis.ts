@@ -266,7 +266,7 @@ export function computeModelConsensus(
     return {
       label: "Divergent models",
       tone: "amber",
-      detail: `${active.length} NWP suites disagree (${tempSpreadF ?? "—"}°F temp / ${qpfSpreadIn?.toFixed(2) ?? "—"}" QPF spread) — expect forecast revisions.`,
+      detail: `${active.length} models disagree (${tempSpreadF ?? "—"}°F temp / ${qpfSpreadIn?.toFixed(2) ?? "—"}" precip spread) — expect forecast revisions.`,
       tempSpreadF,
       qpfSpreadIn,
       activeCount: active.length,
@@ -280,7 +280,7 @@ export function computeModelConsensus(
     return {
       label: "Moderate agreement",
       tone: "accent",
-      detail: `${active.length} suites align on the pattern with modest detail spread (${tempSpreadF ?? "—"}°F / ${qpfSpreadIn?.toFixed(2) ?? "—"}").`,
+      detail: `${active.length} models align on the pattern with modest spread (${tempSpreadF ?? "—"}°F / ${qpfSpreadIn?.toFixed(2) ?? "—"}").`,
       tempSpreadF,
       qpfSpreadIn,
       activeCount: active.length,
@@ -290,7 +290,7 @@ export function computeModelConsensus(
   return {
     label: "High agreement",
     tone: "sage",
-    detail: `${active.length} suites tightly clustered (${tempSpreadF ?? "—"}°F temp · ${qpfSpreadIn?.toFixed(2) ?? "—"}" QPF spread).`,
+    detail: `${active.length} models tightly clustered (${tempSpreadF ?? "—"}°F temp · ${qpfSpreadIn?.toFixed(2) ?? "—"}" precip spread).`,
     tempSpreadF,
     qpfSpreadIn,
     activeCount: active.length,

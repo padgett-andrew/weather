@@ -69,7 +69,7 @@ export function LocationSheet(props: LocationSheetProps) {
         error?: string;
       };
       if (!res.ok || !data.location) {
-        setError(data.error ?? "Could not resolve NWS metadata for location.");
+        setError(data.error ?? "Could not load weather for that location.");
       } else {
         props.onSelectLocation(data.location);
         setQuery("");
@@ -77,7 +77,7 @@ export function LocationSheet(props: LocationSheetProps) {
         props.onClose();
       }
     } catch {
-      setError("Network error while resolving NWS location.");
+      setError("Network error while loading that location.");
     } finally {
       setResolving(false);
     }
@@ -111,30 +111,14 @@ export function LocationSheet(props: LocationSheetProps) {
   }
 
   return (
-    <Sheet
-      open={props.open}
-      onClose={props.onClose}
-      title="Locations & NWS Stations"
-      subtitle="Switch US cities, manage saved stations, or locate via GPS"
-    >
+    <Sheet open={props.open} onClose={props.onClose} title="Locations">
       <div class="space-y-5">
         <div class="tonal-tile flex flex-wrap items-center justify-between gap-3 p-4">
-          <div>
-            <div class="flex items-center gap-2">
-              <MapPin class="h-4 w-4 text-accent-bright" />
-              <span class="font-display text-base font-semibold text-text">
-                {props.activeLocation.name}, {props.activeLocation.state}
-              </span>
-            </div>
-            <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-              <Badge tone="accent" class="num">
-                NWS {props.activeLocation.nwsOffice} · {props.activeLocation.nexradSite}
-              </Badge>
-              <span class="num">
-                {props.activeLocation.lat.toFixed(2)}°N,{" "}
-                {Math.abs(props.activeLocation.lon).toFixed(2)}°W
-              </span>
-            </div>
+          <div class="flex items-center gap-2">
+            <MapPin class="h-4 w-4 text-accent-bright" />
+            <span class="font-display text-base font-semibold text-text">
+              {props.activeLocation.name}, {props.activeLocation.state}
+            </span>
           </div>
 
           <button
@@ -152,9 +136,6 @@ export function LocationSheet(props: LocationSheetProps) {
         </div>
 
         <div class="space-y-2.5">
-          <label class="block text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Search any US city
-          </label>
           <form onSubmit={(e) => void handleSearch(e)} class="flex gap-2">
             <div class="relative min-w-0 flex-1">
               <Search class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
@@ -162,7 +143,8 @@ export function LocationSheet(props: LocationSheetProps) {
                 type="text"
                 value={query()}
                 onInput={(e) => setQuery(e.currentTarget.value)}
-                placeholder="Minneapolis, Duluth, Denver, Seattle…"
+                aria-label="Search US cities"
+                placeholder="Search any US city…"
                 class="min-h-[44px] w-full rounded-full bg-surface-calm py-2.5 pl-10 pr-4 text-base text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/40 sm:text-sm"
               />
             </div>
@@ -187,7 +169,7 @@ export function LocationSheet(props: LocationSheetProps) {
             >
               <Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none text-accent-bright" />
             </Show>
-            Use Current GPS Location
+            Use Current Location
           </button>
 
           <Show when={error()}>
@@ -215,9 +197,6 @@ export function LocationSheet(props: LocationSheetProps) {
                           <span class="font-normal text-muted"> · {r.county}</span>
                         </Show>
                       </span>
-                      <span class="num text-[11px] text-muted">
-                        {r.lat.toFixed(2)}, {r.lon.toFixed(2)}
-                      </span>
                     </button>
                   </li>
                 )}
@@ -242,20 +221,15 @@ export function LocationSheet(props: LocationSheetProps) {
                         props.onSelectLocation(fav);
                         props.onClose();
                       }}
-                      class={`flex min-h-[52px] cursor-pointer items-center justify-between rounded-2xl px-3.5 py-2.5 text-left transition ${
+                      class={`flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl px-3.5 py-2.5 text-left transition ${
                         active()
                           ? "bg-accent-soft text-accent-bright"
                           : "bg-surface-calm text-text hover:bg-surface-elevated"
                       }`}
                     >
-                      <div>
-                        <div class="text-sm font-medium">
-                          {fav.name}, {fav.state}
-                        </div>
-                        <div class="num text-[11px] text-muted">
-                          NWS {fav.nwsOffice} · {fav.nexradSite}
-                        </div>
-                      </div>
+                      <span class="text-sm font-medium">
+                        {fav.name}, {fav.state}
+                      </span>
                       <Show when={active()}>
                         <Badge tone="accent">Active</Badge>
                       </Show>
