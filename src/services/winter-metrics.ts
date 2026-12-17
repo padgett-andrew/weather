@@ -122,7 +122,12 @@ export function analyzeWinterReality(
     const pTypeRisk = classifyPType(temp2mF, t850, precipIn, snowIn);
     if (pTypeRisk !== "dry" && pTypeRisk !== "unknown") {
       wetTypes.push(pTypeRisk);
-      if (t850 !== null && precipIn !== null && precipIn > 0) {
+      if (
+        (pTypeRisk === "all-snow" || pTypeRisk === "mixed-rain-snow") &&
+        t850 !== null &&
+        precipIn !== null &&
+        precipIn > 0
+      ) {
         snowWeighted850Sum += t850 * precipIn;
         snowWeightTotal += precipIn;
       }
@@ -212,20 +217,20 @@ export function analyzeWinterReality(
 }
 
 /**
- * Returns true when vertical thermal profile / winter signals are relevant
- * (near-freezing column aloft or surface, low freezing level, snow, or refreeze risk).
+ * Returns true when vertical thermal profile / winter signals are relevant:
+ * active winter precipitation type, snow, refreeze/black-ice risk, or measurable
+ * precipitation occurring in a near-freezing atmospheric column.
+ * Dry cold days return false so Models avoids showing empty snow-ratio tiles.
  */
 export function shouldShowThermalProfile(
   winter: WinterRealitySummary | null
 ): boolean {
   if (!winter) return false;
-  if (winter.minFreezingLevelFt !== null && winter.minFreezingLevelFt <= 6000) {
-    return true;
-  }
-  if (winter.minTemp850C !== null && winter.minTemp850C <= 2) {
-    return true;
-  }
-  if (winter.estimatedSlr !== null || winter.rainSnowLineRisk || winter.refreezeRisk !== "none") {
+  if (
+    winter.estimatedSlr !== null ||
+    winter.rainSnowLineRisk ||
+    winter.refreezeRisk !== "none"
+  ) {
     return true;
   }
   if (
@@ -235,6 +240,15 @@ export function shouldShowThermalProfile(
   ) {
     return true;
   }
-  return winter.hourly.some((h) => (h.snowIn ?? 0) > 0);
+  return winter.hourly.some((h) => {
+    if ((h.snowIn ?? 0) > 0) return true;
+    const hasPrecip = (h.precipIn ?? 0) >= 0.01;
+    if (!hasPrecip) return false;
+    return (
+      (h.temp2mF !== null && h.temp2mF <= 38) ||
+      (h.temp850C !== null && h.temp850C <= 2) ||
+      (h.freezingLevelFt !== null && h.freezingLevelFt <= 4500)
+    );
+  });
 }
 

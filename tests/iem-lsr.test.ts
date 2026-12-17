@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchIemConvectiveContext, haversineMiles } from "@/providers/iem/client";
+import {
+  fetchIemConvectiveContext,
+  formatSpcCategory,
+  hasSpcOutlookPolygons,
+  haversineMiles,
+} from "@/providers/iem/client";
 
 describe("IEM Local Storm Reports spatial filtering", () => {
   afterEach(() => {
@@ -110,5 +115,117 @@ describe("IEM Local Storm Reports spatial filtering", () => {
     expect(formatLsrMagnitude("2.5 Inch")).toBe("2.5 in");
     expect(formatLsrLocation("Eau Claire, Eau Claire, WI")).toBe("Eau Claire, WI");
     expect(formatLsrLocation("St. Paul, Ramsey, MN")).toBe("St. Paul, Ramsey, MN");
+  });
+
+  it("formats raw SPC Day 1 category codes and GeoJSON labels into plain English", () => {
+    expect(formatSpcCategory("TSTM")).toBe("Thunderstorm Risk");
+    expect(formatSpcCategory("MRGL")).toBe("Marginal Risk");
+    expect(formatSpcCategory("SLGT")).toBe("Slight Risk");
+    expect(formatSpcCategory("ENH")).toBe("Enhanced Risk");
+    expect(formatSpcCategory("MDT")).toBe("Moderate Risk");
+    expect(formatSpcCategory("HIGH")).toBe("High Risk");
+
+    // Case/whitespace normalization & NOAA LABEL2 full descriptions
+    expect(formatSpcCategory(" slgt ")).toBe("Slight Risk");
+    expect(formatSpcCategory("mrgl")).toBe("Marginal Risk");
+    expect(formatSpcCategory("GENERAL THUNDERSTORMS")).toBe("Thunderstorm Risk");
+    expect(formatSpcCategory("General Thunderstorms Risk")).toBe("Thunderstorm Risk");
+    expect(formatSpcCategory("Slight Risk")).toBe("Slight Risk");
+
+    // Empty / none values return null
+    expect(formatSpcCategory("NONE")).toBeNull();
+    expect(formatSpcCategory("none")).toBeNull();
+    expect(formatSpcCategory("No Thunderstorm")).toBeNull();
+    expect(formatSpcCategory("NO THUNDERSTORMS")).toBeNull();
+    expect(formatSpcCategory("no thunderstorms")).toBeNull();
+    expect(formatSpcCategory("NO TSTM")).toBeNull();
+    expect(formatSpcCategory("NO SEVERE")).toBeNull();
+    expect(formatSpcCategory("")).toBeNull();
+    expect(formatSpcCategory("   ")).toBeNull();
+    expect(formatSpcCategory(null)).toBeNull();
+    expect(formatSpcCategory(undefined)).toBeNull();
+
+    // Unknown non-empty string falls back to clean title case
+    expect(formatSpcCategory("EXTREME WIND")).toBe("Extreme Wind");
+  });
+
+  it("detects renderable SPC outlook polygons while ignoring empty or non-risk GeoJSON features", () => {
+    expect(hasSpcOutlookPolygons(null)).toBe(false);
+    expect(hasSpcOutlookPolygons(undefined)).toBe(false);
+    expect(hasSpcOutlookPolygons({})).toBe(false);
+    expect(hasSpcOutlookPolygons({ type: "FeatureCollection", features: [] })).toBe(false);
+    expect(
+      hasSpcOutlookPolygons({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: null,
+            properties: { LABEL: "NO THUNDERSTORMS", LABEL2: "No Thunderstorms" },
+          },
+          {
+            type: "Feature",
+            geometry: null,
+            properties: { LABEL: "NO TSTM" },
+          },
+          {
+            type: "Feature",
+            geometry: null,
+            properties: { LABEL: "NO SEVERE" },
+          },
+        ],
+      })
+    ).toBe(false);
+
+    const validPolygon = {
+      type: "Polygon",
+      coordinates: [
+        [
+          [-94, 44],
+          [-93, 44],
+          [-93, 45],
+          [-94, 44],
+        ],
+      ],
+    };
+
+    expect(
+      hasSpcOutlookPolygons({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: validPolygon,
+            properties: { LABEL: "SLGT", LABEL2: "Slight Risk" },
+          },
+        ],
+      })
+    ).toBe(true);
+
+    expect(
+      hasSpcOutlookPolygons({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: validPolygon,
+            properties: { LABEL: "TSTM" },
+          },
+        ],
+      })
+    ).toBe(true);
+
+    expect(
+      hasSpcOutlookPolygons({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: validPolygon,
+            properties: { LABEL2: "General Thunderstorms" },
+          },
+        ],
+      })
+    ).toBe(true);
   });
 });

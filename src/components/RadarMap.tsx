@@ -1,9 +1,15 @@
 import { createEffect, createSignal, For, lazy, Loading, Show } from "solid-js";
 import { Pause, Play, Radar } from "@/components/ui/Icons";
-import { Badge, Skeleton } from "@/components/ui/Primitives";
+import { Skeleton } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { ConvectiveApiResponse } from "@/lib/types/dashboard";
-import { formatLsrLocation, formatLsrMagnitude, formatLsrType } from "@/providers/iem/client";
+import {
+  formatLsrLocation,
+  formatLsrMagnitude,
+  formatLsrType,
+  formatSpcCategory,
+  hasSpcOutlookPolygons,
+} from "@/providers/iem/client";
 import type { ActiveAlert } from "@/providers/nws/client";
 
 const RadarMapInner = lazy(() => import("./RadarMapInner"));
@@ -35,10 +41,10 @@ export function RadarMap(props: RadarMapProps) {
 
   const safeIdx = () => (frames().length > 0 ? Math.min(frameIdx(), frames().length - 1) : 0);
   const activeFrame = () => frames()[safeIdx()];
-  const spcCategory = () => {
-    const raw = props.convective?.spcDay1Category?.trim();
-    return raw && raw.toUpperCase() !== "NONE" ? raw : null;
-  };
+  const spcLabel = () => formatSpcCategory(props.convective?.spcDay1Category);
+  const hasSpcPolygons = () => hasSpcOutlookPolygons(props.convective?.spcDay1GeoJson);
+  const alertCount = () => props.alerts.length;
+  const hasExtraLayers = () => hasSpcPolygons() || alertCount() > 0;
 
   return (
     <section class="space-y-4">
@@ -47,36 +53,36 @@ export function RadarMap(props: RadarMapProps) {
           <Radar class="mt-1 h-4 w-4 shrink-0 text-teal-bright" />
           <div>
             <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-              {props.location.nexradSite} Radar
+              Radar
             </h2>
-            <Show when={spcCategory()}>
-              {(cat) => (
+            <Show when={spcLabel()}>
+              {(label) => (
                 <p class="text-xs text-muted">
-                  SPC Day 1: <strong class="num font-semibold text-text">{cat()}</strong>
+                  Storm Outlook: <strong class="font-semibold text-text">{label()}</strong>
                 </p>
               )}
             </Show>
           </div>
         </div>
 
-        <Show when={spcCategory() || props.alerts.length > 0}>
+        <Show when={hasExtraLayers()}>
           <div class="scroll-strip flex items-center gap-1.5 text-xs">
             <LayerToggle
               active={showRadar()}
               label="Radar"
               onClick={() => setShowRadar((v) => !v)}
             />
-            <Show when={spcCategory()}>
+            <Show when={hasSpcPolygons()}>
               <LayerToggle
                 active={showSpc()}
-                label="SPC"
+                label="Outlook"
                 onClick={() => setShowSpc((v) => !v)}
               />
             </Show>
-            <Show when={props.alerts.length > 0}>
+            <Show when={alertCount() > 0}>
               <LayerToggle
                 active={showAlerts()}
-                label={`Alerts (${props.alerts.length})`}
+                label={`Alerts (${alertCount()})`}
                 onClick={() => setShowAlerts((v) => !v)}
               />
             </Show>
@@ -103,7 +109,7 @@ export function RadarMap(props: RadarMapProps) {
             frames={frames()}
             activeFrameIndex={safeIdx()}
             showRadar={showRadar()}
-            showSpc={showSpc()}
+            showSpc={hasSpcPolygons() && showSpc()}
             showAlerts={showAlerts()}
             spcDay1GeoJson={props.convective?.spcDay1GeoJson ?? null}
             alerts={props.alerts}
@@ -142,17 +148,15 @@ export function RadarMap(props: RadarMapProps) {
             aria-label="Radar frame timeline"
             class="h-11 flex-1 cursor-pointer accent-teal sm:h-9"
           />
-          <Badge tone="teal" class="num w-14 justify-center">
+          <span class="num w-12 shrink-0 text-right text-xs font-semibold text-teal-bright">
             {activeFrame()?.label ?? "Live"}
-          </Badge>
+          </span>
         </div>
       </Show>
 
       <Show when={props.convective && props.convective.localStormReports.length > 0}>
         <div class="border-t border-border/60 pt-4">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Storm Reports · Last 24h
-          </div>
+          <div class="text-xs font-medium text-muted">Storm reports · Last 24h</div>
           <ul class="mt-2 max-h-40 divide-y divide-border/50 overflow-y-auto text-xs text-text-secondary">
             <For each={props.convective!.localStormReports.slice(0, 8)}>
               {(r) => (
@@ -200,6 +204,7 @@ function LayerToggle(props: {
   return (
     <button
       type="button"
+      aria-pressed={props.active ? "true" : "false"}
       onClick={() => props.onClick()}
       class={`min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
         props.active

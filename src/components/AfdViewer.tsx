@@ -23,7 +23,8 @@ interface VisibleTab {
 export function AfdViewer(props: AfdViewerProps) {
   const [selectedTab, setSelectedTab] = createSignal<AfdTab>("keyMessages");
   const [expanded, setExpanded] = createSignal(false);
-  const office = () => props.nwsOffice ?? "MPX";
+  const heading = () =>
+    props.nwsOffice ? `NWS ${props.nwsOffice} Discussion` : "NWS Discussion";
 
   const visibleTabs = createMemo<VisibleTab[]>(() => {
     const afd = props.afd;
@@ -80,7 +81,7 @@ export function AfdViewer(props: AfdViewerProps) {
           <div class="flex items-center gap-2">
             <FileText class="h-4 w-4 text-sage-bright" />
             <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-              NWS {office()} Discussion
+              {heading()}
             </h2>
             <Show when={props.onExplain}>
               <InfoHint
@@ -99,12 +100,13 @@ export function AfdViewer(props: AfdViewerProps) {
           </Show>
         </div>
 
-        <Show when={visibleTabs().length > 0}>
+        <Show when={visibleTabs().length > 1}>
           <div class="scroll-strip mt-3 flex items-center gap-1.5 pb-1">
             <For each={visibleTabs()}>
               {(t) => (
                 <button
                   type="button"
+                  aria-pressed={activeTab()?.id === t.id ? "true" : "false"}
                   onClick={() => {
                     setSelectedTab(t.id);
                     setExpanded(false);

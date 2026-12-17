@@ -223,6 +223,334 @@ describe("buildWeatherNuanceSnapshot", () => {
     expect(snap.decisionTone).toBe("amber");
     expect(snap.decisionHeadline).toContain("Boom-or-bust");
     expect(snap.climateDepartureF).toBe(16);
-    expect(snap.bullets.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("suppresses redundant dry-day decision detail and uses snow headlines when cold snow is expected", () => {
+    const drySnap = buildWeatherNuanceSnapshot({
+      observations: null,
+      forecast: null,
+      ensemble: {
+        lat: 44.98,
+        lon: -93.26,
+        timezone: "America/Chicago",
+        totalMembers: 100,
+        modelCounts: { gfs_seamless: 30, ecmwf_ifs025: 50, icon_seamless: 20 },
+        windows: {
+          h24: {
+            hours: 24,
+            totalMembers: 100,
+            validMembers: 100,
+            wetMembers: 0,
+            agreementPct: 0,
+            qpfIn: { p10: 0, p50: 0, p90: 0, min: 0, max: 0, validMembers: 100 },
+            conditionalQpfIn: { p10: null, p50: null, p90: null, min: null, max: null, validMembers: 0 },
+            snowIn: { p10: 0, p50: 0, p90: 0, min: 0, max: 0, validMembers: 100 },
+            conditionalSnowIn: { p10: null, p50: null, p90: null, min: null, max: null, validMembers: 0 },
+          },
+          h48: {
+            hours: 48,
+            totalMembers: 100,
+            validMembers: 100,
+            wetMembers: 0,
+            agreementPct: 0,
+            qpfIn: { p10: 0, p50: 0, p90: 0, min: 0, max: 0, validMembers: 100 },
+            conditionalQpfIn: { p10: null, p50: null, p90: null, min: null, max: null, validMembers: 0 },
+            snowIn: { p10: 0, p50: 0, p90: 0, min: 0, max: 0, validMembers: 100 },
+            conditionalSnowIn: { p10: null, p50: null, p90: null, min: null, max: null, validMembers: 0 },
+          },
+          h72: {
+            hours: 72,
+            totalMembers: 100,
+            validMembers: 100,
+            wetMembers: 0,
+            agreementPct: 0,
+            qpfIn: { p10: 0, p50: 0, p90: 0, min: 0, max: 0, validMembers: 100 },
+            conditionalQpfIn: { p10: null, p50: null, p90: null, min: null, max: null, validMembers: 0 },
+            snowIn: { p10: 0, p50: 0, p90: 0, min: 0, max: 0, validMembers: 100 },
+            conditionalSnowIn: { p10: null, p50: null, p90: null, min: null, max: null, validMembers: 0 },
+          },
+        },
+        hourly: [],
+        degradedSources: [],
+        fetchedAt: "2026-12-14T12:00:00Z",
+      },
+      models: null,
+      climate: null,
+    });
+
+    expect(drySnap.decisionHeadline).toBe("Dry next 24 hours");
+    expect(drySnap.decisionDetail).toBe("");
+
+    const snowSnap = buildWeatherNuanceSnapshot({
+      observations: null,
+      forecast: {
+        lat: 44.98,
+        lon: -93.26,
+        timezone: "America/Chicago",
+        sourceModel: "NBM",
+        daily: [
+          {
+            date: "2026-12-14",
+            weatherCode: 73,
+            tempMaxF: 26,
+            tempMinF: 14,
+            feelsLikeMaxF: 18,
+            feelsLikeMinF: 4,
+            precipSumIn: 0.45,
+            snowfallSumIn: 2.5,
+            precipProbMaxPct: 80,
+            windMaxMph: 16,
+            windGustMaxMph: 24,
+            windDirDominantDeg: 320,
+            cloudCoverMeanPct: 95,
+            uvIndexMax: 1.0,
+            sunrise: "2026-12-14T07:45",
+            sunset: "2026-12-14T16:32",
+          },
+        ],
+        hourly: Array.from({ length: 24 }, (_, i) =>
+          makeHour(i, { tempF: 24, precipProbPct: 75, precipIn: 0.03, snowfallIn: 0.2 })
+        ),
+        degradedSources: [],
+        fetchedAt: "2026-12-14T12:00:00Z",
+      },
+      ensemble: {
+        lat: 44.98,
+        lon: -93.26,
+        timezone: "America/Chicago",
+        totalMembers: 100,
+        modelCounts: { gfs_seamless: 30, ecmwf_ifs025: 50, icon_seamless: 20 },
+        windows: {
+          h24: {
+            hours: 24,
+            totalMembers: 100,
+            validMembers: 100,
+            wetMembers: 75,
+            agreementPct: 75,
+            qpfIn: { p10: 0.2, p50: 0.45, p90: 0.7, min: 0.1, max: 0.9, validMembers: 100 },
+            conditionalQpfIn: { p10: 0.25, p50: 0.45, p90: 0.72, min: 0.15, max: 0.9, validMembers: 75 },
+            snowIn: { p10: 1.5, p50: 3.5, p90: 5.5, min: 0.5, max: 7.0, validMembers: 100 },
+            conditionalSnowIn: { p10: 2.0, p50: 4.0, p90: 6.0, min: 1.0, max: 7.0, validMembers: 75 },
+          },
+          h48: {
+            hours: 48,
+            totalMembers: 100,
+            validMembers: 100,
+            wetMembers: 75,
+            agreementPct: 75,
+            qpfIn: { p10: 0.2, p50: 0.45, p90: 0.7, min: 0.1, max: 0.9, validMembers: 100 },
+            conditionalQpfIn: { p10: 0.25, p50: 0.45, p90: 0.72, min: 0.15, max: 0.9, validMembers: 75 },
+            snowIn: { p10: 1.5, p50: 3.5, p90: 5.5, min: 0.5, max: 7.0, validMembers: 100 },
+            conditionalSnowIn: { p10: 2.0, p50: 4.0, p90: 6.0, min: 1.0, max: 7.0, validMembers: 75 },
+          },
+          h72: {
+            hours: 72,
+            totalMembers: 100,
+            validMembers: 100,
+            wetMembers: 75,
+            agreementPct: 75,
+            qpfIn: { p10: 0.2, p50: 0.45, p90: 0.7, min: 0.1, max: 0.9, validMembers: 100 },
+            conditionalQpfIn: { p10: 0.25, p50: 0.45, p90: 0.72, min: 0.15, max: 0.9, validMembers: 75 },
+            snowIn: { p10: 1.5, p50: 3.5, p90: 5.5, min: 0.5, max: 7.0, validMembers: 100 },
+            conditionalSnowIn: { p10: 2.0, p50: 4.0, p90: 6.0, min: 1.0, max: 7.0, validMembers: 75 },
+          },
+        },
+        hourly: [],
+        degradedSources: [],
+        fetchedAt: "2026-12-14T12:00:00Z",
+      },
+      models: null,
+      climate: null,
+    });
+
+    expect(snowSnap.decisionHeadline).toBe("Steady snow likely");
+    expect(snowSnap.decisionHeadline.toLowerCase()).not.toContain("precip");
+  });
+
+  it("never mislabels freezing rain or cold all-rain as snow when thermal profile indicates liquid or ice", () => {
+    const wetEnsemble = {
+      lat: 44.98,
+      lon: -93.26,
+      timezone: "America/Chicago",
+      totalMembers: 100,
+      modelCounts: { gfs_seamless: 30, ecmwf_ifs025: 50, icon_seamless: 20 },
+      windows: {
+        h24: {
+          hours: 24,
+          totalMembers: 100,
+          validMembers: 100,
+          wetMembers: 85,
+          agreementPct: 85,
+          qpfIn: { p10: 0.25, p50: 0.5, p90: 0.8, min: 0.1, max: 1.0, validMembers: 100 },
+          conditionalQpfIn: { p10: 0.3, p50: 0.55, p90: 0.85, min: 0.15, max: 1.0, validMembers: 85 },
+          snowIn: { p10: 0, p50: 0, p90: 0, min: 0, max: 0, validMembers: 100 },
+          conditionalSnowIn: { p10: null, p50: null, p90: null, min: null, max: null, validMembers: 0 },
+        },
+        h48: {
+          hours: 48,
+          totalMembers: 100,
+          validMembers: 100,
+          wetMembers: 85,
+          agreementPct: 85,
+          qpfIn: { p10: 0.25, p50: 0.5, p90: 0.8, min: 0.1, max: 1.0, validMembers: 100 },
+          conditionalQpfIn: { p10: 0.3, p50: 0.55, p90: 0.85, min: 0.15, max: 1.0, validMembers: 85 },
+          snowIn: { p10: 0, p50: 0, p90: 0, min: 0, max: 0, validMembers: 100 },
+          conditionalSnowIn: { p10: null, p50: null, p90: null, min: null, max: null, validMembers: 0 },
+        },
+        h72: {
+          hours: 72,
+          totalMembers: 100,
+          validMembers: 100,
+          wetMembers: 85,
+          agreementPct: 85,
+          qpfIn: { p10: 0.25, p50: 0.5, p90: 0.8, min: 0.1, max: 1.0, validMembers: 100 },
+          conditionalQpfIn: { p10: 0.3, p50: 0.55, p90: 0.85, min: 0.15, max: 1.0, validMembers: 85 },
+          snowIn: { p10: 0, p50: 0, p90: 0, min: 0, max: 0, validMembers: 100 },
+          conditionalSnowIn: { p10: null, p50: null, p90: null, min: null, max: null, validMembers: 0 },
+        },
+      },
+      hourly: [],
+      degradedSources: [],
+      fetchedAt: "2026-12-14T12:00:00Z",
+    };
+
+    const stratiformPrimarySeries = {
+      sourceModel: "NBM",
+      times: ["2026-12-14T12:00", "2026-12-14T13:00", "2026-12-14T14:00"],
+      temp2mC: [0, 0, 0],
+      temp850C: [1.5, 1.5, 1.5],
+      freezingLevelM: [900, 900, 900],
+      precipMm: [4, 4, 4],
+      rainMm: [4, 4, 4],
+      showersMm: [0, 0, 0],
+      snowfallCm: [0, 0, 0],
+      capeJKg: [0, 0, 0],
+      pressureMslHpa: [1014, 1013, 1012, 1011, 1010, 1009, 1008],
+      windGustsMph: [18, 20, 22],
+    };
+
+    const freezingRainSnap = buildWeatherNuanceSnapshot({
+      observations: null,
+      forecast: {
+        lat: 44.98,
+        lon: -93.26,
+        timezone: "America/Chicago",
+        sourceModel: "NBM",
+        daily: [
+          {
+            date: "2026-12-14",
+            weatherCode: 66,
+            tempMaxF: 31,
+            tempMinF: 26,
+            feelsLikeMaxF: 24,
+            feelsLikeMinF: 18,
+            precipSumIn: 0.5,
+            snowfallSumIn: 0,
+            precipProbMaxPct: 85,
+            windMaxMph: 14,
+            windGustMaxMph: 22,
+            windDirDominantDeg: 90,
+            cloudCoverMeanPct: 100,
+            uvIndexMax: 0.5,
+            sunrise: "2026-12-14T07:45",
+            sunset: "2026-12-14T16:32",
+          },
+        ],
+        hourly: Array.from({ length: 24 }, (_, i) =>
+          makeHour(i, { tempF: 29, precipProbPct: 85, precipIn: 0.05, snowfallIn: 0 })
+        ),
+        degradedSources: [],
+        fetchedAt: "2026-12-14T12:00:00Z",
+      },
+      ensemble: wetEnsemble,
+      models: {
+        lat: 44.98,
+        lon: -93.26,
+        timezone: "America/Chicago",
+        times: [],
+        models: [],
+        primarySeries: stratiformPrimarySeries,
+        winter: {
+          estimatedSlr: null,
+          slrSource: "none",
+          minTemp850C: 1.0,
+          maxTemp850C: 2.0,
+          minFreezingLevelFt: 2500,
+          rainSnowLineRisk: true,
+          dominantPType: "freezing-rain-risk",
+          refreezeRisk: "high",
+          refreezeReason: "Temps drop to 26° within 2h after wet weather — black-ice risk.",
+          hourly: [],
+        },
+        degradedSources: [],
+        fetchedAt: "2026-12-14T12:00:00Z",
+      },
+      climate: null,
+    });
+
+    expect(freezingRainSnap.decisionHeadline).toBe("Freezing rain likely");
+    expect(freezingRainSnap.decisionHeadline).not.toBe("Steady snow likely");
+
+    const coldAllRainSnap = buildWeatherNuanceSnapshot({
+      observations: null,
+      forecast: {
+        lat: 44.98,
+        lon: -93.26,
+        timezone: "America/Chicago",
+        sourceModel: "NBM",
+        daily: [
+          {
+            date: "2026-12-14",
+            weatherCode: 61,
+            tempMaxF: 35,
+            tempMinF: 32,
+            feelsLikeMaxF: 29,
+            feelsLikeMinF: 26,
+            precipSumIn: 0.5,
+            snowfallSumIn: 0,
+            precipProbMaxPct: 85,
+            windMaxMph: 12,
+            windGustMaxMph: 18,
+            windDirDominantDeg: 180,
+            cloudCoverMeanPct: 100,
+            uvIndexMax: 0.8,
+            sunrise: "2026-12-14T07:45",
+            sunset: "2026-12-14T16:32",
+          },
+        ],
+        hourly: Array.from({ length: 24 }, (_, i) =>
+          makeHour(i, { tempF: 33, precipProbPct: 85, precipIn: 0.05, snowfallIn: 0 })
+        ),
+        degradedSources: [],
+        fetchedAt: "2026-12-14T12:00:00Z",
+      },
+      ensemble: wetEnsemble,
+      models: {
+        lat: 44.98,
+        lon: -93.26,
+        timezone: "America/Chicago",
+        times: [],
+        models: [],
+        primarySeries: stratiformPrimarySeries,
+        winter: {
+          estimatedSlr: null,
+          slrSource: "none",
+          minTemp850C: 1.5,
+          maxTemp850C: 2.5,
+          minFreezingLevelFt: 3000,
+          rainSnowLineRisk: false,
+          dominantPType: "all-rain",
+          refreezeRisk: "none",
+          refreezeReason: null,
+          hourly: [],
+        },
+        degradedSources: [],
+        fetchedAt: "2026-12-14T12:00:00Z",
+      },
+      climate: null,
+    });
+
+    expect(coldAllRainSnap.decisionHeadline).toBe("Steady rain likely");
+    expect(coldAllRainSnap.decisionHeadline).not.toBe("Steady snow likely");
   });
 });

@@ -98,7 +98,7 @@ async function resolveAcisStationId(
   lat: number,
   lon: number,
   primaryStationId?: string
-): Promise<{ sid: string; fallbackName: string }> {
+): Promise<{ sid: string; fallbackName: string } | null> {
   const isMpls =
     Math.abs(lat - MINNEAPOLIS_LOCATION.lat) < 0.05 &&
     Math.abs(lon - MINNEAPOLIS_LOCATION.lon) < 0.05;
@@ -134,7 +134,7 @@ async function resolveAcisStationId(
     }
   }
 
-  return { sid: MSP_THREADEX_SID, fallbackName: "Minneapolis–St. Paul (ThreadEx)" };
+  return null;
 }
 
 export async function fetchDailyClimateForLocation(
@@ -161,11 +161,29 @@ export async function fetchDailyClimateForLocation(
   );
   const degradedSources: string[] = [];
 
-  const { sid, fallbackName } = await resolveAcisStationId(
-    lat,
-    lon,
-    options.stationId
-  );
+  const resolved = await resolveAcisStationId(lat, lon, options.stationId);
+  if (!resolved) {
+    degradedSources.push("ACIS Climate Station (unavailable)");
+    return {
+      climate: {
+        stationId: "",
+        stationName: "",
+        dateLabel,
+        isoDate,
+        normalHighF: null,
+        normalLowF: null,
+        recordHighF: null,
+        recordHighYear: null,
+        recordLowF: null,
+        recordLowYear: null,
+        periodStartYear: null,
+      },
+      degradedSources,
+      fetchedAt,
+    };
+  }
+
+  const { sid, fallbackName } = resolved;
 
   const [normalsRes, recordsRes] = await Promise.allSettled([
     postAcis(

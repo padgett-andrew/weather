@@ -21,6 +21,8 @@ export function LocationSheet(props: LocationSheetProps) {
   const [error, setError] = createSignal<string | null>(null);
 
   const isFavorite = () => props.favorites.some((f) => f.id === props.activeLocation.id);
+  const hasOtherFavorites = () =>
+    props.favorites.some((f) => f.id !== props.activeLocation.id);
 
   async function handleSearch(e: SubmitEvent) {
     e.preventDefault();
@@ -204,11 +206,9 @@ export function LocationSheet(props: LocationSheetProps) {
           </Show>
         </div>
 
-        <Show when={props.favorites.length > 0}>
+        <Show when={hasOtherFavorites()}>
           <div class="space-y-2">
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Saved locations
-            </div>
+            <div class="text-xs font-medium text-muted">Saved locations</div>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <For each={props.favorites}>
                 {(fav) => {
@@ -217,7 +217,7 @@ export function LocationSheet(props: LocationSheetProps) {
                     <button
                       type="button"
                       onClick={() => {
-                        props.onSelectLocation(fav);
+                        if (!active()) props.onSelectLocation(fav);
                         props.onClose();
                       }}
                       class={`flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl px-3.5 py-2.5 text-left transition ${

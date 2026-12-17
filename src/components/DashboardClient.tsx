@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { MINNEAPOLIS_LOCATION, type LocationConfig } from "@/lib/config/locations";
+import { createDashboardLoader } from "@/lib/dashboard-loader";
 import {
   buildAfdExplainer,
   buildDewPointExplainer,
@@ -39,12 +40,6 @@ import { WinterRealityPanel } from "./WinterRealityPanel";
 
 const FAVORITES_KEY = "msp-meteo:favorites:v1";
 const ACTIVE_LOC_KEY = "msp-meteo:active-location:v1";
-
-async function fetchEndpoint<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return (await res.json()) as T;
-}
 
 function readStored<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -111,65 +106,23 @@ export function DashboardClient() {
     });
   };
 
-  async function loadAll(loc: LocationConfig) {
-    setLoading(true);
-    const errors: string[] = [];
-    const failed = new Set<string>();
-
-    const coordParams = new URLSearchParams({
-      lat: String(loc.lat),
-      lon: String(loc.lon),
-      tz: loc.timezone,
-    });
-    const obsParams = new URLSearchParams(coordParams);
-    if (loc.stations.length > 0) {
-      obsParams.set("stations", loc.stations.map((s) => s.id).join(","));
-    }
-    const climParams = new URLSearchParams(coordParams);
-    if (loc.stations[0]?.id) {
-      climParams.set("station", loc.stations[0].id);
-    }
-
-    const [obsRes, fcRes, ensRes, modRes, afdRes, convRes, climRes] = await Promise.allSettled([
-      fetchEndpoint<ObservationsApiResponse>(`/api/weather/observations?${obsParams.toString()}`),
-      fetchEndpoint<ForecastApiResponse>(`/api/weather/forecast?${coordParams.toString()}`),
-      fetchEndpoint<EnsembleApiResponse>(`/api/weather/ensemble?${coordParams.toString()}`),
-      fetchEndpoint<ModelsApiResponse>(`/api/weather/models?${coordParams.toString()}`),
-      fetchEndpoint<AfdApiResponse>(`/api/weather/afd?office=${encodeURIComponent(loc.nwsOffice)}`),
-      fetchEndpoint<ConvectiveApiResponse>(`/api/weather/convective?${coordParams.toString()}`),
-      fetchEndpoint<ClimateApiResponse>(`/api/weather/climate?${climParams.toString()}`),
-    ]);
-
-    function applyResult<T>(
-      res: PromiseSettledResult<T>,
-      setter: (val: T) => void,
-      errLabel: string,
-      area: string
-    ) {
-      if (res.status === "fulfilled") setter(res.value);
-      else {
-        errors.push(errLabel);
-        failed.add(area);
-      }
-    }
-
-    applyResult(obsRes, setObservations, "Observations API failed", "Observations");
-    applyResult(fcRes, setForecast, "10-Day Forecast API failed", "Forecast");
-    applyResult(ensRes, setEnsemble, "Ensemble API failed", "Models");
-    applyResult(modRes, setModels, "Models API failed", "Models");
-    applyResult(afdRes, setAfd, "AFD API failed", "Discussion");
-    applyResult(convRes, setConvective, "Convective API failed", "Radar");
-    applyResult(climRes, setClimate, "Climate API failed", "Almanac");
-
-    setClientErrors(errors);
-    setFailedAreas([...failed]);
-    setLoading(false);
-  }
+  const dashboardLoader = createDashboardLoader({
+    setObservations,
+    setForecast,
+    setEnsemble,
+    setModels,
+    setAfd,
+    setConvective,
+    setClimate,
+    setClientErrors,
+    setFailedAreas,
+    setLoading,
+  });
 
   createEffect(
     () => activeLocation(),
     (loc) => {
-      void loadAll(loc);
+      void dashboardLoader.loadAll(loc);
     }
   );
 
@@ -315,7 +268,7 @@ export function DashboardClient() {
 
         <Show when={activeTab() === "radar"}>
           <div class="space-y-8 sm:space-y-10">
-            <PanelErrorBoundary title={`${activeLocation().nexradSite} Radar`}>
+            <PanelErrorBoundary title="Radar">
               <RadarMap
                 location={activeLocation()}
                 convective={convective()}
@@ -326,7 +279,7 @@ export function DashboardClient() {
             <PanelErrorBoundary title="Nearby Stations">
               <MetroStrip
                 observations={observations()?.observations ?? []}
-                spread={observations()?.spread ?? null}
+                stations={activeLocation().stations}
                 timeZone={activeLocation().timezone}
                 loading={loading()}
               />

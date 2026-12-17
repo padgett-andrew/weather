@@ -38,9 +38,7 @@ export function ExplainerSheet(props: ExplainerSheetProps) {
 function SectionBlock(props: { readonly heading: string; readonly body: string }) {
   return (
     <div class="space-y-1">
-      <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted">
-        {props.heading}
-      </h3>
+      <h3 class="text-xs font-medium text-muted">{props.heading}</h3>
       <p class="text-sm leading-relaxed text-text-secondary">{props.body}</p>
     </div>
   );

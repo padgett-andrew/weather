@@ -44,12 +44,6 @@ export interface ModelConsensusSummary {
   readonly activeCount: number;
 }
 
-export interface DeterministicBriefingBullet {
-  readonly title: string;
-  readonly detail: string;
-  readonly tone: NuanceTone;
-}
-
 export interface WeatherNuanceSnapshot {
   readonly deconstruction: PopDeconstruction | null;
   readonly decisionHeadline: string;
@@ -64,7 +58,6 @@ export interface WeatherNuanceSnapshot {
   readonly precipTiming: PrecipTimingSummary;
   readonly modelConsensus: ModelConsensusSummary;
   readonly climateDepartureF: number | null;
-  readonly bullets: readonly DeterministicBriefingBullet[];
 }
 
 export function describeDewPointComfort(
@@ -314,8 +307,24 @@ export function buildWeatherNuanceSnapshot(params: {
     params.observations?.observations[0] ??
     null;
 
+  const todayForecast = params.forecast?.daily[0] ?? null;
+  const currentTempF =
+    primaryObs?.tempF ?? params.forecast?.hourly[0]?.tempF ?? null;
+
   const h24 = params.ensemble?.windows.h24 ?? null;
   const ps = params.models?.primarySeries ?? null;
+  const dominantPType = params.models?.winter?.dominantPType ?? null;
+  const freezingRainLikely = dominantPType === "freezing-rain-risk";
+  const snowLikely =
+    !freezingRainLikely &&
+    ((todayForecast?.snowfallSumIn ?? 0) >= 0.1 ||
+      (h24?.snowIn.p50 ?? 0) >= 0.1 ||
+      (h24?.conditionalSnowIn.p50 ?? 0) >= 0.2 ||
+      dominantPType === "all-snow" ||
+      (dominantPType !== "all-rain" &&
+        currentTempF !== null &&
+        currentTempF <= 33 &&
+        (todayForecast?.tempMaxF ?? currentTempF) <= 35));
   const deconstruction = h24
     ? deconstructPop({
         window24h: h24,
@@ -323,17 +332,18 @@ export function buildWeatherNuanceSnapshot(params: {
         showersMm: ps?.showersMm ?? [],
         capeJKg: ps?.capeJKg ?? [],
         pressureMslHpa: ps?.pressureMslHpa ?? [],
+        snowLikely,
+        freezingRainLikely,
       })
     : null;
 
   const dewPointComfort = describeDewPointComfort(
     primaryObs?.dewpointF ?? params.forecast?.hourly[0]?.dewpointF ?? null,
-    primaryObs?.tempF ?? params.forecast?.hourly[0]?.tempF ?? null
+    currentTempF
   );
   const precipTiming = findPrecipWindows(params.forecast?.hourly ?? []);
   const modelConsensus = computeModelConsensus(params.models?.models ?? []);
 
-  const todayForecast = params.forecast?.daily[0] ?? null;
   const normalHigh = params.climate?.climate.normalHighF ?? null;
   const climateDepartureF =
     todayForecast?.tempMaxF !== null &&
@@ -366,51 +376,6 @@ export function buildWeatherNuanceSnapshot(params: {
     }
   }
 
-  const bullets: DeterministicBriefingBullet[] = [];
-
-  bullets.push({
-    title: "Precipitation",
-    detail:
-      agreementPct !== null
-        ? `${agreementPct}% of models show precip over the next 24h. ${precipTiming.summary}.`
-        : precipTiming.summary,
-    tone: decisionTone,
-  });
-
-  bullets.push({
-    title: "Comfort",
-    detail: dewPointComfort.detail,
-    tone: dewPointComfort.tone,
-  });
-
-  bullets.push({
-    title: "Models",
-    detail: modelConsensus.detail,
-    tone: modelConsensus.tone,
-  });
-
-  if (params.models?.winter?.refreezeReason) {
-    bullets.push({
-      title: "Refreeze risk",
-      detail: params.models.winter.refreezeReason,
-      tone: params.models.winter.refreezeRisk === "high" ? "rose" : "amber",
-    });
-  }
-
-  if (climateDepartureF !== null && normalHigh !== null) {
-    const dir =
-      climateDepartureF > 0
-        ? `${climateDepartureF}° warmer than`
-        : climateDepartureF < 0
-          ? `${Math.abs(climateDepartureF)}° cooler than`
-          : "right on";
-    bullets.push({
-      title: "Normal",
-      detail: `Forecast high runs ${dir} the ${params.climate?.climate.dateLabel ?? "date"} average of ${Math.round(normalHigh)}°.`,
-      tone: Math.abs(climateDepartureF) >= 12 ? "amber" : "neutral",
-    });
-  }
-
   return {
     deconstruction,
     decisionHeadline,
@@ -425,6 +390,5 @@ export function buildWeatherNuanceSnapshot(params: {
     precipTiming,
     modelConsensus,
     climateDepartureF,
-    bullets,
   };
 }

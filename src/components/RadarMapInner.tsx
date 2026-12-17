@@ -7,6 +7,7 @@ import {
   formatLsrLocation,
   formatLsrMagnitude,
   formatLsrType,
+  formatSpcCategory,
   type LocalStormReport,
   type NexradFrame,
 } from "@/providers/iem/client";
@@ -102,6 +103,10 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
       if (location.stations.length > 0) {
         for (const st of location.stations) {
           const isPrimary = st.role === "primary";
+          const stationTooltip =
+            st.name && st.name.trim().toUpperCase() !== st.id.trim().toUpperCase()
+              ? `${st.name} (${st.id})`
+              : st.id;
           L.circleMarker([st.lat, st.lon], {
             radius: isPrimary ? 6 : 4,
             color: isPrimary ? primaryColor : secondaryColor,
@@ -109,7 +114,7 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
             fillOpacity: 0.9,
             weight: 1.5,
           })
-            .bindTooltip(`${st.id} · ${st.name}`, { direction: "top" })
+            .bindTooltip(stationTooltip, { direction: "top" })
             .addTo(group);
         }
       } else {
@@ -163,6 +168,12 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
       if (!show || !geo) return;
       try {
         spcLayer = L.geoJSON(geo as GeoJSON.GeoJsonObject, {
+          filter: (feature) => {
+            const p = (feature?.properties ?? {}) as Record<string, unknown>;
+            const label = typeof p.LABEL === "string" ? p.LABEL : null;
+            const label2 = typeof p.LABEL2 === "string" ? p.LABEL2 : null;
+            return (formatSpcCategory(label) ?? formatSpcCategory(label2)) !== null;
+          },
           style: (feature) => {
             const p = (feature?.properties ?? {}) as Record<string, string>;
             return {
@@ -173,9 +184,12 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
             };
           },
           onEachFeature: (feature, lyr) => {
-            const p = (feature.properties ?? {}) as Record<string, string>;
-            if (p.LABEL2 || p.LABEL) {
-              lyr.bindTooltip(`SPC Day 1: ${p.LABEL2 ?? p.LABEL}`);
+            const p = (feature.properties ?? {}) as Record<string, unknown>;
+            const label = typeof p.LABEL === "string" ? p.LABEL : null;
+            const label2 = typeof p.LABEL2 === "string" ? p.LABEL2 : null;
+            const formatted = formatSpcCategory(label) ?? formatSpcCategory(label2);
+            if (formatted) {
+              lyr.bindTooltip(`Storm Outlook: ${formatted}`);
             }
           },
         }).addTo(map);
