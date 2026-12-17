@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatClockTime } from "@/lib/types/dashboard";
+import { formatClockTime, isTimestampStale } from "@/lib/types/dashboard";
 import {
   cToF,
   cmToIn,
@@ -44,5 +44,14 @@ describe("unit conversions preserve null vs zero", () => {
     expect(pacific).toContain("11:00 AM");
     expect(eastern).toContain("2:00 PM");
     expect(formatClockTime(null, "America/Denver")).toBe("—");
+  });
+
+  it("detects stale vs fresh observation timestamps safely", () => {
+    const fresh = new Date(Date.now() - 15 * 60_000).toISOString();
+    const stale = new Date(Date.now() - 120 * 60_000).toISOString();
+    expect(isTimestampStale(fresh)).toBe(false);
+    expect(isTimestampStale(stale)).toBe(true);
+    expect(isTimestampStale(null)).toBe(false);
+    expect(isTimestampStale("invalid")).toBe(false);
   });
 });

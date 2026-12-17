@@ -1,6 +1,5 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { AlertCircle, Loader2, Send, Sparkles } from "@/components/ui/Icons";
-import { Badge } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import type {
   AfdApiResponse,
@@ -30,12 +29,12 @@ interface QaTurn {
 }
 
 const DEFAULT_PROMPTS = [
-  "Is this a boom-or-bust setup or high-confidence?",
-  "What are the biggest travel or outdoor hazards today?",
-  "Where do HRRR, NBM, GFS, and ECMWF disagree most?",
+  "How confident is this forecast?",
+  "Any hazards to watch for?",
+  "Where do the models disagree?",
 ];
 
-const FRIENDLY_AI_ERROR = "AI briefing is temporarily unavailable.";
+const FRIENDLY_AI_ERROR = "Couldn’t generate a response right now.";
 
 export function AiInterpreter(props: AiInterpreterProps) {
   const [briefing, setBriefing] = createSignal<AiBriefing | null>(null);
@@ -159,7 +158,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
             fallback={
               <>
                 <Sparkles class="h-3.5 w-3.5" />
-                {briefing() ? "Refresh" : "Summarize forecast"}
+                {briefing() ? "Refresh" : "Briefing"}
               </>
             }
           >
@@ -182,12 +181,8 @@ export function AiInterpreter(props: AiInterpreterProps) {
         {(b) => (
           <div class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
             <BriefingBlock title="Bottom Line" body={b().bottomLine} tone="accent" />
-            <BriefingBlock
-              title="Confidence & Spread"
-              body={b().confidenceAndSpread}
-              tone="teal"
-            />
-            <BriefingBlock title="Hazards & Timing" body={b().hazardsAndTiming} tone="amber" />
+            <BriefingBlock title="Confidence" body={b().confidenceAndSpread} tone="teal" />
+            <BriefingBlock title="Hazards" body={b().hazardsAndTiming} tone="amber" />
             <BriefingBlock title="What to Watch" body={b().whatToWatch} tone="sage" />
           </div>
         )}
@@ -246,7 +241,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
             onInput={(e) => setQuestion(e.currentTarget.value)}
             maxlength={500}
             disabled={qaLoading() || !hasAnyData()}
-            placeholder="Ask a follow-up (e.g., Will winds stay gusty tonight?)"
+            placeholder="Ask about this forecast…"
             class="min-h-[44px] min-w-0 flex-1 rounded-full bg-surface-calm px-4 py-2 text-base text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50 sm:text-sm"
           />
           <button
@@ -263,14 +258,25 @@ export function AiInterpreter(props: AiInterpreterProps) {
   );
 }
 
+const BRIEFING_HEADING_TONE: Record<"accent" | "teal" | "amber" | "sage", string> = {
+  accent: "text-accent-bright",
+  teal: "text-teal-bright",
+  amber: "text-amber-bright",
+  sage: "text-sage-bright",
+};
+
 function BriefingBlock(props: {
   readonly title: string;
   readonly body: string;
   readonly tone: "accent" | "teal" | "amber" | "sage";
 }) {
   return (
-    <div class="tonal-tile space-y-1.5 p-3.5">
-      <Badge tone={props.tone}>{props.title}</Badge>
+    <div class="tonal-tile space-y-1 p-3.5">
+      <div
+        class={`text-[11px] font-semibold uppercase tracking-wider ${BRIEFING_HEADING_TONE[props.tone]}`}
+      >
+        {props.title}
+      </div>
       <p class="text-xs leading-relaxed text-text-secondary">{props.body}</p>
     </div>
   );

@@ -186,12 +186,12 @@ export function analyzeWinterReality(
       const futureTemp = hourly[j].temp2mF;
       if (futureTemp !== null && futureTemp <= 30) {
         refreezeRisk = "high";
-        refreezeReason = `Surface drops to ${futureTemp}°F within ${j - i}h after liquid/mixed precip — black-ice / refreeze risk.`;
+        refreezeReason = `Temps drop to ${Math.round(futureTemp)}° within ${j - i}h after wet weather — black-ice risk.`;
         break;
       }
       if (futureTemp !== null && futureTemp <= 32 && refreezeRisk === "none") {
         refreezeRisk = "watch";
-        refreezeReason = `Surface approaches freezing (${futureTemp}°F) within ${j - i}h after wet precip.`;
+        refreezeReason = `Temps near freezing (${Math.round(futureTemp)}°) within ${j - i}h after wet weather.`;
       }
     }
     if (refreezeRisk === "high") break;

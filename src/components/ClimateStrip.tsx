@@ -19,9 +19,7 @@ export function ClimateStrip(props: ClimateStripProps) {
   return (
     <Show when={climate() && (hasNormals() || hasRecords())}>
       <div class="num flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border/60 pt-4 text-xs text-muted">
-        <span class="font-medium text-text-secondary">
-          {climate()!.dateLabel} Averages &amp; Records
-        </span>
+        <span class="font-medium text-text-secondary">{climate()!.dateLabel} Almanac</span>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <Show when={hasNormals()}>
             <span>
@@ -29,7 +27,7 @@ export function ClimateStrip(props: ClimateStripProps) {
               <strong class="font-semibold text-text">
                 {climate()!.normalHighF !== null ? `${Math.round(climate()!.normalHighF!)}°` : "—"}{" "}
                 /{" "}
-                {climate()!.normalLowF !== null ? `${Math.round(climate()!.normalLowF!)}°F` : "—"}
+                {climate()!.normalLowF !== null ? `${Math.round(climate()!.normalLowF!)}°` : "—"}
               </strong>
             </span>
           </Show>
@@ -41,7 +39,7 @@ export function ClimateStrip(props: ClimateStripProps) {
               </strong>
               {climate()!.recordHighYear ? ` (${climate()!.recordHighYear})` : ""} ·{" "}
               <strong class="font-semibold text-text">
-                {climate()!.recordLowF !== null ? `${climate()!.recordLowF}°F` : "—"}
+                {climate()!.recordLowF !== null ? `${climate()!.recordLowF}°` : "—"}
               </strong>
               {climate()!.recordLowYear ? ` (${climate()!.recordLowYear})` : ""}
             </span>

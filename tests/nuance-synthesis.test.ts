@@ -59,11 +59,11 @@ describe("describeDewPointComfort", () => {
   it("handles missing dew point without coercing to 0", () => {
     const res = describeDewPointComfort(null, 50);
     expect(res.dewpointF).toBeNull();
-    expect(res.label).toBe("Awaiting obs");
+    expect(res.label).toBe("");
   });
 
   it("classifies crisp vs muggy vs tropical dew points accurately", () => {
-    expect(describeDewPointComfort(42, 60).label).toBe("Crisp & comfortable");
+    expect(describeDewPointComfort(42, 60).label).toBe("Crisp");
     expect(describeDewPointComfort(67, 84).label).toBe("Muggy");
     expect(describeDewPointComfort(74, 90).tone).toBe("rose");
   });
@@ -76,7 +76,7 @@ describe("findPrecipWindows", () => {
     );
     const res = findPrecipWindows(hours);
     expect(res.hasWetWindow).toBe(false);
-    expect(res.windowLabel).toBe("Dry 24h");
+    expect(res.windowLabel).toBe("Dry");
     expect(res.peakProbPct).toBe(10);
   });
 
@@ -112,7 +112,7 @@ describe("computeModelConsensus", () => {
       makeModel("nbm", { maxTemp24hF: 44, qpf24hIn: 0.05 }),
       makeModel("ecmwf", { maxTemp24hF: 54, qpf24hIn: 0.65 }),
     ]);
-    expect(res.label).toBe("Divergent models");
+    expect(res.label).toBe("Low agreement");
     expect(res.tone).toBe("amber");
     expect(res.qpfSpreadIn).toBe(0.6);
   });
@@ -221,7 +221,7 @@ describe("buildWeatherNuanceSnapshot", () => {
     expect(snap.agreementPct).toBe(30);
     expect(snap.conditionalP50In).toBe(0.42);
     expect(snap.decisionTone).toBe("amber");
-    expect(snap.decisionHeadline).toContain("Low-probability");
+    expect(snap.decisionHeadline).toContain("Boom-or-bust");
     expect(snap.climateDepartureF).toBe(16);
     expect(snap.bullets.length).toBeGreaterThanOrEqual(4);
   });

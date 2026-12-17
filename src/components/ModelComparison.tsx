@@ -39,7 +39,7 @@ export function ModelComparison(props: ModelComparisonProps) {
       label: m.label,
       color: modelColor(m.modelId),
       strokeWidth: 1.9,
-      unit: chartVar() === "temp" ? "°F" : '"',
+      unit: chartVar() === "temp" ? "°" : '"',
       values: props.modelsData!.times
         .filter((_, idx) => idx % 2 === 0)
         .map((_, sIdx) => {
@@ -69,7 +69,7 @@ export function ModelComparison(props: ModelComparisonProps) {
         >
           <div class="flex flex-wrap items-center justify-between gap-3">
             <Skeleton class="h-6 w-44 max-w-full rounded-lg" />
-            <Skeleton class="h-9 w-44 rounded-full" />
+            <Skeleton class="h-9 w-36 rounded-full" />
           </div>
           <div class="space-y-2">
             <For each={[0, 1, 2, 3, 4]}>
@@ -100,8 +100,8 @@ export function ModelComparison(props: ModelComparisonProps) {
             onChange={setChartVar}
             ariaLabel="Model comparison metric"
             options={[
-              { value: "temp", label: "Temp (°F)" },
-              { value: "precip", label: "Hourly Precip (in)" },
+              { value: "temp", label: "Temp" },
+              { value: "precip", label: "Precip" },
             ]}
           />
         </div>
@@ -125,20 +125,25 @@ export function ModelComparison(props: ModelComparisonProps) {
                     </Show>
                   </div>
                   <div class="mt-0.5 text-[11px] text-muted">
-                    24h{" "}
                     {m.minTemp24hF !== null && m.maxTemp24hF !== null
                       ? `${Math.round(m.minTemp24hF)}°–${Math.round(m.maxTemp24hF)}°`
                       : "—"}
-                    {m.maxGust24hMph !== null ? ` · Gust ${Math.round(m.maxGust24hMph)} mph` : ""}
+                    {m.maxGust24hMph !== null && m.maxGust24hMph >= 15
+                      ? ` · Gusts ${Math.round(m.maxGust24hMph)} mph`
+                      : ""}
                   </div>
                 </div>
                 <div class="shrink-0 text-right">
                   <div class="font-semibold text-text">
-                    {m.qpf24hIn !== null ? `${m.qpf24hIn.toFixed(2)}" precip` : "—"}
+                    {m.qpf24hIn === null
+                      ? "—"
+                      : m.qpf24hIn === 0
+                        ? "Dry"
+                        : `${m.qpf24hIn.toFixed(2)}"`}
                   </div>
-                  <Show when={hasSnow()}>
+                  <Show when={hasSnow() && (m.snow24hIn ?? 0) > 0}>
                     <div class="text-[11px] text-teal-bright">
-                      {m.snow24hIn !== null ? `${m.snow24hIn.toFixed(1)}" snow` : "—"}
+                      {m.snow24hIn!.toFixed(1)}&quot; snow
                     </div>
                   </Show>
                 </div>
@@ -159,10 +164,10 @@ export function ModelComparison(props: ModelComparisonProps) {
                   <th class="px-2 pb-2 text-right font-medium">24h Snow</th>
                   <th class="px-2 pb-2 text-right font-medium">48h Snow</th>
                 </Show>
-                <th class="px-2 pb-2 text-right font-medium">24h Min/Max</th>
+                <th class="px-2 pb-2 text-right font-medium">Low / High</th>
                 <th class="px-2 pb-2 text-right font-medium">Max Gust</th>
                 <Show when={hasCape()}>
-                  <th class="pb-2 pl-2 text-right font-medium">Peak CAPE</th>
+                  <th class="pb-2 pl-2 text-right font-medium">CAPE</th>
                 </Show>
               </tr>
             </thead>

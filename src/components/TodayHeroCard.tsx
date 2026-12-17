@@ -5,6 +5,7 @@ import { Badge, InfoHint, Skeleton, type SemanticTone } from "@/components/ui/Pr
 import type { LocationConfig } from "@/lib/config/locations";
 import {
   formatClockTime,
+  isTimestampStale,
   type ForecastApiResponse,
   type ObservationsApiResponse,
 } from "@/lib/types/dashboard";
@@ -18,21 +19,11 @@ interface TodayHeroCardProps {
   readonly observations: ObservationsApiResponse | null;
   readonly forecast: ForecastApiResponse | null;
   readonly nuance: WeatherNuanceSnapshot;
-  readonly lastRefreshed: string | null;
   readonly loading: boolean;
   readonly onExplainPop: () => void;
   readonly onExplainDewPoint: () => void;
   readonly onExplainModels: () => void;
 }
-
-const REGIME_TEXT: Record<string, { label: string; tone: SemanticTone }> = {
-  dry: { label: "Dry subsidence", tone: "sage" },
-  "convective-popups": { label: "Scattered convective", tone: "amber" },
-  "organized-convective": { label: "Organized storms", tone: "rose" },
-  "mixed-frontal": { label: "Frontal / showery", tone: "accent" },
-  "stratiform-synoptic": { label: "Steady synoptic", tone: "violet" },
-  unknown: { label: "Analyzing sky", tone: "neutral" },
-};
 
 const RING_STROKE: Record<SemanticTone, string> = {
   accent: "var(--pd-color-accent)",
@@ -87,24 +78,83 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
     return describeWmoCode(wmoCode(), nowHourly()?.isDay ?? true).label;
   };
 
+  const showFeelsLike = () => {
+    const t = tempF();
+    const f = feelsF();
+    return t !== null && f !== null && Math.abs(f - t) >= 3 && Math.round(f) !== Math.round(t);
+  };
+
+  const notableDeparture = () => {
+    const dep = props.nuance.climateDepartureF;
+    return dep !== null && Math.abs(dep) >= 5 ? dep : null;
+  };
+
+  const staleObservedAt = () => {
+    const ts = primaryObs()?.observedAt;
+    return ts && isTimestampStale(ts) ? ts : null;
+  };
+
   const r = 42;
   const circ = 2 * Math.PI * r;
   const dashOffset = () => {
     const pct = props.nuance.agreementPct ?? 0;
     return circ * (1 - Math.max(0, Math.min(100, pct)) / 100);
   };
-  const regime = () =>
-    REGIME_TEXT[props.nuance.deconstruction?.regime ?? "unknown"] ?? REGIME_TEXT.unknown!;
+
+  const activeRegime = (): { label: string; tone: SemanticTone } | null => {
+    const pct = props.nuance.agreementPct;
+    if (pct === null || pct < 15) return null;
+    const code = props.nuance.deconstruction?.regime;
+    if (!code || code === "dry" || code === "unknown") return null;
+    if (code === "convective-popups") return { label: "Pop-up showers", tone: "amber" };
+    if (code === "organized-convective") return { label: "Storms", tone: "rose" };
+    if (code === "mixed-frontal") return { label: "Passing showers", tone: "accent" };
+    if (code === "stratiform-synoptic") {
+      const snowLikely =
+        (todayDaily()?.snowfallSumIn ?? 0) >= 0.1 || (tempF() !== null && tempF()! <= 33);
+      return { label: snowLikely ? "Steady snow" : "Steady rain", tone: "violet" };
+    }
+    return null;
+  };
+
+  const windDisplay = () => {
+    const w = windMph();
+    if (w === null) return "—";
+    if (Math.round(w) === 0) return "Calm";
+    return `${windDir()} ${Math.round(w)} mph`;
+  };
+
+  const windSub = () => {
+    const g = gustMph();
+    const w = windMph();
+    if (g === null) return null;
+    if (w !== null && g <= w + 3) return null;
+    return `Gusts ${Math.round(g)} mph`;
+  };
+
+  const timingSub = () => {
+    const pt = props.nuance.precipTiming;
+    if (pt.peakProbPct === null) return null;
+    if (!pt.hasWetWindow && pt.peakProbPct < 10) return null;
+    return `Peak ${pt.peakProbPct}%`;
+  };
+
+  const modelSpreadSub = () => {
+    const mc = props.nuance.modelConsensus;
+    if (mc.activeCount < 2) return null;
+    const parts: string[] = [];
+    if (mc.tempSpreadF !== null) parts.push(`${Math.round(mc.tempSpreadF)}°`);
+    if (mc.qpfSpreadIn !== null && mc.qpfSpreadIn >= 0.1) {
+      parts.push(`${mc.qpfSpreadIn.toFixed(2)}"`);
+    }
+    return parts.length > 0 ? `${parts.join(" · ")} spread` : null;
+  };
 
   return (
     <Show
       when={!(props.loading && !props.observations && !props.forecast)}
       fallback={
         <section role="status" aria-label="Loading current conditions" class="space-y-5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <Skeleton variant="text" class="w-28" />
-            <Skeleton variant="text" class="w-24" />
-          </div>
           <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-center">
             <div class="space-y-2.5 lg:col-span-5">
               <div class="flex items-center gap-4">
@@ -118,10 +168,6 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
             <div class="tonal-panel flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5 lg:col-span-7">
               <Skeleton variant="circle" class="h-24 w-24 shrink-0" />
               <div class="min-w-0 flex-1 space-y-2.5">
-                <div class="flex gap-2">
-                  <Skeleton class="h-5 w-28 rounded-full" />
-                  <Skeleton class="h-5 w-32 rounded-full" />
-                </div>
                 <Skeleton class="h-5 w-3/4 rounded-md" />
                 <Skeleton variant="text" lines={2} />
               </div>
@@ -129,34 +175,30 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
           </div>
           <div class="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
             <For each={[0, 1, 2, 3]}>
-              {() => <Skeleton class="h-[78px] w-full rounded-[14px]" />}
+              {() => <Skeleton class="h-[72px] w-full rounded-[14px]" />}
             </For>
           </div>
         </section>
       }
     >
       <section class="space-y-5">
-        <Show when={props.nuance.climateDepartureF !== null || props.lastRefreshed}>
+        <Show when={notableDeparture() !== null || staleObservedAt() !== null}>
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
             <div>
-              <Show when={props.nuance.climateDepartureF !== null}>
-                <Badge
-                  tone={Math.abs(props.nuance.climateDepartureF!) >= 12 ? "amber" : "neutral"}
-                  class="num"
-                >
-                  {props.nuance.climateDepartureF! > 0 ? "+" : ""}
-                  {props.nuance.climateDepartureF}° vs normal
-                </Badge>
+              <Show when={notableDeparture()}>
+                {(dep) => (
+                  <Badge tone={Math.abs(dep()) >= 12 ? "amber" : "neutral"} class="num">
+                    {dep() > 0 ? `+${dep()}°` : `${dep()}°`} vs normal
+                  </Badge>
+                )}
               </Show>
             </div>
-            <Show when={props.lastRefreshed}>
-              <span class="num text-[11px] text-muted">
-                Observed{" "}
-                {formatClockTime(
-                  primaryObs()?.observedAt ?? props.lastRefreshed!,
-                  props.location.timezone
-                )}
-              </span>
+            <Show when={staleObservedAt()}>
+              {(ts) => (
+                <span class="num text-[11px] text-muted">
+                  Observed {formatClockTime(ts(), props.location.timezone)}
+                </span>
+              )}
             </Show>
           </div>
         </Show>
@@ -183,9 +225,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
                 </div>
                 <p class="mt-0.5 text-sm font-medium text-text-secondary">
                   {conditionLabel()}
-                  {feelsF() !== null && tempF() !== null && Math.abs(feelsF()! - tempF()!) >= 3
-                    ? ` · Feels like ${Math.round(feelsF()!)}°`
-                    : ""}
+                  {showFeelsLike() ? ` · Feels like ${Math.round(feelsF()!)}°` : ""}
                 </p>
               </div>
             </div>
@@ -230,18 +270,14 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
               </div>
             </button>
 
-            <div class="min-w-0 flex-1 space-y-2">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <Badge tone={regime().tone}>{regime().label}</Badge>
-                <Show when={props.nuance.conditionalP50In !== null}>
-                  <Badge tone="accent" class="num">
-                    If it hits: {props.nuance.conditionalP50In!.toFixed(2)}&quot;
-                    {props.nuance.conditionalP90In !== null
-                      ? ` (P90 ${props.nuance.conditionalP90In!.toFixed(2)}")`
-                      : ""}
-                  </Badge>
-                </Show>
-              </div>
+            <div class="min-w-0 flex-1 space-y-1.5">
+              <Show when={activeRegime()}>
+                {(reg) => (
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={reg().tone}>{reg().label}</Badge>
+                  </div>
+                )}
+              </Show>
 
               <h2 class="font-display text-lg font-semibold leading-snug tracking-tight text-text">
                 {props.nuance.decisionHeadline}
@@ -256,51 +292,39 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
         <div class="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <NuanceTile
             icon={<Clock class="h-3.5 w-3.5 text-accent-bright" />}
-            label="24h Timing"
-            value={props.nuance.precipTiming.windowLabel ?? "Dry 24h"}
-            sub={
-              props.nuance.precipTiming.peakProbPct !== null
-                ? `Peak hourly ${props.nuance.precipTiming.peakProbPct}%`
-                : "No wet hours"
-            }
+            label="Precip Timing"
+            value={props.nuance.precipTiming.windowLabel ?? "Dry"}
+            sub={timingSub()}
           />
           <NuanceTile
             icon={<Droplets class="h-3.5 w-3.5 text-teal-bright" />}
             label="Dew Point"
             value={
               props.nuance.dewPointComfort.dewpointF !== null
-                ? `${props.nuance.dewPointComfort.dewpointF}°F`
+                ? `${props.nuance.dewPointComfort.dewpointF}°`
                 : "—"
             }
-            sub={props.nuance.dewPointComfort.label}
+            sub={props.nuance.dewPointComfort.label || null}
             onExplain={props.onExplainDewPoint}
             explainLabel="Why dew point beats relative humidity"
           />
           <NuanceTile
             icon={<Wind class="h-3.5 w-3.5 text-sage-bright" />}
-            label="Wind & Gusts"
-            value={windMph() !== null ? `${windDir()} ${Math.round(windMph()!)} mph` : "Calm / —"}
-            sub={
-              gustMph() !== null ? `Gusts up to ${Math.round(gustMph()!)} mph` : "Steady breeze"
-            }
+            label="Wind"
+            value={windDisplay()}
+            sub={windSub()}
           />
           <NuanceTile
             icon={<GitCompare class="h-3.5 w-3.5 text-violet-bright" />}
-            label="Model Consensus"
+            label="Models"
             value={
               props.nuance.modelConsensus.activeCount > 0
                 ? props.nuance.modelConsensus.label
                 : props.loading
                   ? "Loading"
-                  : "Unavailable"
+                  : "—"
             }
-            sub={
-              props.nuance.modelConsensus.activeCount > 0
-                ? `${props.nuance.modelConsensus.activeCount} models`
-                : props.loading
-                  ? "Comparing models"
-                  : "Temporarily unavailable"
-            }
+            sub={modelSpreadSub()}
             onExplain={props.onExplainModels}
             explainLabel="How multi-model consensus works"
           />
@@ -314,7 +338,7 @@ function NuanceTile(props: {
   readonly icon: JSX.Element;
   readonly label: string;
   readonly value: string;
-  readonly sub: string;
+  readonly sub?: string | null;
   readonly onExplain?: () => void;
   readonly explainLabel?: string;
 }) {
@@ -330,7 +354,9 @@ function NuanceTile(props: {
         </Show>
       </div>
       <div class="num mt-1 truncate text-sm font-semibold text-text">{props.value}</div>
-      <div class="num mt-0.5 truncate text-[11px] text-muted">{props.sub}</div>
+      <Show when={props.sub}>
+        {(s) => <div class="num mt-0.5 truncate text-[11px] text-muted">{s()}</div>}
+      </Show>
     </div>
   );
 }

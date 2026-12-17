@@ -44,7 +44,7 @@ export function AfdViewer(props: AfdViewerProps) {
       tabs.push({ id: "aviation", label: "Aviation", text: afd.aviation });
     }
     if (afd.rawText.trim()) {
-      tabs.push({ id: "raw", label: "Full AFD", text: afd.rawText });
+      tabs.push({ id: "raw", label: "Full Text", text: afd.rawText });
     }
     return tabs;
   });
@@ -55,21 +55,16 @@ export function AfdViewer(props: AfdViewerProps) {
     return tabs.find((t) => t.id === selectedTab()) ?? tabs[0] ?? null;
   });
 
-  const displayText = () =>
-    activeTab()?.text ?? `NWS ${office()} Area Forecast Discussion is temporarily unavailable.`;
+  const displayText = () => activeTab()?.text ?? "Discussion unavailable.";
 
   return (
     <Show
       when={!(props.loading && !props.afd)}
       fallback={
-        <section
-          role="status"
-          aria-label="Loading NWS Area Forecast Discussion"
-          class="space-y-4"
-        >
+        <section role="status" aria-label="Loading NWS forecast discussion" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <Skeleton class="h-6 w-60 max-w-full rounded-lg" />
-            <Skeleton class="h-5 w-28 rounded-full" />
+            <Skeleton class="h-6 w-52 max-w-full rounded-lg" />
+            <Skeleton class="h-5 w-24 rounded-full" />
           </div>
           <div class="scroll-strip flex items-center gap-1.5 pb-1">
             <For each={[0, 1, 2, 3]}>
@@ -85,7 +80,7 @@ export function AfdViewer(props: AfdViewerProps) {
           <div class="flex items-center gap-2">
             <FileText class="h-4 w-4 text-sage-bright" />
             <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-              NWS {office()} Area Forecast Discussion
+              NWS {office()} Discussion
             </h2>
             <Show when={props.onExplain}>
               <InfoHint
@@ -95,10 +90,10 @@ export function AfdViewer(props: AfdViewerProps) {
             </Show>
           </div>
 
-          <Show when={props.afd}>
-            {(afd) => (
+          <Show when={props.afd?.issuedAt}>
+            {(issuedAt) => (
               <span class="num text-[11px] text-muted">
-                Issued {formatClockTime(afd().issuedAt, props.timeZone)}
+                {formatClockTime(issuedAt(), props.timeZone)}
               </span>
             )}
           </Show>
@@ -146,7 +141,7 @@ export function AfdViewer(props: AfdViewerProps) {
               onClick={() => setExpanded((v) => !v)}
               class="inline-flex min-h-[44px] cursor-pointer items-center rounded-full bg-surface-calm px-3.5 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text sm:min-h-[32px]"
             >
-              {expanded() ? "Show less" : "Read full section"}
+              {expanded() ? "Show less" : "Read more"}
             </button>
           </div>
         </Show>

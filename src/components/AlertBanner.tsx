@@ -60,7 +60,7 @@ export function AlertBanner(props: AlertBannerProps) {
                       <p class="whitespace-pre-line">{alert.description}</p>
                     </Show>
                     <Show when={alert.instruction}>
-                      <p class="font-medium text-text">Action: {alert.instruction}</p>
+                      <p class="font-medium text-text">{alert.instruction}</p>
                     </Show>
                   </div>
                 </Show>
@@ -72,9 +72,7 @@ export function AlertBanner(props: AlertBannerProps) {
         <Show when={props.degradedAreas.length > 0}>
           <div class="flex flex-wrap items-center gap-2 rounded-2xl bg-amber-soft px-3.5 py-2.5 text-xs text-amber-bright">
             <AlertTriangle class="h-3.5 w-3.5 shrink-0" />
-            <span>
-              Some forecast data is temporarily unavailable ({props.degradedAreas.join(", ")}).
-            </span>
+            <span>{props.degradedAreas.join(", ")} temporarily unavailable.</span>
           </div>
         </Show>
       </div>

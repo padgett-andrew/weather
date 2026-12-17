@@ -171,7 +171,7 @@ export function formatDayLabel(
     monthDay: `${monthShort} ${day}`,
     fullDate:
       index === 0
-        ? `Today · ${longWeekday}, ${monthShort} ${day}`
+        ? `Today, ${monthShort} ${day}`
         : `${longWeekday}, ${monthShort} ${day}`,
   };
 }

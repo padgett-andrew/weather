@@ -248,6 +248,17 @@ describe("@apadgett/design v1.4.0 parity, skeletons, motion & mobile ergonomics"
       "Partial upstream data:",
       "NWP upstream rate-limited",
       "IEM composite reflectivity loop",
+      "Dry subsidence",
+      "Steady synoptic",
+      "Current signal",
+      "0 ft = freezing at ground",
+      "≤ 28°F supports snow",
+      "Steady breeze",
+      "Calm / —",
+      "Loop 50m",
+      "No snow signal",
+      "Stable profile",
+      "ensemble members",
     ];
 
     for (const file of uiFiles) {

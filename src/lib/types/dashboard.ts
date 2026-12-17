@@ -129,3 +129,13 @@ export function formatClockTime(
     });
   }
 }
+
+export function isTimestampStale(
+  iso: string | null | undefined,
+  maxAgeMinutes = 90
+): boolean {
+  if (!iso) return false;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return false;
+  return Date.now() - ms > maxAgeMinutes * 60_000;
+}

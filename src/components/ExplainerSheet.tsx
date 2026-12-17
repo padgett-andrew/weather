@@ -1,5 +1,4 @@
-import { Show } from "solid-js";
-import { Badge } from "@/components/ui/Primitives";
+import { For, Show } from "solid-js";
 import { Sheet } from "@/components/ui/Sheet";
 import type { MeteorologyExplainer } from "@/lib/explainers";
 
@@ -14,27 +13,21 @@ export function ExplainerSheet(props: ExplainerSheetProps) {
       open={Boolean(props.explainer)}
       onClose={props.onClose}
       title={props.explainer?.title ?? "Forecast Context"}
-      subtitle={props.explainer?.category}
     >
       <Show when={props.explainer}>
         {(exp) => (
           <div class="space-y-4">
             <Show when={exp().currentReading}>
               {(reading) => (
-                <div class="tonal-tile flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-                  <span class="text-[11px] font-medium uppercase tracking-wider text-muted">
-                    Current signal
-                  </span>
-                  <Badge tone={exp().tone} class="num">
-                    {reading()}
-                  </Badge>
+                <div class="tonal-tile num px-4 py-3 text-sm font-medium text-text">
+                  {reading()}
                 </div>
               )}
             </Show>
 
-            <SectionBlock heading="What it is" body={exp().whatItIs} />
-            <SectionBlock heading="How today reads" body={exp().howTodayReads} />
-            <SectionBlock heading="Why it matters" body={exp().whyItMatters} />
+            <For each={exp().sections}>
+              {(section) => <SectionBlock heading={section.heading} body={section.body} />}
+            </For>
           </div>
         )}
       </Show>

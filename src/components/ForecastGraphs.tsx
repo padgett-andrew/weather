@@ -98,25 +98,25 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
             values: data.map((d) => d.tempF),
             kind: "area",
             strokeWidth: 2.2,
-            unit: "°F",
+            unit: "°",
           },
           {
             id: "feels",
-            label: "Feels Like",
+            label: "Feels like",
             color: ct.accent,
             values: data.map((d) => d.feelsLikeF),
             dashed: true,
             strokeWidth: 1.6,
-            unit: "°F",
+            unit: "°",
           },
           {
             id: "dew",
-            label: "Dewpoint",
+            label: "Dew Point",
             color: ct.sage,
             values: data.map((d) => d.dewpointF),
             dashed: true,
             strokeWidth: 1.4,
-            unit: "°F",
+            unit: "°",
           },
         ],
       };
@@ -130,7 +130,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
         series: [
           {
             id: "prob",
-            label: "Precip Chance",
+            label: "Chance",
             color: ct.accent,
             values: data.map((d) => d.precipProbPct),
             kind: "area",
@@ -139,7 +139,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
           },
           {
             id: "precip",
-            label: hasSnow ? "Precip" : "Rainfall",
+            label: hasSnow ? "Precip" : "Rain",
             color: ct.teal,
             values: data.map((d) => (d.precipIn !== null ? Math.min(100, d.precipIn * 100) : null)),
             kind: "bar",
@@ -159,7 +159,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
         series: [
           {
             id: "wind",
-            label: "Sustained",
+            label: "Wind",
             color: ct.teal,
             values: data.map((d) => d.windMph),
             kind: "area",
@@ -185,7 +185,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
       series: [
         {
           id: "clouds",
-          label: "Cloud Cover",
+          label: "Clouds",
           color: ct.muted,
           values: data.map((d) => d.cloudCoverPct),
           kind: "area",
@@ -257,7 +257,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
           when={chartData().length > 0}
           fallback={
             <div class="flex h-56 items-center justify-center text-xs text-muted">
-              Hourly forecast graph data unavailable.
+              Hourly chart unavailable.
             </div>
           }
         >
@@ -270,7 +270,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
             yMax={chartSpec().yMax}
             referenceLines={
               showFreezingLine()
-                ? [{ value: 32, color: getChartTheme().accent, label: "32°F" }]
+                ? [{ value: 32, color: getChartTheme().accent, label: "32°" }]
                 : undefined
             }
           />

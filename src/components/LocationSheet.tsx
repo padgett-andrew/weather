@@ -1,6 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
 import { Loader2, MapPin, Navigation, Search, Star } from "@/components/ui/Icons";
-import { Badge } from "@/components/ui/Primitives";
 import { Sheet } from "@/components/ui/Sheet";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { GeocodedLocation } from "@/providers/open-meteo/geocoding";
@@ -37,16 +36,16 @@ export function LocationSheet(props: LocationSheetProps) {
         error?: string;
       };
       if (!res.ok) {
-        setError(data.error ?? "Search failed");
+        setError(data.error ?? "Search failed.");
         setResults([]);
       } else {
         setResults(data.results ?? []);
         if ((data.results ?? []).length === 0) {
-          setError("No matching US cities found.");
+          setError("No matching US cities.");
         }
       }
     } catch {
-      setError("Network error while searching locations.");
+      setError("Couldn’t search right now.");
     } finally {
       setSearching(false);
     }
@@ -69,7 +68,7 @@ export function LocationSheet(props: LocationSheetProps) {
         error?: string;
       };
       if (!res.ok || !data.location) {
-        setError(data.error ?? "Could not load weather for that location.");
+        setError(data.error ?? "Couldn’t load that location.");
       } else {
         props.onSelectLocation(data.location);
         setQuery("");
@@ -77,7 +76,7 @@ export function LocationSheet(props: LocationSheetProps) {
         props.onClose();
       }
     } catch {
-      setError("Network error while loading that location.");
+      setError("Couldn’t load that location.");
     } finally {
       setResolving(false);
     }
@@ -85,11 +84,11 @@ export function LocationSheet(props: LocationSheetProps) {
 
   function handleGeolocate() {
     if (typeof window !== "undefined" && !window.isSecureContext) {
-      setError("Browser GPS requires HTTPS or localhost. Search for a US city below instead.");
+      setError("Location access requires HTTPS. Search for a city above.");
       return;
     }
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setError("Geolocation is not supported by this browser.");
+      setError("Location isn’t supported in this browser.");
       return;
     }
     setResolving(true);
@@ -102,8 +101,8 @@ export function LocationSheet(props: LocationSheetProps) {
         setResolving(false);
         setError(
           geoErr.code === geoErr.PERMISSION_DENIED
-            ? "Location permission denied. Search manually below."
-            : "Could not determine your current location."
+            ? "Location permission denied. Search for a city above."
+            : "Couldn’t find your location."
         );
       },
       { enableHighAccuracy: false, timeout: 10000 }
@@ -144,7 +143,7 @@ export function LocationSheet(props: LocationSheetProps) {
                 value={query()}
                 onInput={(e) => setQuery(e.currentTarget.value)}
                 aria-label="Search US cities"
-                placeholder="Search any US city…"
+                placeholder="Search US cities…"
                 class="min-h-[44px] w-full rounded-full bg-surface-calm py-2.5 pl-10 pr-4 text-base text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/40 sm:text-sm"
               />
             </div>
@@ -169,7 +168,7 @@ export function LocationSheet(props: LocationSheetProps) {
             >
               <Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none text-accent-bright" />
             </Show>
-            Use Current Location
+            Use current location
           </button>
 
           <Show when={error()}>
@@ -230,9 +229,6 @@ export function LocationSheet(props: LocationSheetProps) {
                       <span class="text-sm font-medium">
                         {fav.name}, {fav.state}
                       </span>
-                      <Show when={active()}>
-                        <Badge tone="accent">Active</Badge>
-                      </Show>
                     </button>
                   );
                 }}

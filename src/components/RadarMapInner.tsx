@@ -3,7 +3,13 @@ import "leaflet/dist/leaflet.css";
 import { createEffect } from "solid-js";
 import { useTheme, type ResolvedTheme } from "@/components/ui/ThemeProvider";
 import type { LocationConfig } from "@/lib/config/locations";
-import type { LocalStormReport, NexradFrame } from "@/providers/iem/client";
+import {
+  formatLsrLocation,
+  formatLsrMagnitude,
+  formatLsrType,
+  type LocalStormReport,
+  type NexradFrame,
+} from "@/providers/iem/client";
 import type { ActiveAlert } from "@/providers/nws/client";
 
 function basemapUrlForTheme(theme: ResolvedTheme): string {
@@ -103,7 +109,7 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
             fillOpacity: 0.9,
             weight: 1.5,
           })
-            .bindTooltip(`${st.id} — ${st.name}`, { direction: "top" })
+            .bindTooltip(`${st.id} · ${st.name}`, { direction: "top" })
             .addTo(group);
         }
       } else {
@@ -229,7 +235,9 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
           fillOpacity: 0.85,
           weight: 1.5,
         })
-          .bindTooltip(`${r.type}${r.magnitude ? ` (${r.magnitude})` : ""} — ${r.location}`)
+          .bindTooltip(
+            `${formatLsrType(r.type)}${r.magnitude ? ` (${formatLsrMagnitude(r.magnitude)})` : ""} · ${formatLsrLocation(r.location)}`
+          )
           .addTo(group);
       }
       group.addTo(map);

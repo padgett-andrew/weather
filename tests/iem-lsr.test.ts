@@ -99,4 +99,16 @@ describe("IEM Local Storm Reports spatial filtering", () => {
     expect(result.localStormReports[0].location).toBe("Eau Claire, Eau Claire, WI");
     expect(result.localStormReports[1].location).toBe("St. Paul, Ramsey, MN");
   });
+
+  it("formats raw NWS storm report types, magnitudes, and duplicate city/county locations cleanly", async () => {
+    const { formatLsrLocation, formatLsrMagnitude, formatLsrType } = await import(
+      "@/providers/iem/client"
+    );
+    expect(formatLsrType("NON-TSTM WND GST")).toBe("Wind Gust");
+    expect(formatLsrType("SNOW")).toBe("Snow");
+    expect(formatLsrMagnitude("52 MPH")).toBe("52 mph");
+    expect(formatLsrMagnitude("2.5 Inch")).toBe("2.5 in");
+    expect(formatLsrLocation("Eau Claire, Eau Claire, WI")).toBe("Eau Claire, WI");
+    expect(formatLsrLocation("St. Paul, Ramsey, MN")).toBe("St. Paul, Ramsey, MN");
+  });
 });

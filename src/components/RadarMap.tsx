@@ -3,6 +3,7 @@ import { Pause, Play, Radar } from "@/components/ui/Icons";
 import { Badge, Skeleton } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { ConvectiveApiResponse } from "@/lib/types/dashboard";
+import { formatLsrLocation, formatLsrMagnitude, formatLsrType } from "@/providers/iem/client";
 import type { ActiveAlert } from "@/providers/nws/client";
 
 const RadarMapInner = lazy(() => import("./RadarMapInner"));
@@ -38,7 +39,6 @@ export function RadarMap(props: RadarMapProps) {
     const raw = props.convective?.spcDay1Category?.trim();
     return raw && raw.toUpperCase() !== "NONE" ? raw : null;
   };
-  const reportCount = () => props.convective?.localStormReports.length ?? 0;
 
   return (
     <section class="space-y-4">
@@ -49,22 +49,12 @@ export function RadarMap(props: RadarMapProps) {
             <h2 class="font-display text-lg font-semibold tracking-tight text-text">
               {props.location.nexradSite} Radar
             </h2>
-            <Show when={spcCategory() || reportCount() > 0}>
-              <p class="text-xs text-muted">
-                <Show when={spcCategory()}>
-                  {(cat) => (
-                    <>
-                      SPC Day 1: <strong class="num font-semibold text-text">{cat()}</strong>
-                    </>
-                  )}
-                </Show>
-                <Show when={spcCategory() && reportCount() > 0}> · </Show>
-                <Show when={reportCount() > 0}>
-                  <span class="num">
-                    {reportCount()} storm {reportCount() === 1 ? "report" : "reports"} (24h)
-                  </span>
-                </Show>
-              </p>
+            <Show when={spcCategory()}>
+              {(cat) => (
+                <p class="text-xs text-muted">
+                  SPC Day 1: <strong class="num font-semibold text-text">{cat()}</strong>
+                </p>
+              )}
             </Show>
           </div>
         </div>
@@ -79,7 +69,7 @@ export function RadarMap(props: RadarMapProps) {
             <Show when={spcCategory()}>
               <LayerToggle
                 active={showSpc()}
-                label="SPC Day 1"
+                label="SPC"
                 onClick={() => setShowSpc((v) => !v)}
               />
             </Show>
@@ -133,7 +123,7 @@ export function RadarMap(props: RadarMapProps) {
               when={playing()}
               fallback={
                 <>
-                  <Play class="h-3.5 w-3.5 text-accent-bright" /> Loop 50m
+                  <Play class="h-3.5 w-3.5 text-accent-bright" /> Play
                 </>
               }
             >
@@ -161,15 +151,16 @@ export function RadarMap(props: RadarMapProps) {
       <Show when={props.convective && props.convective.localStormReports.length > 0}>
         <div class="border-t border-border/60 pt-4">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Storm Reports (24h)
+            Storm Reports · Last 24h
           </div>
           <ul class="mt-2 max-h-40 divide-y divide-border/50 overflow-y-auto text-xs text-text-secondary">
             <For each={props.convective!.localStormReports.slice(0, 8)}>
               {(r) => (
                 <li class="flex items-baseline justify-between gap-2 py-2">
                   <span class="truncate">
-                    <strong class="text-amber-bright">{r.type}</strong>
-                    {r.magnitude ? ` (${r.magnitude})` : ""} — {r.location}
+                    <strong class="text-amber-bright">{formatLsrType(r.type)}</strong>
+                    {r.magnitude ? ` (${formatLsrMagnitude(r.magnitude)})` : ""} ·{" "}
+                    {formatLsrLocation(r.location)}
                   </span>
                   <span class="num shrink-0 text-[11px] text-muted">
                     {formatLsrTime(r.validAt, props.location.timezone)}

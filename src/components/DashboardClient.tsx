@@ -88,7 +88,6 @@ export function DashboardClient() {
   const [clientErrors, setClientErrors] = createSignal<string[]>([]);
   const [failedAreas, setFailedAreas] = createSignal<string[]>([]);
   const [loading, setLoading] = createSignal(true);
-  const [lastRefreshed, setLastRefreshed] = createSignal<string | null>(null);
 
   const handleSelectLocation = (loc: LocationConfig) => {
     setActiveLocation(loc);
@@ -155,16 +154,15 @@ export function DashboardClient() {
     }
 
     applyResult(obsRes, setObservations, "Observations API failed", "Observations");
-    applyResult(fcRes, setForecast, "10-Day Forecast API failed", "10-Day Forecast");
+    applyResult(fcRes, setForecast, "10-Day Forecast API failed", "Forecast");
     applyResult(ensRes, setEnsemble, "Ensemble API failed", "Models");
     applyResult(modRes, setModels, "Models API failed", "Models");
     applyResult(afdRes, setAfd, "AFD API failed", "Discussion");
     applyResult(convRes, setConvective, "Convective API failed", "Radar");
-    applyResult(climRes, setClimate, "Climate API failed", "Climate");
+    applyResult(climRes, setClimate, "Climate API failed", "Almanac");
 
     setClientErrors(errors);
     setFailedAreas([...failed]);
-    setLastRefreshed(new Date().toISOString());
     setLoading(false);
   }
 
@@ -189,7 +187,7 @@ export function DashboardClient() {
   const degradedAreas = createMemo(() => {
     const areas = new Set<string>(failedAreas());
     if ((observations()?.degradedSources.length ?? 0) > 0) areas.add("Observations");
-    if ((forecast()?.degradedSources.length ?? 0) > 0) areas.add("10-Day Forecast");
+    if ((forecast()?.degradedSources.length ?? 0) > 0) areas.add("Forecast");
     if (
       (ensemble()?.degradedSources.length ?? 0) > 0 ||
       (models()?.degradedSources.length ?? 0) > 0
@@ -198,7 +196,7 @@ export function DashboardClient() {
     }
     if ((convective()?.degradedSources.length ?? 0) > 0) areas.add("Radar");
     if ((afd()?.degradedSources.length ?? 0) > 0) areas.add("Discussion");
-    if ((climate()?.degradedSources.length ?? 0) > 0) areas.add("Climate");
+    if ((climate()?.degradedSources.length ?? 0) > 0) areas.add("Almanac");
     return [...areas];
   });
 
@@ -297,7 +295,6 @@ export function DashboardClient() {
               observations={observations()}
               forecast={forecast()}
               nuance={nuance()}
-              lastRefreshed={lastRefreshed()}
               loading={loading()}
               onExplainPop={openPopExplainer}
               onExplainDewPoint={openDewPointExplainer}
@@ -369,7 +366,7 @@ export function DashboardClient() {
 
         <Show when={activeTab() === "discussion"}>
           <div class="space-y-8 sm:space-y-10">
-            <PanelErrorBoundary title={`NWS ${activeLocation().nwsOffice} Forecast Discussion`}>
+            <PanelErrorBoundary title={`NWS ${activeLocation().nwsOffice} Discussion`}>
               <AfdViewer
                 nwsOffice={activeLocation().nwsOffice}
                 afd={afd()?.afd ?? null}

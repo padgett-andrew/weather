@@ -10,10 +10,10 @@ export interface ModelSpec {
 }
 
 export const MULTI_MODELS: readonly ModelSpec[] = [
-  { id: "ncep_nbm_conus", label: "NOAA NBM", horizonHours: 72, supportsUpperAir: false },
-  { id: "ncep_hrrr_conus", label: "NOAA HRRR", horizonHours: 48, supportsUpperAir: true },
+  { id: "ncep_nbm_conus", label: "NBM", horizonHours: 72, supportsUpperAir: false },
+  { id: "ncep_hrrr_conus", label: "HRRR", horizonHours: 48, supportsUpperAir: true },
   { id: "gfs_seamless", label: "GFS", horizonHours: 72, supportsUpperAir: true },
-  { id: "ecmwf_ifs025", label: "ECMWF IFS", horizonHours: 72, supportsUpperAir: true },
+  { id: "ecmwf_ifs025", label: "ECMWF", horizonHours: 72, supportsUpperAir: true },
   { id: "icon_seamless", label: "ICON", horizonHours: 72, supportsUpperAir: true },
 ];
 

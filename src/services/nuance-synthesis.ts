@@ -73,9 +73,9 @@ export function describeDewPointComfort(
 ): DewPointComfort {
   if (dewpointF === null || Number.isNaN(dewpointF)) {
     return {
-      label: "Awaiting obs",
+      label: "",
       tone: "neutral",
-      detail: "Dew point measures actual moisture in the air, independent of temperature.",
+      detail: "Dew point measures actual moisture in the air.",
       dewpointF: null,
     };
   }
@@ -86,20 +86,20 @@ export function describeDewPointComfort(
 
   if (dp < 25) {
     return {
-      label: "Very dry / crisp",
+      label: "Very dry",
       tone: "accent",
-      detail: `Dew point ${dp}°F indicates arid air — sharp radiative cooling after sunset.`,
+      detail: `Dew point ${dp}°F — very dry air with quick cooling after sunset.`,
       dewpointF: dp,
     };
   }
   if (dp < 50) {
     return {
-      label: "Crisp & comfortable",
+      label: "Crisp",
       tone: "sage",
       detail:
         spread !== null && spread <= 4
-          ? `Dew point ${dp}°F sits close to air temp — mist or patchy fog possible despite cool air.`
-          : `Dew point ${dp}°F keeps air feeling fresh with zero mugginess.`,
+          ? `Dew point ${dp}°F sits near air temp, with patchy mist or fog possible.`
+          : `Dew point ${dp}°F keeps the air crisp and dry.`,
       dewpointF: dp,
     };
   }
@@ -107,15 +107,15 @@ export function describeDewPointComfort(
     return {
       label: "Comfortable",
       tone: "sage",
-      detail: `Dew point ${dp}°F sits in the sweet spot for outdoor activity.`,
+      detail: `Dew point ${dp}°F is comfortable for time outdoors.`,
       dewpointF: dp,
     };
   }
   if (dp < 65) {
     return {
-      label: "Noticeably humid",
+      label: "Humid",
       tone: "teal",
-      detail: `Dew point ${dp}°F starts to slow evaporative cooling during exertion.`,
+      detail: `Dew point ${dp}°F feels mildly humid.`,
       dewpointF: dp,
     };
   }
@@ -123,14 +123,14 @@ export function describeDewPointComfort(
     return {
       label: "Muggy",
       tone: "amber",
-      detail: `Dew point ${dp}°F feels sticky and feeds diurnal thunderstorm buoyancy.`,
+      detail: `Dew point ${dp}°F feels sticky outdoors.`,
       dewpointF: dp,
     };
   }
   return {
-    label: "Oppressive / tropical",
+    label: "Oppressive",
     tone: "rose",
-    detail: `Dew point ${dp}°F signals deep moisture — elevated heat-stress and heavy downpour potential.`,
+    detail: `Dew point ${dp}°F brings heavy, oppressive humidity.`,
     dewpointF: dp,
   };
 }
@@ -142,7 +142,7 @@ export function findPrecipWindows(
   if (next24.length === 0) {
     return {
       hasWetWindow: false,
-      summary: "Hourly timing pending",
+      summary: "Timing unavailable",
       peakProbPct: null,
       windowLabel: null,
       totalExpectedIn: null,
@@ -196,11 +196,11 @@ export function findPrecipWindows(
     return {
       hasWetWindow: false,
       summary:
-        peakProbPct !== null && peakProbPct > 0
-          ? `Mostly dry next 24h (hourly ceiling ${peakProbPct}%)`
-          : "Dry across the next 24 hours",
+        peakProbPct !== null && peakProbPct >= 10
+          ? `Mostly dry next 24h (peak ${peakProbPct}%)`
+          : "Dry over the next 24 hours",
       peakProbPct,
-      windowLabel: "Dry 24h",
+      windowLabel: "Dry",
       totalExpectedIn,
     };
   }
@@ -212,18 +212,16 @@ export function findPrecipWindows(
   const windowLabel =
     primary.startIdx === primary.endIdx
       ? `Around ${startStr}`
-      : `${startStr} – ${endStr}`;
+      : `${startStr}–${endStr}`;
 
   const qpfNote =
     totalExpectedIn !== null && totalExpectedIn >= 0.01
-      ? ` · ~${totalExpectedIn.toFixed(2)}" est.`
+      ? ` · ~${totalExpectedIn.toFixed(2)}"`
       : "";
-  const extraNote =
-    windows.length > 1 ? ` (+${windows.length - 1} secondary window)` : "";
 
   return {
     hasWetWindow: true,
-    summary: `Best precip window ${windowLabel} (peak ${primary.peakProb}%${qpfNote})${extraNote}`,
+    summary: `Wettest window ${windowLabel} (peak ${primary.peakProb}%${qpfNote})`,
     peakProbPct,
     windowLabel,
     totalExpectedIn,
@@ -236,9 +234,9 @@ export function computeModelConsensus(
   const active = models.filter((m) => m.status === "ok");
   if (active.length < 2) {
     return {
-      label: active.length === 1 ? "Single model" : "Pending",
+      label: active.length === 1 ? "Single model" : "—",
       tone: "neutral",
-      detail: "Comparing NBM, HRRR, GFS, ECMWF IFS, and ICON once models load.",
+      detail: "Comparing NBM, HRRR, GFS, ECMWF, and ICON once models load.",
       tempSpreadF: null,
       qpfSpreadIn: null,
       activeCount: active.length,
@@ -259,14 +257,21 @@ export function computeModelConsensus(
   const qpfSpreadIn =
     qpfs.length >= 2 ? round(Math.max(...qpfs) - Math.min(...qpfs), 2) : null;
 
+  const spreadParts: string[] = [];
+  if (tempSpreadF !== null) spreadParts.push(`${tempSpreadF}° temp`);
+  if (qpfSpreadIn !== null && qpfSpreadIn >= 0.01) {
+    spreadParts.push(`${qpfSpreadIn.toFixed(2)}" precip`);
+  }
+  const spreadSummary = spreadParts.length > 0 ? ` (${spreadParts.join(", ")} spread)` : "";
+
   if (
     (qpfSpreadIn !== null && qpfSpreadIn >= 0.35) ||
     (tempSpreadF !== null && tempSpreadF >= 7)
   ) {
     return {
-      label: "Divergent models",
+      label: "Low agreement",
       tone: "amber",
-      detail: `${active.length} models disagree (${tempSpreadF ?? "—"}°F temp / ${qpfSpreadIn?.toFixed(2) ?? "—"}" precip spread) — expect forecast revisions.`,
+      detail: `${active.length} models disagree${spreadSummary}; expect forecast shifts.`,
       tempSpreadF,
       qpfSpreadIn,
       activeCount: active.length,
@@ -278,9 +283,9 @@ export function computeModelConsensus(
     (tempSpreadF !== null && tempSpreadF >= 4)
   ) {
     return {
-      label: "Moderate agreement",
+      label: "Moderate",
       tone: "accent",
-      detail: `${active.length} models align on the pattern with modest spread (${tempSpreadF ?? "—"}°F / ${qpfSpreadIn?.toFixed(2) ?? "—"}").`,
+      detail: `${active.length} models generally agree${spreadSummary}.`,
       tempSpreadF,
       qpfSpreadIn,
       activeCount: active.length,
@@ -290,7 +295,7 @@ export function computeModelConsensus(
   return {
     label: "High agreement",
     tone: "sage",
-    detail: `${active.length} models tightly clustered (${tempSpreadF ?? "—"}°F temp · ${qpfSpreadIn?.toFixed(2) ?? "—"}" precip spread).`,
+    detail: `${active.length} models closely aligned${spreadSummary}.`,
     tempSpreadF,
     qpfSpreadIn,
     activeCount: active.length,
@@ -341,9 +346,8 @@ export function buildWeatherNuanceSnapshot(params: {
   const conditionalP50In = h24?.conditionalQpfIn.p50 ?? null;
   const conditionalP90In = h24?.conditionalQpfIn.p90 ?? null;
 
-  let decisionHeadline = "Gathering live meteorological context";
-  let decisionDetail =
-    "Separating precipitation odds from conditional intensity, timing windows, and model spread.";
+  let decisionHeadline = "Loading outlook";
+  let decisionDetail = "Checking model agreement and timing.";
   let decisionTone: NuanceTone = "accent";
 
   if (deconstruction) {
@@ -365,29 +369,29 @@ export function buildWeatherNuanceSnapshot(params: {
   const bullets: DeterministicBriefingBullet[] = [];
 
   bullets.push({
-    title: "Precipitation reality (PoP × Intensity)",
+    title: "Precipitation",
     detail:
       agreementPct !== null
-        ? `${agreementPct}% of ${h24?.validMembers ?? 0} ensemble members produce measurable precip in the next 24h; wet members average ${conditionalP50In !== null ? `${conditionalP50In.toFixed(2)}"` : "0.00\""} (P90 ${conditionalP90In !== null ? `${conditionalP90In.toFixed(2)}"` : "—"}). ${precipTiming.summary}.`
+        ? `${agreementPct}% of models show precip over the next 24h. ${precipTiming.summary}.`
         : precipTiming.summary,
     tone: decisionTone,
   });
 
   bullets.push({
-    title: "Air mass & dew point comfort",
+    title: "Comfort",
     detail: dewPointComfort.detail,
     tone: dewPointComfort.tone,
   });
 
   bullets.push({
-    title: "Multi-model consensus",
+    title: "Models",
     detail: modelConsensus.detail,
     tone: modelConsensus.tone,
   });
 
   if (params.models?.winter?.refreezeReason) {
     bullets.push({
-      title: "Winter thermal & refreeze signal",
+      title: "Refreeze risk",
       detail: params.models.winter.refreezeReason,
       tone: params.models.winter.refreezeRisk === "high" ? "rose" : "amber",
     });
@@ -396,13 +400,13 @@ export function buildWeatherNuanceSnapshot(params: {
   if (climateDepartureF !== null && normalHigh !== null) {
     const dir =
       climateDepartureF > 0
-        ? `${climateDepartureF}°F warmer than`
+        ? `${climateDepartureF}° warmer than`
         : climateDepartureF < 0
-          ? `${Math.abs(climateDepartureF)}°F cooler than`
+          ? `${Math.abs(climateDepartureF)}° cooler than`
           : "right on";
     bullets.push({
-      title: "Seasonal climate context",
-      detail: `Forecast high runs ${dir} the ${params.climate?.climate.dateLabel ?? "date"} normal of ${Math.round(normalHigh)}°F.`,
+      title: "Normal",
+      detail: `Forecast high runs ${dir} the ${params.climate?.climate.dateLabel ?? "date"} average of ${Math.round(normalHigh)}°.`,
       tone: Math.abs(climateDepartureF) >= 12 ? "amber" : "neutral",
     });
   }

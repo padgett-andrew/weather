@@ -67,6 +67,13 @@ export function classifyPressureTrend(
   return { label: "steady", delta6hHpa: delta };
 }
 
+function formatCondRange(median: number, p90: number | null): string {
+  if (p90 !== null && p90 >= median + 0.08) {
+    return `${median.toFixed(2)}"–${p90.toFixed(2)}"`;
+  }
+  return `around ${median.toFixed(2)}"`;
+}
+
 export function deconstructPop(input: RegimeInput): PopDeconstruction {
   const { window24h, rainMm, showersMm, capeJKg, pressureMslHpa } = input;
   const { label: pressureTrend, delta6hHpa: pressureDelta6hHpa } =
@@ -128,8 +135,8 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
   if (agreement === null) {
     return {
       storyType: "uncertain",
-      headline: "Ensemble precipitation data unavailable",
-      detail: "Waiting on ensemble member totals to separate coverage from intensity.",
+      headline: "Outlook unavailable",
+      detail: "Ensemble totals haven’t loaded yet.",
       regime,
       convectiveSharePct,
       peakCapeJKg,
@@ -141,8 +148,11 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
   if (agreement < 15) {
     return {
       storyType: "dry-high-confidence",
-      headline: "High-confidence dry window",
-      detail: `Only ${agreement}% of ${window24h.validMembers} ensemble members produce measurable precipitation over the next 24h.`,
+      headline: "Dry next 24 hours",
+      detail:
+        agreement === 0
+          ? "Every forecast model stays dry."
+          : "Nearly every forecast model stays dry.",
       regime,
       convectiveSharePct,
       peakCapeJKg,
@@ -154,8 +164,8 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
   if (agreement < 50 && condMedian !== null && condMedian >= 0.25) {
     return {
       storyType: "boom-or-bust-miss",
-      headline: "Low-probability, high-impact track uncertainty",
-      detail: `${agreement}% of members hit the area, but wet members average ${condMedian.toFixed(2)}" (P90 ${condP90?.toFixed(2) ?? "—"}"): a storm track shift could mean either a miss or a solid soaking.`,
+      headline: "Boom-or-bust storm track",
+      detail: `Most runs miss the area, but wet scenarios bring ${formatCondRange(condMedian, condP90)}.`,
       regime,
       convectiveSharePct,
       peakCapeJKg,
@@ -167,8 +177,11 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
   if (agreement < 50) {
     return {
       storyType: "light-scattered-cells",
-      headline: "Scattered light showers / isolated cells",
-      detail: `${agreement}% of members produce measurable precip, and even wet members stay light (median ${condMedian?.toFixed(2) ?? "0.00"}").`,
+      headline: "Light precip possible",
+      detail:
+        condMedian !== null && condMedian >= 0.05
+          ? `Only a minority of models turn wet, averaging around ${condMedian.toFixed(2)}".`
+          : "Only a minority of models turn wet, with light amounts.",
       regime,
       convectiveSharePct,
       peakCapeJKg,
@@ -180,8 +193,8 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
   if (condMedian !== null && condMedian >= 0.35) {
     return {
       storyType: "widespread-significant",
-      headline: "High-agreement significant precipitation event",
-      detail: `${agreement}% of ${window24h.validMembers} ensemble members bring measurable precip (wet-member median ${condMedian.toFixed(2)}", P90 ${condP90?.toFixed(2) ?? "—"}).`,
+      headline: "Significant precip likely",
+      detail: `Strong model agreement for ${formatCondRange(condMedian, condP90)} over the next 24 hours.`,
       regime,
       convectiveSharePct,
       peakCapeJKg,
@@ -192,8 +205,11 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
 
   return {
     storyType: "widespread-light",
-    headline: "Widespread light precipitation likely",
-    detail: `${agreement}% of members agree on measurable precip, though totals remain modest (wet-member median ${condMedian?.toFixed(2) ?? "0.00"}").`,
+    headline: "Light precip likely",
+    detail:
+      condMedian !== null && condMedian >= 0.05
+        ? `Most models agree on light amounts around ${condMedian.toFixed(2)}".`
+        : "Most models agree on light amounts through tomorrow.",
     regime,
     convectiveSharePct,
     peakCapeJKg,

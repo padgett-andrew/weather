@@ -16,12 +16,19 @@ export function EnsembleChart(props: EnsembleChartProps) {
   const [mode, setMode] = createSignal<MetricMode>("qpf");
   const getChartTheme = useChartTheme();
 
+  const hasSnowSignal = createMemo(() => {
+    const snow72 = props.ensemble?.windows.h72.snowIn;
+    return (snow72?.p90 ?? 0) > 0 || (snow72?.max ?? 0) > 0;
+  });
+
+  const activeMode = (): MetricMode => (hasSnowSignal() ? mode() : "qpf");
+
   const sampled = createMemo(() => {
     if (!props.ensemble) return [];
     return props.ensemble.hourly
       .filter((_, idx) => idx % 2 === 0)
       .map((pt) => {
-        const band = mode() === "snow" ? pt.cumulativeSnowIn : pt.cumulativePrecipIn;
+        const band = activeMode() === "snow" ? pt.cumulativeSnowIn : pt.cumulativePrecipIn;
         return {
           label: formatShortHour(pt.validTime),
           p10: band.p10,
@@ -34,7 +41,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
 
   const band72 = () => {
     const h72 = props.ensemble?.windows.h72;
-    return mode() === "snow" ? h72?.snowIn : h72?.qpfIn;
+    return activeMode() === "snow" ? h72?.snowIn : h72?.qpfIn;
   };
 
   return (
@@ -43,11 +50,8 @@ export function EnsembleChart(props: EnsembleChartProps) {
       fallback={
         <section role="status" aria-label="Loading 72-hour ensemble spread" class="space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="space-y-1.5">
-              <Skeleton class="h-6 w-56 max-w-full rounded-lg" />
-              <Skeleton variant="text" class="w-64 max-w-full" />
-            </div>
-            <Skeleton class="h-9 w-40 rounded-full" />
+            <Skeleton class="h-6 w-52 max-w-full rounded-lg" />
+            <Skeleton class="h-9 w-36 rounded-full" />
           </div>
           <div class="grid grid-cols-3 gap-2.5 sm:max-w-md">
             <For each={[0, 1, 2]}>
@@ -60,24 +64,17 @@ export function EnsembleChart(props: EnsembleChartProps) {
     >
       <section class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-start gap-2">
-            <Layers class="mt-1 h-4 w-4 shrink-0 text-teal-bright" />
-            <div>
-              <div class="flex items-center gap-1.5">
-                <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-                  72h Precipitation Spread
-                </h2>
-                <Show when={props.onExplain}>
-                  <InfoHint
-                    label="How to read P10, P50, and P90 ensemble charts"
-                    onClick={() => props.onExplain!()}
-                  />
-                </Show>
-              </div>
-              <p class="num text-xs text-muted">
-                {props.ensemble?.totalMembers ?? 0} ensemble members
-              </p>
-            </div>
+          <div class="flex items-center gap-2">
+            <Layers class="h-4 w-4 shrink-0 text-teal-bright" />
+            <h2 class="font-display text-lg font-semibold tracking-tight text-text">
+              72h Precipitation Spread
+            </h2>
+            <Show when={props.onExplain}>
+              <InfoHint
+                label="How to read P10, P50, and P90 ensemble charts"
+                onClick={() => props.onExplain!()}
+              />
+            </Show>
           </div>
 
           <div class="flex flex-wrap items-center gap-3">
@@ -89,7 +86,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
                     <strong class="font-semibold text-text">{b().p10 ?? "—"}&quot;</strong>
                   </span>
                   <span class="inline-flex items-center gap-1.5 rounded-full bg-surface-calm px-3 py-1.5 text-xs">
-                    <span class="text-muted">P50</span>
+                    <span class="text-muted">Median</span>
                     <strong class="font-semibold text-accent-bright">{b().p50 ?? "—"}&quot;</strong>
                   </span>
                   <span class="inline-flex items-center gap-1.5 rounded-full bg-surface-calm px-3 py-1.5 text-xs">
@@ -100,15 +97,17 @@ export function EnsembleChart(props: EnsembleChartProps) {
               )}
             </Show>
 
-            <SegmentedControl
-              value={mode()}
-              onChange={setMode}
-              ariaLabel="Ensemble variable"
-              options={[
-                { value: "qpf", label: "Liquid (in)" },
-                { value: "snow", label: "Snow (in)" },
-              ]}
-            />
+            <Show when={hasSnowSignal()}>
+              <SegmentedControl
+                value={activeMode()}
+                onChange={setMode}
+                ariaLabel="Ensemble variable"
+                options={[
+                  { value: "qpf", label: "Liquid" },
+                  { value: "snow", label: "Snow" },
+                ]}
+              />
+            </Show>
           </div>
         </div>
 
@@ -120,7 +119,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
                 <div class="mt-0.5 text-sm font-semibold text-text">{b().p10 ?? "—"}&quot;</div>
               </div>
               <div class="tonal-tile px-3 py-2">
-                <div class="text-[11px] text-muted">P50 (Median)</div>
+                <div class="text-[11px] text-muted">Median</div>
                 <div class="mt-0.5 text-sm font-semibold text-accent-bright">
                   {b().p50 ?? "—"}&quot;
                 </div>
@@ -140,7 +139,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
             when={sampled().length > 0}
             fallback={
               <div class="flex h-56 items-center justify-center text-xs text-muted">
-                No ensemble time series available.
+                Ensemble chart unavailable.
               </div>
             }
           >
@@ -169,7 +168,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
                 },
                 {
                   id: "p50",
-                  label: "P50 (Median)",
+                  label: "Median",
                   color: getChartTheme().teal,
                   values: sampled().map((d) => d.p50),
                   strokeWidth: 2.5,

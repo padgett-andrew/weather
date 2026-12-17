@@ -36,7 +36,7 @@ describe("winter thermal profile & SLR analysis", () => {
 
     expect(summary.rainSnowLineRisk).toBe(true);
     expect(summary.refreezeRisk).toBe("high");
-    expect(summary.refreezeReason).toContain("black-ice / refreeze");
+    expect(summary.refreezeReason).toContain("black-ice risk");
     expect(summary.minTemp850C).toBe(-10);
     expect(summary.minFreezingLevelFt).toBe(0);
     expect(shouldShowThermalProfile(summary)).toBe(true);

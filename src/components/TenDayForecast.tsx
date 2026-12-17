@@ -70,7 +70,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
           when={daily().length > 0}
           fallback={
             <div class="tonal-tile mt-4 p-6 text-center text-xs text-muted">
-              10-day forecast data is temporarily unavailable.
+              Forecast unavailable.
             </div>
           }
         >

@@ -255,3 +255,41 @@ export async function fetchIemConvectiveContext(
     fetchedAt,
   };
 }
+
+const LSR_TYPE_LABELS: Record<string, string> = {
+  "NON-TSTM WND GST": "Wind Gust",
+  "NON-TSTM WND DMG": "Wind Damage",
+  "TSTM WND GST": "Storm Wind Gust",
+  "TSTM WND DMG": "Storm Wind Damage",
+  "HEAVY RAIN": "Heavy Rain",
+  "FLASH FLOOD": "Flash Flood",
+  "FREEZING RAIN": "Freezing Rain",
+  "LAKE EFFECT SNOW": "Lake-Effect Snow",
+};
+
+export function formatLsrType(raw: string): string {
+  const key = raw.trim().toUpperCase();
+  if (LSR_TYPE_LABELS[key]) return LSR_TYPE_LABELS[key];
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+export function formatLsrMagnitude(raw: string): string {
+  return raw
+    .replace(/\bMPH\b/i, "mph")
+    .replace(/\bInch(?:es)?\b/i, "in")
+    .trim();
+}
+
+export function formatLsrLocation(raw: string): string {
+  const parts = raw
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length === 3 && parts[0]!.toLowerCase() === parts[1]!.toLowerCase()) {
+    return `${parts[0]}, ${parts[2]}`;
+  }
+  return parts.join(", ");
+}

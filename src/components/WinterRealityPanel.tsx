@@ -19,22 +19,20 @@ interface WinterRealityPanelProps {
 
 const PTYPE_META: Record<string, { label: string; tone: SemanticTone }> = {
   "all-snow": { label: "All Snow", tone: "teal" },
-  "mixed-rain-snow": { label: "Rain / Snow Line Risk", tone: "amber" },
-  "freezing-rain-risk": { label: "Freezing Rain Risk", tone: "rose" },
+  "mixed-rain-snow": { label: "Rain / Snow Mix", tone: "amber" },
+  "freezing-rain-risk": { label: "Freezing Rain", tone: "rose" },
   "all-rain": { label: "All Rain", tone: "accent" },
-  dry: { label: "Dry", tone: "neutral" },
-  unknown: { label: "Unavailable", tone: "neutral" },
 };
 
 function cToRoundedF(c: number): number {
   return Math.round((c * 9) / 5 + 32);
 }
 
-function slrCharacter(slr: number | null | undefined): string {
-  if (slr === null || slr === undefined) return "No snow signal";
-  if (slr >= 15) return "Dry, fluffy snow";
-  if (slr >= 10) return "Typical snow";
-  return "Heavy, wet snow";
+function slrCharacter(slr: number | null | undefined): string | null {
+  if (slr === null || slr === undefined) return null;
+  if (slr >= 15) return "Fluffy";
+  if (slr >= 10) return "Typical";
+  return "Heavy, wet";
 }
 
 export function WinterRealityPanel(props: WinterRealityPanelProps) {
@@ -61,7 +59,10 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
     return Math.min(...temps) <= 40 && Math.max(...temps) >= 20;
   });
 
-  const pTypeInfo = () => PTYPE_META[props.winter?.dominantPType ?? "unknown"] ?? PTYPE_META.unknown!;
+  const activePType = () => {
+    const code = props.winter?.dominantPType;
+    return code ? (PTYPE_META[code] ?? null) : null;
+  };
 
   return (
     <Show
@@ -78,7 +79,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
           </div>
           <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <For each={[0, 1, 2, 3]}>
-              {() => <Skeleton class="h-[74px] w-full rounded-[14px]" />}
+              {() => <Skeleton class="h-[68px] w-full rounded-[14px]" />}
             </For>
           </div>
           <Skeleton class="h-56 w-full rounded-2xl" />
@@ -99,7 +100,9 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
               />
             </Show>
           </div>
-          <Badge tone={pTypeInfo().tone}>{pTypeInfo().label}</Badge>
+          <Show when={activePType()}>
+            {(pt) => <Badge tone={pt().tone}>{pt().label}</Badge>}
+          </Show>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -113,26 +116,24 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
             sub={slrCharacter(props.winter?.estimatedSlr)}
           />
           <StatBox
-            label="850 hPa Range"
+            label="850 hPa"
             value={
               props.winter?.minTemp850C !== null &&
               props.winter?.minTemp850C !== undefined &&
               props.winter?.maxTemp850C !== null &&
               props.winter?.maxTemp850C !== undefined
-                ? `${cToRoundedF(props.winter.minTemp850C)}° to ${cToRoundedF(props.winter.maxTemp850C)}°F`
+                ? `${cToRoundedF(props.winter.minTemp850C)}°–${cToRoundedF(props.winter.maxTemp850C)}°`
                 : "—"
             }
-            sub="≤ 28°F supports snow"
           />
           <StatBox
-            label="Min Freezing Level"
+            label="Freezing Level"
             value={
               props.winter?.minFreezingLevelFt !== null &&
               props.winter?.minFreezingLevelFt !== undefined
                 ? `${props.winter.minFreezingLevelFt.toLocaleString()} ft`
                 : "—"
             }
-            sub="0 ft = freezing at ground"
           />
           <StatBox
             label="Refreeze Risk"
@@ -143,7 +144,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
                   ? "Watch"
                   : "Low"
             }
-            sub={props.winter?.rainSnowLineRisk ? "Marginal boundary" : "Stable profile"}
+            sub={props.winter?.rainSnowLineRisk ? "Rain/snow line" : null}
             accent={
               props.winter?.refreezeRisk === "high"
                 ? "text-rose-bright"
@@ -180,26 +181,26 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
               height={220}
               referenceLines={
                 showFreezingLine()
-                  ? [{ value: 32, color: getChartTheme().amber, label: "32°F" }]
+                  ? [{ value: 32, color: getChartTheme().amber, label: "32°" }]
                   : undefined
               }
               series={[
                 {
                   id: "sfc",
-                  label: "Surface Temp",
+                  label: "Surface",
                   color: getChartTheme().accent,
                   values: sampled().map((d) => d.temp2mF),
                   strokeWidth: 2,
-                  unit: "°F",
+                  unit: "°",
                 },
                 {
                   id: "aloft",
-                  label: "850 hPa Temp",
+                  label: "850 hPa",
                   color: getChartTheme().amber,
                   values: sampled().map((d) => d.temp850F),
                   dashed: true,
                   strokeWidth: 2,
-                  unit: "°F",
+                  unit: "°",
                 },
               ]}
             />
@@ -213,7 +214,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
 function StatBox(props: {
   readonly label: string;
   readonly value: string;
-  readonly sub: string;
+  readonly sub?: string | null;
   readonly accent?: string;
 }) {
   return (
@@ -222,7 +223,9 @@ function StatBox(props: {
       <div class={`num mt-1 text-sm font-semibold ${props.accent ?? "text-text"}`}>
         {props.value}
       </div>
-      <div class="num mt-0.5 truncate text-[11px] text-muted">{props.sub}</div>
+      <Show when={props.sub}>
+        {(s) => <div class="num mt-0.5 truncate text-[11px] text-muted">{s()}</div>}
+      </Show>
     </div>
   );
 }

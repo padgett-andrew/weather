@@ -1,4 +1,5 @@
 import type { JSX } from "@solidjs/web";
+import { Show } from "solid-js";
 import { Cloud, Droplets, Sunrise, Sunset, Wind } from "@/components/ui/Icons";
 import type { DailyForecastPoint } from "@/providers/open-meteo/forecast";
 import { degToCompass16, formatDayLabel, formatLocalTimeHm } from "@/services/forecast-utils";
@@ -13,6 +14,39 @@ interface ForecastDaySummaryProps {
 export function ForecastDaySummary(props: ForecastDaySummaryProps) {
   const dayMeta = () => formatDayLabel(props.day.date, props.dayIndex);
   const condition = () => describeWmoCode(props.day.weatherCode, true);
+
+  const showFeelsRange = () => {
+    const fMin = props.day.feelsLikeMinF;
+    const fMax = props.day.feelsLikeMaxF;
+    if (fMin === null || fMax === null) return false;
+    const maxDiff = props.day.tempMaxF !== null ? Math.abs(fMax - props.day.tempMaxF) : 0;
+    const minDiff = props.day.tempMinF !== null ? Math.abs(fMin - props.day.tempMinF) : 0;
+    return maxDiff >= 3 || minDiff >= 3;
+  };
+
+  const precipSub = () => {
+    if ((props.day.snowfallSumIn ?? 0) >= 0.1 && props.day.snowfallSumIn !== null) {
+      return `${props.day.snowfallSumIn.toFixed(1)}" snow`;
+    }
+    if ((props.day.precipSumIn ?? 0) >= 0.01 && props.day.precipSumIn !== null) {
+      return `${props.day.precipSumIn.toFixed(2)}"`;
+    }
+    return null;
+  };
+
+  const windValue = () => {
+    if (props.day.windMaxMph === null) return "—";
+    if (Math.round(props.day.windMaxMph) === 0) return "Calm";
+    return `${degToCompass16(props.day.windDirDominantDeg)} ${Math.round(props.day.windMaxMph)} mph`;
+  };
+
+  const windSub = () => {
+    const g = props.day.windGustMaxMph;
+    const w = props.day.windMaxMph;
+    if (g === null) return null;
+    if (w !== null && g <= w + 3) return null;
+    return `Gusts ${Math.round(g)} mph`;
+  };
 
   return (
     <div class="space-y-3">
@@ -33,15 +67,14 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
               {props.day.tempMaxF !== null ? `${Math.round(props.day.tempMaxF)}°` : "—"}
             </span>
             <span class="text-sm text-muted">
-              / {props.day.tempMinF !== null ? `${Math.round(props.day.tempMinF)}°F` : "—"}
+              / {props.day.tempMinF !== null ? `${Math.round(props.day.tempMinF)}°` : "—"}
             </span>
           </div>
-          <div class="text-[11px] text-muted">
-            Feels{" "}
-            {props.day.feelsLikeMaxF !== null && props.day.feelsLikeMinF !== null
-              ? `${Math.round(props.day.feelsLikeMinF)}°–${Math.round(props.day.feelsLikeMaxF)}°`
-              : "—"}
-          </div>
+          <Show when={showFeelsRange()}>
+            <div class="text-[11px] text-muted">
+              Feels {Math.round(props.day.feelsLikeMinF!)}°–{Math.round(props.day.feelsLikeMaxF!)}°
+            </div>
+          </Show>
         </div>
       </div>
 
@@ -50,40 +83,26 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
           icon={<Droplets class="h-3 w-3 text-accent-bright" />}
           label="Precip"
           value={props.day.precipProbMaxPct !== null ? `${props.day.precipProbMaxPct}%` : "—"}
-          sub={
-            (props.day.snowfallSumIn ?? 0) >= 0.1
-              ? `${props.day.snowfallSumIn?.toFixed(1)}" snow`
-              : props.day.precipSumIn !== null
-                ? `${props.day.precipSumIn.toFixed(2)}" precip`
-                : "—"
-          }
+          sub={precipSub()}
         />
         <DetailStat
           icon={<Wind class="h-3 w-3 text-teal-bright" />}
           label="Wind"
-          value={
-            props.day.windMaxMph !== null
-              ? `${degToCompass16(props.day.windDirDominantDeg)} ${Math.round(props.day.windMaxMph)} mph`
-              : "—"
-          }
-          sub={
-            props.day.windGustMaxMph !== null
-              ? `Gusts ${Math.round(props.day.windGustMaxMph)} mph`
-              : "—"
-          }
+          value={windValue()}
+          sub={windSub()}
         />
         <DetailStat
           icon={<Cloud class="h-3 w-3 text-muted" />}
-          label="Sky / UV"
+          label="Sky"
           value={
-            props.day.cloudCoverMeanPct !== null ? `${props.day.cloudCoverMeanPct}% cloud` : "—"
+            props.day.cloudCoverMeanPct !== null ? `${props.day.cloudCoverMeanPct}% clouds` : "—"
           }
-          sub={props.day.uvIndexMax !== null ? `UV ${props.day.uvIndexMax.toFixed(1)}` : "UV —"}
+          sub={props.day.uvIndexMax !== null ? `UV ${Math.round(props.day.uvIndexMax)}` : null}
         />
         <DetailStat
           label="Daylight"
           value={formatLocalTimeHm(props.day.sunrise)}
-          sub={`Set ${formatLocalTimeHm(props.day.sunset)}`}
+          sub={formatLocalTimeHm(props.day.sunset)}
           valIcon={<Sunrise class="h-2.5 w-2.5 text-amber-bright" />}
           subIcon={<Sunset class="h-2.5 w-2.5 text-amber" />}
         />
@@ -96,7 +115,7 @@ function DetailStat(props: {
   readonly icon?: JSX.Element;
   readonly label: string;
   readonly value: string;
-  readonly sub: string;
+  readonly sub?: string | null;
   readonly valIcon?: JSX.Element;
   readonly subIcon?: JSX.Element;
 }) {
@@ -110,10 +129,14 @@ function DetailStat(props: {
         {props.valIcon}
         <span class="truncate">{props.value}</span>
       </div>
-      <div class="num mt-0.5 flex items-center gap-1 truncate text-[11px] text-muted">
-        {props.subIcon}
-        <span class="truncate">{props.sub}</span>
-      </div>
+      <Show when={props.sub}>
+        {(s) => (
+          <div class="num mt-0.5 flex items-center gap-1 truncate text-[11px] text-muted">
+            {props.subIcon}
+            <span class="truncate">{s()}</span>
+          </div>
+        )}
+      </Show>
     </div>
   );
 }
