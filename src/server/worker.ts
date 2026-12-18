@@ -1,3 +1,4 @@
+import { attachRequestWaitUntil } from "@/services/server-cache";
 import { createWeatherApiApp } from "./app";
 
 interface WorkerEnv {
@@ -18,6 +19,10 @@ export default {
       if (typeof value === "string" && !(key in process.env)) {
         process.env[key] = value;
       }
+    }
+
+    if (ctx && typeof ctx.waitUntil === "function") {
+      attachRequestWaitUntil(request, (promise) => ctx.waitUntil(promise));
     }
 
     if (url.pathname.startsWith("/api/")) {

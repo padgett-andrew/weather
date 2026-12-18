@@ -11,6 +11,7 @@ import {
 } from "@/lib/types/dashboard";
 import { degToCompass16, formatLocalTimeHm } from "@/services/forecast-utils";
 import type { WeatherNuanceSnapshot } from "@/services/nuance-synthesis";
+import { selectCurrentHourlyPoint } from "@/services/time-window";
 import { describeWmoCode } from "@/services/wmo-codes";
 import { WeatherIcon } from "./WeatherIcon";
 
@@ -57,7 +58,10 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
     props.observations?.observations[0] ??
     null;
   const todayDaily = () => props.forecast?.daily[0] ?? null;
-  const nowHourly = () => props.forecast?.hourly[0] ?? null;
+  const nowHourly = () =>
+    selectCurrentHourlyPoint(props.forecast?.hourly ?? [], {
+      timezone: props.forecast?.timezone ?? props.location.timezone,
+    });
 
   const tempF = () => primaryObs()?.tempF ?? nowHourly()?.tempF ?? null;
   const feelsF = () => nowHourly()?.feelsLikeF ?? null;

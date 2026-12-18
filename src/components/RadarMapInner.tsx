@@ -49,6 +49,7 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
         center: [props.location.lat, props.location.lon],
         zoom: 8,
         zoomControl: true,
+        scrollWheelZoom: false,
       });
 
       const initialTheme = theme.resolved();

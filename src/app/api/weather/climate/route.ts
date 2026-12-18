@@ -4,7 +4,7 @@ import {
   fetchDailyClimateForLocation,
   getLocalDateForTimezone,
 } from "@/providers/acis/client";
-import { withJsonRouteCache } from "@/services/server-cache";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
@@ -37,6 +37,7 @@ export async function GET(request: Request) {
       ttlMs: 21_600_000,
       swrMs: 43_200_000,
       shouldCache: (v) => v.degradedSources.length === 0,
+      waitUntil: getRequestWaitUntil(request),
     },
     () =>
       fetchDailyClimateForLocation({

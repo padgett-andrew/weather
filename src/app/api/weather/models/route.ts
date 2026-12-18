@@ -1,6 +1,6 @@
 import { parseLocationQuery } from "@/lib/config/query-coords";
 import { fetchOpenMeteoModels } from "@/providers/open-meteo/models";
-import { withJsonRouteCache } from "@/services/server-cache";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
 import { analyzeWinterReality } from "@/services/winter-metrics";
 
 export async function GET(request: Request) {
@@ -16,6 +16,7 @@ export async function GET(request: Request) {
       ttlMs: 900_000,
       swrMs: 1_800_000,
       shouldCache: (v) => v.degradedSources.length === 0,
+      waitUntil: getRequestWaitUntil(request),
     },
     async () => {
       const data = await fetchOpenMeteoModels(

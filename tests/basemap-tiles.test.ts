@@ -90,7 +90,7 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
     );
   });
 
-  it("works in keyless mode when CARTO_API_KEY is unset and sets Cache-Control: no-store", async () => {
+  it("works in keyless mode when CARTO_API_KEY is unset and sends public 24h Cache-Control", async () => {
     delete process.env.CARTO_API_KEY;
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(new Uint8Array([137, 80, 78, 71]), {
@@ -106,7 +106,8 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/png");
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Cache-Control")).toContain("public, max-age=86400");
+    expect(res.headers.get("Cache-Control")).not.toContain("no-store");
     expect(res.headers.get("X-Cache")).toBe("BYPASS");
 
     const calledUrl = String(fetchSpy.mock.calls[0][0]);

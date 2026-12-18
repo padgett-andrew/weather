@@ -33,6 +33,31 @@ const geminiErrorSchema = z.object({
     .optional(),
 });
 
+export function isGeminiConfigured(): boolean {
+  return Boolean(process.env.GEMINI_API_KEY?.trim());
+}
+
+const BRIEFING_RESPONSE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    bottomLine: { type: "STRING" },
+    confidenceAndSpread: { type: "STRING" },
+    hazardsAndTiming: { type: "STRING" },
+    whatToWatch: { type: "STRING" },
+    suggestedQuestions: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+    },
+  },
+  required: [
+    "bottomLine",
+    "confidenceAndSpread",
+    "hazardsAndTiming",
+    "whatToWatch",
+    "suggestedQuestions",
+  ],
+};
+
 function getGeminiConfig(): { apiKey: string; model: string } {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -122,6 +147,7 @@ export async function generateForecastBriefing(
     generationConfig: {
       maxOutputTokens: 2048,
       responseMimeType: "application/json",
+      responseSchema: BRIEFING_RESPONSE_SCHEMA,
       thinkingConfig: { thinkingLevel: "low" },
     },
   });

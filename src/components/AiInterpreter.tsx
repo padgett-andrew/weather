@@ -2,6 +2,7 @@ import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { AlertCircle, Loader2, Send, Sparkles } from "@/components/ui/Icons";
 import {
   createAiInterpreterController,
+  type AiLocationTarget,
   type QaTurn,
 } from "@/lib/ai-interpreter-controller";
 import type { LocationConfig } from "@/lib/config/locations";
@@ -13,7 +14,7 @@ import type {
   ModelsApiResponse,
   ObservationsApiResponse,
 } from "@/lib/types/dashboard";
-import { buildMeteorologicalSnapshot, type AiBriefing } from "@/services/ai-context";
+import { MAX_QA_QUESTION_CHARS, type AiBriefing } from "@/services/ai-context";
 
 interface AiInterpreterProps {
   readonly location: LocationConfig;
@@ -62,26 +63,23 @@ export function AiInterpreter(props: AiInterpreterProps) {
   const hasAnyData = () =>
     Boolean(props.observations || props.ensemble || props.models || props.afd);
 
-  function getSnapshotText(): string {
-    return buildMeteorologicalSnapshot({
-      location: props.location,
-      observations: props.observations,
-      ensemble: props.ensemble,
-      models: props.models,
-      afd: props.afd,
-      convective: props.convective,
-      climate: props.climate,
-      degradedSources: props.degradedSources,
-    });
+  function getLocationTarget(): AiLocationTarget {
+    return {
+      lat: props.location.lat,
+      lon: props.location.lon,
+      office: props.location.nwsOffice,
+      timezone: props.location.timezone,
+      stations: props.location.stations.map((s) => s.id).slice(0, 4),
+    };
   }
 
   async function handleGenerateBriefing() {
-    await controller.generateBriefing(getSnapshotText());
+    await controller.generateBriefing(getLocationTarget());
   }
 
   async function handleAsk(promptText: string) {
     if (!promptText.trim() || qaLoading()) return;
-    await controller.askQuestion(promptText, getSnapshotText(), history());
+    await controller.askQuestion(promptText, getLocationTarget(), history());
   }
 
   const chips = () => {
@@ -189,7 +187,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
             type="text"
             value={question()}
             onInput={(e) => setQuestion(e.currentTarget.value)}
-            maxlength={500}
+            maxlength={MAX_QA_QUESTION_CHARS}
             disabled={qaLoading() || !hasAnyData()}
             placeholder="Ask about this forecast…"
             class="min-h-[44px] min-w-0 flex-1 rounded-full bg-surface-calm px-4 py-2 text-base text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-50 sm:text-sm"

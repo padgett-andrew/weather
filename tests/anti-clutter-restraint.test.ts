@@ -271,9 +271,10 @@ describe("Tier 2 — Boundary & Corner Cases (F15 & F16)", () => {
     const s0 = aiCtx.buildMeteorologicalSnapshot({ ...a, location: { ...DENVER, stations: [] } });
     has(s0, "Primary: unavailable");
     lacks(s0, "KMSP");
-    const r1 = /buildMeteorologicalSnapshot\(\{(?:(?!\}\))[\s\S])*?\blocation:\s*props\.location\b/;
+    const r1 = /function getLocationTarget\(\)[\s\S]*?lat:\s*props\.location\.lat[\s\S]*?lon:\s*props\.location\.lon[\s\S]*?office:\s*props\.location\.nwsOffice/;
     const r2 = /<AiInterpreter\b(?:(?!\/>)[\s\S])*?\blocation=\{activeLocation\(\)\}/;
     has(comp("AiInterpreter"), r1);
+    lacks(comp("AiInterpreter"), "buildMeteorologicalSnapshot", "snapshotText");
     has(comp("DashboardClient"), r2);
   });
 });
@@ -344,6 +345,34 @@ describe("Tier 4 — Live Hono API Multi-City Walkthrough (W10: Denver, CO)", ()
         const msp = lsr([-93.26, 44.98], "Minneapolis", "MN", "SNOW");
         return json({ type: "FeatureCollection", features: [den, msp] });
       }
+      if (u.includes("/points/39.7392,-104.9903")) {
+        return json({
+          properties: {
+            cwa: "BOU",
+            gridX: 62,
+            gridY: 60,
+            radarStation: "KFTG",
+            timeZone: "America/Denver",
+            observationStations: "https://api.weather.gov/gridpoints/BOU/62,60/stations",
+            relativeLocation: { properties: { city: "Denver", state: "CO" } },
+          },
+        });
+      }
+      if (u.includes("/gridpoints/BOU/62,60/stations")) {
+        return json({
+          features: [
+            { geometry: { coordinates: [-104.67, 39.86] }, properties: { stationIdentifier: "KDEN", name: "Denver Intl" } },
+            { geometry: { coordinates: [-104.85, 39.57] }, properties: { stationIdentifier: "KAPA", name: "Centennial" } },
+            { geometry: { coordinates: [-105.12, 39.91] }, properties: { stationIdentifier: "KBJC", name: "Rocky Mtn Metro" } },
+          ],
+        });
+      }
+      if (u.includes("/products/types/AFD/locations/BOU")) {
+        return json({ "@graph": [{ "@id": "https://api.weather.gov/products/afd-bou-1", id: "afd-bou-1", issuanceTime: ISO }] });
+      }
+      if (u.includes("/products/afd-bou-1")) {
+        return json({ id: "afd-bou-1", issuingOffice: "BOU", issuanceTime: ISO, productText: ".KEY MESSAGES...\nDry.\n&&" });
+      }
       if (u.includes("api.open-meteo.com/v1/forecast")) {
         const h1 = { time: ["2026-12-15T12:00", "2026-12-15T13:00"], temperature_2m: [-10, -10] };
         const h2 = { temperature_850hPa: [-12, -12], freezing_level_height: z2 };
@@ -382,13 +411,18 @@ describe("Tier 4 — Live Hono API Multi-City Walkthrough (W10: Denver, CO)", ()
     const m = await getOk<Api.ModelsApiResponse>(`/api/weather/models?${q}&tz=America/Denver`);
     expect(m.winter).toMatchObject({ dominantPType: "dry", estimatedSlr: null });
     expect(shouldShowThermalProfile(m.winter)).toBe(false);
-    const s1 = { ...AI0, location: DENVER, observations: obs, models: m, afd: afd("BOU", "Dry.") };
-    const s2 = { ...s1, convective: conv, degradedSources: obs.degradedSources };
-    const snapshotText = aiCtx.buildMeteorologicalSnapshot(s2);
-    const body = JSON.stringify({ mode: "briefing", snapshotText });
+    const body = JSON.stringify({
+      mode: "briefing",
+      lat: DENVER.lat,
+      lon: DENVER.lon,
+      office: "BOU",
+      timezone: "America/Denver",
+      stations: ["KDEN", "KAPA", "KBJC"],
+    });
     const headers = { "Content-Type": "application/json" };
     const aiRes = await app.request("/api/weather/interpret", { method: "POST", headers, body });
-    expect([aiRes.status, aiRes.headers.get("Cache-Control")]).toEqual([200, "no-store"]);
+    expect(aiRes.status).toBe(200);
+    expect(aiRes.headers.get("Cache-Control")).toContain("s-maxage=900");
     expectSec(aiRes);
     const aiJson = (await aiRes.json()) as { briefing: { bottomLine: string } };
     expect(aiJson.briefing.bottomLine).toContain("Denver");

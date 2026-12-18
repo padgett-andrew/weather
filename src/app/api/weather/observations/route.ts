@@ -13,7 +13,7 @@ import {
   summarizeMetroSpread,
   type StationObservation,
 } from "@/services/metro-spread";
-import { withJsonRouteCache } from "@/services/server-cache";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
 
 function parseStationsParam(
   raw: string | null,
@@ -81,6 +81,7 @@ export async function GET(request: Request) {
       ttlMs: 180_000,
       swrMs: 300_000,
       shouldCache: (v) => v.degradedSources.length === 0,
+      waitUntil: getRequestWaitUntil(request),
     },
     async () => {
       const fetchedAt = new Date().toISOString();

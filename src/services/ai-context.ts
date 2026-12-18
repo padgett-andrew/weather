@@ -1,5 +1,10 @@
 import { z } from "zod";
-import type { LocationConfig } from "@/lib/config/locations";
+import {
+  icaoStationSchema,
+  nwsOfficeAllowlistSchema,
+  timezoneSchema,
+  type LocationConfig,
+} from "@/lib/config/locations";
 import type {
   AfdApiResponse,
   ClimateApiResponse,
@@ -11,17 +16,39 @@ import type {
 import { compareWithClimatology } from "@/services/climate-context";
 import { deconstructPop } from "@/services/pop-deconstruct";
 
-export const aiHistoryTurnSchema = z.object({
-  role: z.enum(["user", "assistant"]),
-  text: z.string().min(1).max(1500),
-});
+export const MAX_QA_QUESTION_CHARS = 400;
+export const MAX_QA_HISTORY_TURNS = 6;
+export const MAX_QA_HISTORY_TURN_CHARS = 1000;
+export const MAX_QA_HISTORY_TOTAL_CHARS = 3000;
 
-export const aiInterpretRequestSchema = z.object({
-  mode: z.enum(["briefing", "qa"]),
-  snapshotText: z.string().min(20).max(12000),
-  question: z.string().trim().min(2).max(500).optional(),
-  history: z.array(aiHistoryTurnSchema).max(6).optional(),
-});
+export const aiHistoryTurnSchema = z
+  .object({
+    role: z.enum(["user", "assistant"]),
+    text: z.string().trim().min(1).max(MAX_QA_HISTORY_TURN_CHARS),
+  })
+  .strict();
+
+export const aiInterpretRequestSchema = z
+  .object({
+    mode: z.enum(["briefing", "qa"]),
+    lat: z.number().finite().min(18).max(72),
+    lon: z.number().finite().min(-179).max(-64),
+    office: nwsOfficeAllowlistSchema.optional(),
+    timezone: timezoneSchema.optional(),
+    stations: z.array(icaoStationSchema).max(4).optional(),
+    question: z.string().trim().min(2).max(MAX_QA_QUESTION_CHARS).optional(),
+    history: z
+      .array(aiHistoryTurnSchema)
+      .max(MAX_QA_HISTORY_TURNS)
+      .refine(
+        (turns) =>
+          turns.reduce((sum, t) => sum + t.text.length, 0) <=
+          MAX_QA_HISTORY_TOTAL_CHARS,
+        { message: "Conversation history exceeds maximum length." }
+      )
+      .optional(),
+  })
+  .strict();
 
 export type AiInterpretRequest = z.infer<typeof aiInterpretRequestSchema>;
 
@@ -35,8 +62,37 @@ export const aiBriefingSchema = z.object({
 
 export type AiBriefing = z.infer<typeof aiBriefingSchema>;
 
+export interface SnapshotIntegrityReport {
+  readonly ok: boolean;
+  readonly issues: readonly string[];
+}
+
+const INVALID_VALUE_TOKENS_RE = /\b(?:NaN|undefined|Infinity)\b|:\s*null\b/;
+
+/**
+ * Deterministic numeric and null-safety guardrail for server-assembled
+ * meteorological snapshots prior to LLM invocation.
+ */
+export function auditSnapshotIntegrity(snapshotText: string): SnapshotIntegrityReport {
+  const issues: string[] = [];
+  if (!snapshotText.startsWith("LOCATION: ")) {
+    issues.push("Snapshot missing canonical LOCATION header");
+  }
+  if (!snapshotText.includes("SNAPSHOT_GENERATED_UTC: ")) {
+    issues.push("Snapshot missing SNAPSHOT_GENERATED_UTC timestamp");
+  }
+  if (snapshotText.length > 11500) {
+    issues.push("Snapshot exceeds 11500 character budget");
+  }
+  if (INVALID_VALUE_TOKENS_RE.test(snapshotText)) {
+    issues.push("Snapshot leaked raw null, NaN, Infinity, or undefined value");
+  }
+  return { ok: issues.length === 0, issues };
+}
+
 function fmt(val: number | string | null | undefined, suffix = ""): string {
   if (val === null || val === undefined || val === "") return "unavailable";
+  if (typeof val === "number" && !Number.isFinite(val)) return "unavailable";
   return `${val}${suffix}`;
 }
 
@@ -152,6 +208,11 @@ export function buildMeteorologicalSnapshot(input: {
     const ps = input.models?.primarySeries;
     const pop = deconstructPop({
       window24h: windows.h24,
+      times: ps?.times,
+      timezone:
+        input.location?.timezone ??
+        input.models?.timezone ??
+        input.ensemble.timezone,
       rainMm: ps?.rainMm ?? [],
       showersMm: ps?.showersMm ?? [],
       capeJKg: ps?.capeJKg ?? [],

@@ -182,7 +182,10 @@ describe("Tier 5 Adversarial Hardening (Iteration 2) — C2-R2-1 & C2-R2-2", () 
     const { pending, fetchImpl } = createDeferredFetch();
     const controller = createAiInterpreterController(targets, fetchImpl);
 
-    const p1 = controller.generateBriefing("LOCATION: Minneapolis, MN");
+    const mplsTarget = { lat: 44.9778, lon: -93.265, office: "MPX", timezone: "America/Chicago" };
+    const denverTarget = { lat: 39.7392, lon: -104.9903, office: "BOU", timezone: "America/Denver" };
+
+    const p1 = controller.generateBriefing(mplsTarget);
     expect(state.briefingLoading).toBe(true);
     expect(pending[0]?.signal?.aborted).toBe(false);
 
@@ -196,14 +199,14 @@ describe("Tier 5 Adversarial Hardening (Iteration 2) — C2-R2-1 & C2-R2-2", () 
     expect(await p1).toBe(false);
     expect([state.briefing, state.error, state.briefingLoading]).toEqual([null, null, false]);
 
-    const p2 = controller.generateBriefing("LOCATION: Minneapolis, MN");
+    const p2 = controller.generateBriefing(mplsTarget);
     controller.resetForLocation();
     pending[1]!.deferred.reject(new Error("Connection reset"));
     expect(await p2).toBe(false);
     expect([state.error, state.briefingLoading]).toEqual([null, false]);
 
     // Active (non-superseded) failure still reports friendly error
-    const p3 = controller.generateBriefing("LOCATION: Denver, CO");
+    const p3 = controller.generateBriefing(denverTarget);
     pending[2]!.deferred.reject(new Error("Upstream 502"));
     expect(await p3).toBe(false);
     expect(state.error).toBe(FRIENDLY_AI_ERROR);
@@ -215,7 +218,10 @@ describe("Tier 5 Adversarial Hardening (Iteration 2) — C2-R2-1 & C2-R2-2", () 
     const { pending, fetchImpl } = createDeferredFetch();
     const controller = createAiInterpreterController(targets, fetchImpl);
 
-    const pMpls = controller.askQuestion("Snow tonight?", "LOCATION: Minneapolis, MN", []);
+    const mplsTarget = { lat: 44.9778, lon: -93.265, office: "MPX", timezone: "America/Chicago" };
+    const denverTarget = { lat: 39.7392, lon: -104.9903, office: "BOU", timezone: "America/Denver" };
+
+    const pMpls = controller.askQuestion("Snow tonight?", mplsTarget, []);
     expect(state.qaLoading).toBe(true);
     expect(pending[0]?.signal?.aborted).toBe(false);
 
@@ -223,7 +229,7 @@ describe("Tier 5 Adversarial Hardening (Iteration 2) — C2-R2-1 & C2-R2-2", () 
     expect(pending[0]?.signal?.aborted).toBe(true);
     expect([state.qaLoading, state.history]).toEqual([false, []]);
 
-    const pDenver = controller.askQuestion("Sun today?", "LOCATION: Denver, CO", []);
+    const pDenver = controller.askQuestion("Sun today?", denverTarget, []);
     expect(state.qaLoading).toBe(true);
     expect(pending[1]?.signal?.aborted).toBe(false);
 
@@ -247,8 +253,9 @@ describe("Tier 5 Adversarial Hardening (Iteration 2) — C2-R2-1 & C2-R2-2", () 
     const { pending, fetchImpl } = createDeferredFetch();
     const controller = createAiInterpreterController(targets, fetchImpl);
 
-    const pBrief = controller.generateBriefing("LOCATION: Seattle, WA");
-    const pQa = controller.askQuestion("Windy?", "LOCATION: Seattle, WA", []);
+    const seattleTarget = { lat: 47.6062, lon: -122.3321, office: "SEW", timezone: "America/Los_Angeles" };
+    const pBrief = controller.generateBriefing(seattleTarget);
+    const pQa = controller.askQuestion("Windy?", seattleTarget, []);
     expect([pending[0]?.signal?.aborted, pending[1]?.signal?.aborted]).toEqual([false, false]);
 
     controller.abortAll();

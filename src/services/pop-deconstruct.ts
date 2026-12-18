@@ -1,4 +1,5 @@
 import type { WindowAgreementSummary } from "./ensemble-stats";
+import { findCurrentHourIndex, type TimeWindowOptions } from "./time-window";
 import { round } from "./units";
 
 export type PrecipRegime =
@@ -38,8 +39,9 @@ export interface PopDeconstruction {
   readonly pressureDelta6hHpa: number | null;
 }
 
-export interface RegimeInput {
+export interface RegimeInput extends TimeWindowOptions {
   readonly window24h: WindowAgreementSummary;
+  readonly times?: readonly string[];
   readonly rainMm: readonly (number | null)[];
   readonly showersMm: readonly (number | null)[];
   readonly capeJKg: readonly (number | null)[];
@@ -49,9 +51,11 @@ export interface RegimeInput {
 }
 
 export function classifyPressureTrend(
-  pressureMslHpa: readonly (number | null)[]
+  pressureMslHpa: readonly (number | null)[],
+  startIndex = 0
 ): { label: PressureTrendLabel; delta6hHpa: number | null } {
-  const window = pressureMslHpa.slice(0, 7);
+  const safeStart = Math.max(0, Math.min(startIndex, pressureMslHpa.length));
+  const window = pressureMslHpa.slice(safeStart, safeStart + 7);
   const first = window.find((v): v is number => v !== null && !Number.isNaN(v));
   const last = [...window]
     .reverse()
@@ -132,11 +136,20 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
     (input.snowLikely ??
       ((window24h.snowIn.p50 ?? 0) >= 0.1 ||
         (window24h.conditionalSnowIn.p50 ?? 0) >= 0.2));
+  const startIdx =
+    input.times && input.times.length > 0
+      ? findCurrentHourIndex(input.times, {
+          timezone: input.timezone,
+          now: input.now,
+          nowIso: input.nowIso,
+        })
+      : 0;
+
   const { label: pressureTrend, delta6hHpa: pressureDelta6hHpa } =
-    classifyPressureTrend(pressureMslHpa);
+    classifyPressureTrend(pressureMslHpa, startIdx);
 
   const validCape = capeJKg
-    .slice(0, 24)
+    .slice(startIdx, startIdx + 24)
     .filter((v): v is number => v !== null && !Number.isNaN(v));
   const peakCapeJKg =
     validCape.length > 0 ? Math.round(Math.max(...validCape)) : null;
@@ -144,7 +157,8 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
   let rainTotal = 0;
   let showerTotal = 0;
   let hasBreakdown = false;
-  for (let i = 0; i < Math.min(24, Math.max(rainMm.length, showersMm.length)); i++) {
+  const endIdx = Math.min(startIdx + 24, Math.max(rainMm.length, showersMm.length));
+  for (let i = startIdx; i < endIdx; i++) {
     const r = rainMm[i];
     const s = showersMm[i];
     if (r !== null && r !== undefined && !Number.isNaN(r)) {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { fetchJson } from "@/providers/http";
+import { findCurrentHourIndex } from "@/services/time-window";
 import { cToF, cmToIn, kmhToMph, mmToIn, round } from "@/services/units";
 
 export interface ModelSpec {
@@ -78,12 +79,14 @@ export interface MultiModelFetchResult {
 
 function sumWindow(
   arr: readonly (number | null)[] | undefined,
+  startIdx: number,
   hours: number
 ): number | null {
   if (!arr) return null;
   let sum = 0;
   let hasAny = false;
-  for (let i = 0; i < Math.min(hours, arr.length); i++) {
+  const end = Math.min(startIdx + hours, arr.length);
+  for (let i = startIdx; i < end; i++) {
     const v = arr[i];
     if (v !== null && v !== undefined && !Number.isNaN(v)) {
       sum += v;
@@ -95,11 +98,12 @@ function sumWindow(
 
 function minMaxWindow(
   arr: readonly (number | null)[] | undefined,
+  startIdx: number,
   hours: number
 ): { min: number | null; max: number | null } {
   if (!arr) return { min: null, max: null };
   const valid = arr
-    .slice(0, hours)
+    .slice(startIdx, startIdx + hours)
     .filter((v): v is number => v !== null && v !== undefined && !Number.isNaN(v));
   if (valid.length === 0) return { min: null, max: null };
   return { min: Math.min(...valid), max: Math.max(...valid) };
@@ -109,9 +113,10 @@ export async function fetchOpenMeteoModels(
   lat: number,
   lon: number,
   timezone: string,
-  forecastDays = 3
+  forecastDays = 3,
+  now?: Date
 ): Promise<MultiModelFetchResult> {
-  const fetchedAt = new Date().toISOString();
+  const fetchedAt = (now ?? new Date()).toISOString();
   const degradedSources: string[] = [];
 
   const settled = await Promise.allSettled(
@@ -180,44 +185,52 @@ export async function fetchOpenMeteoModels(
     }
 
     const { hourly } = result.value;
-    if (times.length === 0) times = hourly.time;
+    const startIdx = findCurrentHourIndex(hourly.time, { timezone, now });
+    const forwardTimes = hourly.time.slice(startIdx, startIdx + 48);
+    if (times.length === 0) times = forwardTimes;
 
-    const temp24 = minMaxWindow(hourly.temperature_2m, 24);
-    const gust24 = minMaxWindow(hourly.wind_gusts_10m, 24);
-    const cape24 = minMaxWindow(hourly.cape, 24);
+    const temp24 = minMaxWindow(hourly.temperature_2m, startIdx, 24);
+    const gust24 = minMaxWindow(hourly.wind_gusts_10m, startIdx, 24);
+    const cape24 = minMaxWindow(hourly.cape, startIdx, 24);
 
     models.push({
       modelId: spec.id,
       label: spec.label,
       status: "ok",
-      qpf24hIn: mmToIn(sumWindow(hourly.precipitation, 24)),
-      qpf48hIn: mmToIn(sumWindow(hourly.precipitation, 48)),
-      snow24hIn: cmToIn(sumWindow(hourly.snowfall, 24)),
-      snow48hIn: cmToIn(sumWindow(hourly.snowfall, 48)),
+      qpf24hIn: mmToIn(sumWindow(hourly.precipitation, startIdx, 24)),
+      qpf48hIn: mmToIn(sumWindow(hourly.precipitation, startIdx, 48)),
+      snow24hIn: cmToIn(sumWindow(hourly.snowfall, startIdx, 24)),
+      snow48hIn: cmToIn(sumWindow(hourly.snowfall, startIdx, 48)),
       minTemp24hF: cToF(temp24.min),
       maxTemp24hF: cToF(temp24.max),
       maxGust24hMph: kmhToMph(gust24.max),
       peakCape24hJKg: cape24.max !== null ? Math.round(cape24.max) : null,
-      hourlyPrecipIn: (hourly.precipitation ?? []).slice(0, 48).map((v) => mmToIn(v)),
-      hourlyTempF: (hourly.temperature_2m ?? []).slice(0, 48).map((v) => cToF(v)),
+      hourlyPrecipIn: (hourly.precipitation ?? [])
+        .slice(startIdx, startIdx + 48)
+        .map((v) => mmToIn(v)),
+      hourlyTempF: (hourly.temperature_2m ?? [])
+        .slice(startIdx, startIdx + 48)
+        .map((v) => cToF(v)),
     });
 
     if (spec.supportsUpperAir) {
+      const sliceFromNow = <T,>(arr: readonly T[] | undefined): T[] =>
+        (arr ?? []).slice(startIdx);
       primaryCandidates.set(spec.id, {
         sourceModel: spec.label,
-        times: hourly.time,
-        temp2mC: hourly.temperature_2m ?? [],
-        temp850C: hourly.temperature_850hPa ?? [],
-        freezingLevelM: hourly.freezing_level_height ?? [],
-        precipMm: hourly.precipitation ?? [],
-        rainMm: hourly.rain ?? [],
-        showersMm: hourly.showers ?? [],
-        snowfallCm: hourly.snowfall ?? [],
-        pressureMslHpa: (hourly.pressure_msl ?? []).map((v) =>
+        times: sliceFromNow(hourly.time),
+        temp2mC: sliceFromNow(hourly.temperature_2m),
+        temp850C: sliceFromNow(hourly.temperature_850hPa),
+        freezingLevelM: sliceFromNow(hourly.freezing_level_height),
+        precipMm: sliceFromNow(hourly.precipitation),
+        rainMm: sliceFromNow(hourly.rain),
+        showersMm: sliceFromNow(hourly.showers),
+        snowfallCm: sliceFromNow(hourly.snowfall),
+        pressureMslHpa: sliceFromNow(hourly.pressure_msl).map((v) =>
           v === null ? null : round(v, 1)
         ),
-        capeJKg: hourly.cape ?? [],
-        windGustsMph: (hourly.wind_gusts_10m ?? []).map((v) => kmhToMph(v)),
+        capeJKg: sliceFromNow(hourly.cape),
+        windGustsMph: sliceFromNow(hourly.wind_gusts_10m).map((v) => kmhToMph(v)),
       });
     }
   });
@@ -231,7 +244,7 @@ export async function fetchOpenMeteoModels(
   }
 
   return {
-    times: times.slice(0, 48),
+    times,
     models,
     primarySeries,
     degradedSources,

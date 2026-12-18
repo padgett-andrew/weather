@@ -98,6 +98,24 @@ export function buildPercentileBand(
 }
 
 /**
+ * Slices each ensemble member's hourly arrays to a forward rolling window
+ * starting at `startIndex` (typically the current local hour) up to `maxHours`.
+ */
+export function sliceEnsembleMembers(
+  members: readonly EnsembleMemberSeries[],
+  startIndex: number,
+  maxHours: number
+): EnsembleMemberSeries[] {
+  const safeStart = Math.max(0, startIndex);
+  const end = safeStart + Math.max(0, maxHours);
+  return members.map((member) => ({
+    ...member,
+    precipMm: member.precipMm.slice(safeStart, end),
+    snowfallCm: member.snowfallCm.slice(safeStart, end),
+  }));
+}
+
+/**
  * Computes hourly ensemble percentiles and cumulative QPF/snowfall trajectories
  * across all supplied ensemble members.
  */

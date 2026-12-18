@@ -310,4 +310,94 @@ describe("ServerCache", () => {
     expect(checkOk1).toEqual({ value: "ok1", cacheStatus: "MISS" });
     expect(cache.byteSize).toBe(60);
   });
+
+  it("registers SWR background refreshes and L2 edge writes with waitUntil and hydrates cold isolates from caches.default", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T12:00:00Z"));
+
+    const edgeStore = new Map<string, Response>();
+    const mockEdgeCache = {
+      async match(req: Request | string) {
+        const key = typeof req === "string" ? req : req.url;
+        const found = edgeStore.get(key);
+        return found ? found.clone() : undefined;
+      },
+      async put(req: Request | string, res: Response) {
+        const key = typeof req === "string" ? req : req.url;
+        edgeStore.set(key, res.clone());
+      },
+    };
+
+    const jsonCodec = {
+      namespace: "json",
+      serialize: (v: { msg: string; ok: boolean }) => ({
+        body: JSON.stringify(v),
+        contentType: "application/json",
+      }),
+      deserialize: (res: Response) => res.json() as Promise<{ msg: string; ok: boolean }>,
+    };
+
+    const waitUntilCalls: Promise<unknown>[] = [];
+    const waitUntil = (p: Promise<unknown>) => {
+      waitUntilCalls.push(p);
+    };
+
+    const isolateA = new ServerCache<{ msg: string; ok: boolean }>({
+      bypassInTest: false,
+      edgeCodec: jsonCodec,
+      edgeCache: mockEdgeCache,
+    });
+
+    // Degraded value rejected by shouldCache must NOT be written to L2 edge cache
+    const degraded = await isolateA.getOrFetch(
+      "forecast:msp",
+      { ttlMs: 10_000, swrMs: 20_000, shouldCache: (v) => v.ok, waitUntil },
+      async () => ({ msg: "degraded", ok: false })
+    );
+    expect(degraded.cacheStatus).toBe("MISS");
+    expect(edgeStore.size).toBe(0);
+
+    // Healthy value writes to L2 via waitUntil
+    const first = await isolateA.getOrFetch(
+      "forecast:msp",
+      { ttlMs: 10_000, swrMs: 20_000, shouldCache: (v) => v.ok, waitUntil },
+      async () => ({ msg: "fresh-v1", ok: true })
+    );
+    expect(first).toEqual({ value: { msg: "fresh-v1", ok: true }, cacheStatus: "MISS" });
+    expect(waitUntilCalls.length).toBe(1);
+    await Promise.all(waitUntilCalls);
+    expect(edgeStore.size).toBe(1);
+
+    // Cold isolate B (empty L1) reads HIT directly from L2 edge cache
+    const isolateB = new ServerCache<{ msg: string; ok: boolean }>({
+      bypassInTest: false,
+      edgeCodec: jsonCodec,
+      edgeCache: mockEdgeCache,
+    });
+    const coldHit = await isolateB.getOrFetch(
+      "forecast:msp",
+      { ttlMs: 10_000, swrMs: 20_000, waitUntil },
+      async () => ({ msg: "should-not-fetch", ok: true })
+    );
+    expect(coldHit).toEqual({ value: { msg: "fresh-v1", ok: true }, cacheStatus: "HIT" });
+
+    // Advance into SWR window -> serves STALE and schedules background refresh via waitUntil
+    vi.advanceTimersByTime(15_000);
+    const beforeSwrCount = waitUntilCalls.length;
+    const stale = await isolateB.getOrFetch(
+      "forecast:msp",
+      { ttlMs: 10_000, swrMs: 20_000, waitUntil },
+      async () => ({ msg: "refreshed-v2", ok: true })
+    );
+    expect(stale).toEqual({ value: { msg: "fresh-v1", ok: true }, cacheStatus: "STALE" });
+    expect(waitUntilCalls.length).toBeGreaterThan(beforeSwrCount);
+    await Promise.all(waitUntilCalls);
+
+    const afterSwr = await isolateB.getOrFetch(
+      "forecast:msp",
+      { ttlMs: 10_000, swrMs: 20_000, waitUntil },
+      async () => ({ msg: "should-not-fetch-2", ok: true })
+    );
+    expect(afterSwr).toEqual({ value: { msg: "refreshed-v2", ok: true }, cacheStatus: "HIT" });
+  });
 });

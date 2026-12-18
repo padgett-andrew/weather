@@ -1,6 +1,6 @@
 import { MINNEAPOLIS_LOCATION, nwsOfficeSchema } from "@/lib/config/locations";
 import { fetchLatestAfd } from "@/providers/nws/client";
-import { withJsonRouteCache } from "@/services/server-cache";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
 
 export async function GET(request: Request) {
   let office = MINNEAPOLIS_LOCATION.nwsOffice;
@@ -25,6 +25,7 @@ export async function GET(request: Request) {
         ttlMs: 900_000,
         swrMs: 1_800_000,
         shouldCache: (v) => v.afd !== null && v.degradedSources.length === 0,
+        waitUntil: getRequestWaitUntil(request),
       },
       async () => {
         const afd = await fetchLatestAfd(office);

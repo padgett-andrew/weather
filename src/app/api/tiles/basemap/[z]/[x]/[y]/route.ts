@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { tileCache } from "@/services/server-cache";
+import { getRequestWaitUntil, tileCache } from "@/services/server-cache";
 
 const SUBDOMAINS = ["a", "b", "c", "d"] as const;
 
@@ -80,6 +80,7 @@ export async function GET(
       {
         ttlMs: 86_400_000,
         swrMs: 86_400_000,
+        waitUntil: getRequestWaitUntil(request),
       },
       async () => {
         const upstreamRes = await fetch(upstreamUrl.toString(), {
@@ -105,7 +106,7 @@ export async function GET(
         "Content-Type": tile.contentType,
         "Cache-Control": hasKey
           ? "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400"
-          : "no-store",
+          : "public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400",
         "X-Cache": cacheStatus,
       },
     });
