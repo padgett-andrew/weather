@@ -40,20 +40,20 @@ function resolveCssVar(value: string, vars: Record<string, string>): string {
   return resolveCssVar(target, vars);
 }
 
-describe("@apadgett/design v1.4.0 parity, skeletons, motion & mobile ergonomics", () => {
-  it("pins @apadgett/design to #v1.4.0 in package.json and resolves 1.4.0 in package-lock.json", () => {
+describe("@apadgett/design v1.4.2 parity, skeletons, motion & mobile ergonomics", () => {
+  it("pins @apadgett/design to #v1.4.2 in package.json and resolves 1.4.2 in package-lock.json", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf8")) as {
       dependencies?: Record<string, string>;
     };
     expect(pkg.dependencies?.["@apadgett/design"]).toBe(
-      "github:padgett-andrew/padgett-design#v1.4.0"
+      "github:padgett-andrew/padgett-design#v1.4.2"
     );
 
     const lock = JSON.parse(fs.readFileSync(path.join(rootDir, "package-lock.json"), "utf8")) as {
       packages?: Record<string, { version?: string; resolved?: string }>;
     };
     const installed = lock.packages?.["node_modules/@apadgett/design"];
-    expect(installed?.version).toBe("1.4.0");
+    expect(installed?.version).toBe("1.4.2");
   });
 
   it("removes all hand-rolled animate-pulse placeholders across src/components/**/*.tsx", () => {
