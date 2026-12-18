@@ -1,16 +1,17 @@
 import { z } from "zod";
+import type { ModelSummaryRow, PrimaryAtmosphereSeries } from "@/lib/types/weather";
 import { fetchJson } from "@/providers/http";
-import { findCurrentHourIndex } from "@/services/time-window";
-import { cToF, cmToIn, kmhToMph, mmToIn, round } from "@/services/units";
+import { findCurrentHourIndex } from "@/services/domain/time-window";
+import { cmToIn, cToF, kmhToMph, mmToIn, round } from "@/services/domain/units";
 
-export interface ModelSpec {
+interface ModelSpec {
   readonly id: string;
   readonly label: string;
   readonly horizonHours: number;
   readonly supportsUpperAir: boolean;
 }
 
-export const MULTI_MODELS: readonly ModelSpec[] = [
+const MULTI_MODELS: readonly ModelSpec[] = [
   { id: "ncep_nbm_conus", label: "NBM", horizonHours: 72, supportsUpperAir: false },
   { id: "ncep_hrrr_conus", label: "HRRR", horizonHours: 48, supportsUpperAir: true },
   { id: "gfs_seamless", label: "GFS", horizonHours: 72, supportsUpperAir: true },
@@ -36,38 +37,6 @@ const forecastPayloadSchema = z.object({
     freezing_level_height: numArraySchema,
   }),
 });
-
-export interface ModelSummaryRow {
-  readonly modelId: string;
-  readonly label: string;
-  readonly status: "ok" | "degraded";
-  readonly error?: string;
-  readonly qpf24hIn: number | null;
-  readonly qpf48hIn: number | null;
-  readonly snow24hIn: number | null;
-  readonly snow48hIn: number | null;
-  readonly minTemp24hF: number | null;
-  readonly maxTemp24hF: number | null;
-  readonly maxGust24hMph: number | null;
-  readonly peakCape24hJKg: number | null;
-  readonly hourlyPrecipIn: readonly (number | null)[];
-  readonly hourlyTempF: readonly (number | null)[];
-}
-
-export interface PrimaryAtmosphereSeries {
-  readonly sourceModel: string;
-  readonly times: readonly string[];
-  readonly temp2mC: readonly (number | null)[];
-  readonly temp850C: readonly (number | null)[];
-  readonly freezingLevelM: readonly (number | null)[];
-  readonly precipMm: readonly (number | null)[];
-  readonly rainMm: readonly (number | null)[];
-  readonly showersMm: readonly (number | null)[];
-  readonly snowfallCm: readonly (number | null)[];
-  readonly pressureMslHpa: readonly (number | null)[];
-  readonly capeJKg: readonly (number | null)[];
-  readonly windGustsMph: readonly (number | null)[];
-}
 
 export interface MultiModelFetchResult {
   readonly times: readonly string[];
@@ -160,10 +129,9 @@ export async function fetchOpenMeteoModels(
   const primaryCandidates = new Map<string, PrimaryAtmosphereSeries>();
 
   settled.forEach((result, idx) => {
-    const spec = MULTI_MODELS[idx];
+    const spec = MULTI_MODELS[idx]!;
     if (result.status === "rejected") {
-      const errMsg =
-        result.reason instanceof Error ? result.reason.message : "unavailable";
+      const errMsg = result.reason instanceof Error ? result.reason.message : "unavailable";
       degradedSources.push(`${spec.label} (${errMsg})`);
       models.push({
         modelId: spec.id,
@@ -208,14 +176,11 @@ export async function fetchOpenMeteoModels(
       hourlyPrecipIn: (hourly.precipitation ?? [])
         .slice(startIdx, startIdx + 48)
         .map((v) => mmToIn(v)),
-      hourlyTempF: (hourly.temperature_2m ?? [])
-        .slice(startIdx, startIdx + 48)
-        .map((v) => cToF(v)),
+      hourlyTempF: (hourly.temperature_2m ?? []).slice(startIdx, startIdx + 48).map((v) => cToF(v)),
     });
 
     if (spec.supportsUpperAir) {
-      const sliceFromNow = <T,>(arr: readonly T[] | undefined): T[] =>
-        (arr ?? []).slice(startIdx);
+      const sliceFromNow = <T>(arr: readonly T[] | undefined): T[] => (arr ?? []).slice(startIdx);
       primaryCandidates.set(spec.id, {
         sourceModel: spec.label,
         times: sliceFromNow(hourly.time),

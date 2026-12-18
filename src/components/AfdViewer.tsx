@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { FileText } from "@/components/ui/Icons";
 import { InfoHint, Skeleton } from "@/components/ui/Primitives";
 import { formatClockTime } from "@/lib/types/dashboard";
-import type { ParsedAfd } from "@/services/afd-parser";
+import type { ParsedAfd } from "@/lib/types/weather";
 
 interface AfdViewerProps {
   readonly nwsOffice?: string;
@@ -23,8 +23,7 @@ interface VisibleTab {
 export function AfdViewer(props: AfdViewerProps) {
   const [selectedTab, setSelectedTab] = createSignal<AfdTab>("keyMessages");
   const [expanded, setExpanded] = createSignal(false);
-  const heading = () =>
-    props.nwsOffice ? `NWS ${props.nwsOffice} Discussion` : "NWS Discussion";
+  const heading = () => (props.nwsOffice ? `NWS ${props.nwsOffice} Discussion` : "NWS Discussion");
 
   const visibleTabs = createMemo<VisibleTab[]>(() => {
     const afd = props.afd;
@@ -80,9 +79,7 @@ export function AfdViewer(props: AfdViewerProps) {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <FileText class="h-4 w-4 text-sage-bright" />
-            <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-              {heading()}
-            </h2>
+            <h2 class="font-display text-lg font-semibold tracking-tight text-text">{heading()}</h2>
             <Show when={props.onExplain}>
               <InfoHint
                 label="What is an NWS Area Forecast Discussion?"
@@ -111,11 +108,12 @@ export function AfdViewer(props: AfdViewerProps) {
                     setSelectedTab(t.id);
                     setExpanded(false);
                   }}
-                  class={`min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
+                  class={[
+                    "min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1",
                     activeTab()?.id === t.id
                       ? "bg-sage-soft text-sage-bright"
-                      : "bg-surface-calm text-muted hover:text-text"
-                  }`}
+                      : "bg-surface-calm text-muted hover:text-text",
+                  ]}
                 >
                   {t.label}
                 </button>
@@ -125,13 +123,13 @@ export function AfdViewer(props: AfdViewerProps) {
         </Show>
 
         <div
-          class={`mt-3.5 text-[13px] leading-relaxed text-text-secondary ${
-            expanded() ? "" : "max-h-96 overflow-hidden"
-          } ${
+          class={[
+            "mt-3.5 text-[13px] leading-relaxed text-text-secondary",
+            !expanded() && "max-h-96 overflow-hidden",
             activeTab()?.id === "raw"
               ? "overflow-x-auto whitespace-pre-wrap font-mono text-xs"
-              : "whitespace-pre-line"
-          }`}
+              : "whitespace-pre-line",
+          ]}
         >
           {displayText()}
         </div>

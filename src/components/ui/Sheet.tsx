@@ -1,1 +1,1 @@
-export { Sheet, type SheetProps } from "@apadgett/design/solid";
+export { Sheet } from "@apadgett/design/solid";

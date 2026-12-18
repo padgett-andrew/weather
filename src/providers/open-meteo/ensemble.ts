@@ -1,14 +1,12 @@
 import { z } from "zod";
+import type { EnsembleMemberSeries } from "@/lib/types/weather";
 import { fetchJson } from "@/providers/http";
-import type { EnsembleMemberSeries } from "@/services/ensemble-stats";
 
-export const ENSEMBLE_MODELS = [
+const ENSEMBLE_MODELS = [
   { id: "gfs_seamless", label: "GEFS (NOAA)" },
   { id: "ecmwf_ifs025", label: "ECMWF ENS" },
   { id: "icon_seamless", label: "ICON ENS" },
 ] as const;
-
-export type EnsembleModelId = (typeof ENSEMBLE_MODELS)[number]["id"];
 
 const openMeteoEnsembleSchema = z.object({
   timezone: z.string().optional(),
@@ -46,8 +44,7 @@ export function parseOpenMeteoEnsemblePayload(
 
   const members: EnsembleMemberSeries[] = precipKeys.map((pKey) => {
     const suffix = pKey === "precipitation" ? "_control" : pKey.slice("precipitation".length);
-    const snowKey =
-      pKey === "precipitation" ? "snowfall" : `snowfall${suffix}`;
+    const snowKey = pKey === "precipitation" ? "snowfall" : `snowfall${suffix}`;
 
     const rawPrecip = Array.isArray(hourly[pKey]) ? hourly[pKey] : [];
     const rawSnow = Array.isArray(hourly[snowKey]) ? hourly[snowKey] : [];
@@ -104,7 +101,7 @@ export async function fetchOpenMeteoEnsembles(
   const members: EnsembleMemberSeries[] = [];
 
   results.forEach((result, idx) => {
-    const model = ENSEMBLE_MODELS[idx];
+    const model = ENSEMBLE_MODELS[idx]!;
     if (result.status === "fulfilled") {
       if (times.length === 0 && result.value.times.length > 0) {
         times = result.value.times;
@@ -113,7 +110,9 @@ export async function fetchOpenMeteoEnsembles(
       modelCounts[model.id] = result.value.members.length;
     } else {
       modelCounts[model.id] = 0;
-      degradedSources.push(`${model.label} (${result.reason instanceof Error ? result.reason.message : "unavailable"})`);
+      degradedSources.push(
+        `${model.label} (${result.reason instanceof Error ? result.reason.message : "unavailable"})`
+      );
     }
   });
 

@@ -2,7 +2,7 @@ import { createMemo, createSignal, Show } from "solid-js";
 import { WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { Layers } from "@/components/ui/Icons";
 import { InfoHint, SegmentedControl, Skeleton, useChartTheme } from "@/components/ui/Primitives";
-import { formatShortHour, type EnsembleApiResponse } from "@/lib/types/dashboard";
+import { type EnsembleApiResponse, formatShortHour } from "@/lib/types/dashboard";
 
 interface EnsembleChartProps {
   readonly ensemble: EnsembleApiResponse | null;
@@ -114,7 +114,8 @@ export function EnsembleChart(props: EnsembleChartProps) {
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                High <strong class="font-semibold text-amber-bright">{formatBandIn(b().p90)}</strong>
+                High{" "}
+                <strong class="font-semibold text-amber-bright">{formatBandIn(b().p90)}</strong>
               </span>
             </div>
           )}
@@ -122,9 +123,7 @@ export function EnsembleChart(props: EnsembleChartProps) {
 
         <Show
           when={!isDry72h()}
-          fallback={
-            <p class="text-sm text-muted">Dry across models over the next 72 hours.</p>
-          }
+          fallback={<p class="text-sm text-muted">Dry across models over the next 72 hours.</p>}
         >
           <div>
             <Show

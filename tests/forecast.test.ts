@@ -8,8 +8,8 @@ import {
   formatDayLabel,
   formatHourTick,
   formatLocalTimeHm,
-} from "@/services/forecast-utils";
-import { describeWmoCode } from "@/services/wmo-codes";
+} from "@/services/domain/forecast-utils";
+import { describeWmoCode } from "@/services/domain/wmo-codes";
 
 describe("WMO weather code mapping", () => {
   it("maps sunny, cloudy, rain, snow, and storm codes accurately", () => {
@@ -93,9 +93,7 @@ describe("/api/weather/forecast route handler", () => {
   });
 
   it("rejects invalid days or coordinates with 400", async () => {
-    const badDays = await getForecast(
-      new Request("http://localhost/api/weather/forecast?days=15")
-    );
+    const badDays = await getForecast(new Request("http://localhost/api/weather/forecast?days=15"));
     expect(badDays.status).toBe(400);
 
     const badCoords = await getForecast(
@@ -147,9 +145,7 @@ describe("/api/weather/forecast route handler", () => {
       )
     );
 
-    const res = await getForecast(
-      new Request("http://localhost/api/weather/forecast?days=10")
-    );
+    const res = await getForecast(new Request("http://localhost/api/weather/forecast?days=10"));
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=900");
 
@@ -168,15 +164,15 @@ describe("/api/weather/forecast route handler", () => {
 
     expect(data.degradedSources).toEqual([]);
     expect(data.daily).toHaveLength(2);
-    expect(data.daily[0].tempMaxF).toBe(41);
-    expect(data.daily[0].tempMinF).toBe(28.4);
-    expect(data.daily[0].cloudCoverMeanPct).toBe(30);
+    expect(data.daily[0]?.tempMaxF).toBe(41);
+    expect(data.daily[0]?.tempMinF).toBe(28.4);
+    expect(data.daily[0]?.cloudCoverMeanPct).toBe(30);
     // Null must stay null, never coerced to 0
-    expect(data.daily[1].tempMaxF).toBeNull();
-    expect(data.daily[1].precipSumIn).toBe(0.2);
-    expect(data.daily[1].snowfallSumIn).toBe(2);
+    expect(data.daily[1]?.tempMaxF).toBeNull();
+    expect(data.daily[1]?.precipSumIn).toBe(0.2);
+    expect(data.daily[1]?.snowfallSumIn).toBe(2);
     expect(data.hourly).toHaveLength(3);
-    expect(data.hourly[2].precipIn).toBe(0.1);
+    expect(data.hourly[2]?.precipIn).toBe(0.1);
   });
 
   it("degrades gracefully when Open-Meteo returns 503", async () => {
@@ -184,9 +180,7 @@ describe("/api/weather/forecast route handler", () => {
       new Response("Service Unavailable", { status: 503 })
     );
 
-    const res = await getForecast(
-      new Request("http://localhost/api/weather/forecast")
-    );
+    const res = await getForecast(new Request("http://localhost/api/weather/forecast"));
     expect(res.status).toBe(200);
     const data = (await res.json()) as {
       daily: unknown[];

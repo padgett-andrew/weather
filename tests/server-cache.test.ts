@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ServerCache, clearAllServerCaches } from "@/services/server-cache";
+import { clearAllServerCaches, ServerCache } from "@/services/application/server-cache";
 
 describe("ServerCache", () => {
   afterEach(() => {
@@ -50,14 +50,10 @@ describe("ServerCache", () => {
     const cache = new ServerCache<string>({ bypassInTest: false });
     let calls = 0;
 
-    await cache.getOrFetch(
-      "swr-key",
-      { ttlMs: 10_000, swrMs: 20_000 },
-      async () => {
-        calls += 1;
-        return "initial";
-      }
-    );
+    await cache.getOrFetch("swr-key", { ttlMs: 10_000, swrMs: 20_000 }, async () => {
+      calls += 1;
+      return "initial";
+    });
 
     // Move into SWR window (after 10s fresh TTL, before 30s stale ceiling)
     vi.advanceTimersByTime(15_000);
@@ -159,11 +155,7 @@ describe("ServerCache", () => {
     expect(cache.byteSize).toBe(6);
 
     // Oversized item (> maxBytes) should not be stored or evict existing items
-    const huge = await cache.getOrFetch(
-      "huge",
-      { ttlMs: 60_000 },
-      async () => new Uint8Array(20)
-    );
+    const huge = await cache.getOrFetch("huge", { ttlMs: 60_000 }, async () => new Uint8Array(20));
     expect(huge.cacheStatus).toBe("MISS");
     expect(cache.size).toBe(1);
     expect(cache.byteSize).toBe(6);
@@ -192,14 +184,10 @@ describe("ServerCache", () => {
     ).rejects.toThrow("boom");
     expect(cache.size).toBe(0);
 
-    const recovered = await cache.getOrFetch(
-      "err-key",
-      { ttlMs: 60_000 },
-      async () => {
-        calls += 1;
-        return { ok: true };
-      }
-    );
+    const recovered = await cache.getOrFetch("err-key", { ttlMs: 60_000 }, async () => {
+      calls += 1;
+      return { ok: true };
+    });
     expect(recovered).toEqual({ value: { ok: true }, cacheStatus: "MISS" });
     expect(cache.size).toBe(1);
     expect(calls).toBe(3);

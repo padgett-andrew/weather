@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { For } from "solid-js";
-import { CloudSun, FileText, Layers, Radar, type IconProps } from "@/components/ui/Icons";
+import { CloudSun, FileText, type IconProps, Layers, Radar } from "@/components/ui/Icons";
 import type { WeatherTab } from "./AppHeader";
 
 interface MobileBottomNavProps {
@@ -36,9 +36,10 @@ export function MobileBottomNav(props: MobileBottomNavProps) {
                 type="button"
                 aria-current={active() ? "page" : undefined}
                 onClick={() => props.onSelectTab(item.id)}
-                class={`flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl py-2 text-[11px] font-medium transition-colors ${
-                  active() ? "bg-accent-soft text-accent-bright" : "text-muted hover:text-text"
-                }`}
+                class={[
+                  "flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl py-2 text-[11px] font-medium transition-colors",
+                  active() ? "bg-accent-soft text-accent-bright" : "text-muted hover:text-text",
+                ]}
               >
                 <Icon class="h-4 w-4" />
                 <span>{item.label}</span>

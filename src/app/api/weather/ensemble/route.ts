@@ -1,12 +1,12 @@
 import { parseLocationQuery } from "@/lib/config/query-coords";
 import { fetchOpenMeteoEnsembles } from "@/providers/open-meteo/ensemble";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/application/server-cache";
 import {
   computeHourlyEnsemble,
   sliceEnsembleMembers,
   summarizeEnsembleWindow,
-} from "@/services/ensemble-stats";
-import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
-import { findCurrentHourIndex } from "@/services/time-window";
+} from "@/services/domain/ensemble-stats";
+import { findCurrentHourIndex } from "@/services/domain/time-window";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
@@ -24,12 +24,7 @@ export async function GET(request: Request) {
       waitUntil: getRequestWaitUntil(request),
     },
     async () => {
-      const raw = await fetchOpenMeteoEnsembles(
-        coords.lat,
-        coords.lon,
-        coords.timezone,
-        4
-      );
+      const raw = await fetchOpenMeteoEnsembles(coords.lat, coords.lon, coords.timezone, 4);
 
       const startIdx = findCurrentHourIndex(raw.times, {
         timezone: coords.timezone,

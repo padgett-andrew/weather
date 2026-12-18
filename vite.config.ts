@@ -9,11 +9,7 @@ export default defineConfig(({ mode }) => {
   const isTest = mode === "test" || Boolean(process.env.VITEST);
 
   return {
-    plugins: [
-      ...(!isTest ? [cloudflare()] : []),
-      tailwindcss(),
-      solid(),
-    ],
+    plugins: [...(!isTest ? [cloudflare()] : []), tailwindcss(), solid()],
     resolve: {
       alias: {
         "@": path.resolve(import.meta.dirname, "./src"),

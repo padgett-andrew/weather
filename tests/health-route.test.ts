@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GET, dynamic } from "@/app/api/health/route";
+import { dynamic, GET } from "@/app/api/health/route";
 
 describe("/api/health route", () => {
   afterEach(() => {

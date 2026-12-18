@@ -1,11 +1,8 @@
 import { z } from "zod";
 import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
+import type { DailyClimateNormalsAndRecords } from "@/lib/types/weather";
 import { ProviderError } from "@/providers/http";
-import {
-  extractDailyRecords,
-  parseAcisNumber,
-  type DailyClimateNormalsAndRecords,
-} from "@/services/climate-context";
+import { extractDailyRecords, parseAcisNumber } from "@/services/domain/climate-context";
 
 const ACIS_STNDATA_URL = "https://data.rcc-acis.org/StnData";
 const ACIS_STNMETA_URL = "https://data.rcc-acis.org/StnMeta";
@@ -117,8 +114,9 @@ async function resolveAcisStationId(
     const list = metaRes.meta ?? [];
     for (const st of list) {
       const thr = st.sids?.find((s) => s.endsWith(" 9") || s.includes("thr"));
-      if (thr) {
-        return { sid: thr.split(" ")[0], fallbackName: st.name ?? thr };
+      const sid = thr?.split(" ")[0];
+      if (thr && sid) {
+        return { sid, fallbackName: st.name ?? thr };
       }
     }
     if (primaryStationId) {
@@ -138,13 +136,7 @@ async function resolveAcisStationId(
 }
 
 export async function fetchDailyClimateForLocation(
-  options: {
-    lat?: number;
-    lon?: number;
-    timezone?: string;
-    stationId?: string;
-    now?: Date;
-  } = {}
+  options: { lat?: number; lon?: number; timezone?: string; stationId?: string; now?: Date } = {}
 ): Promise<{
   climate: DailyClimateNormalsAndRecords;
   degradedSources: string[];
@@ -155,10 +147,7 @@ export async function fetchDailyClimateForLocation(
   const lon = options.lon ?? MINNEAPOLIS_LOCATION.lon;
   const timezone = options.timezone ?? MINNEAPOLIS_LOCATION.timezone;
   const fetchedAt = now.toISOString();
-  const { isoDate, monthDay, year, dateLabel } = getLocalDateForTimezone(
-    timezone,
-    now
-  );
+  const { isoDate, monthDay, year, dateLabel } = getLocalDateForTimezone(timezone, now);
   const degradedSources: string[] = [];
 
   const resolved = await resolveAcisStationId(lat, lon, options.stationId);
@@ -236,11 +225,7 @@ export async function fetchDailyClimateForLocation(
   let recordLowYear: number | null = null;
   let periodStartYear: number | null = null;
 
-  if (
-    recordsRes.status === "fulfilled" &&
-    !recordsRes.value.error &&
-    recordsRes.value.data
-  ) {
+  if (recordsRes.status === "fulfilled" && !recordsRes.value.error && recordsRes.value.data) {
     const rec = extractDailyRecords(recordsRes.value.data);
     recordHighF = rec.recordHighF;
     recordHighYear = rec.recordHighYear;

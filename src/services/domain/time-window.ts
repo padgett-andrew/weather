@@ -17,7 +17,7 @@ const HOUR_PREFIX_RE = /^(\d{4}-\d{2}-\d{2}T\d{2})/;
  * Formats a Date as a local wall-clock hour key (`"YYYY-MM-DDTHH:00"`) in the
  * specified IANA timezone, falling back to UTC if the timezone is omitted or invalid.
  */
-export function formatLocalHourKey(timezone?: string, now: Date = new Date()): string {
+function formatLocalHourKey(timezone?: string, now: Date = new Date()): string {
   const tz = timezone?.trim();
   if (tz) {
     try {
@@ -30,8 +30,7 @@ export function formatLocalHourKey(timezone?: string, now: Date = new Date()): s
         hourCycle: "h23",
       }).formatToParts(now);
 
-      const get = (type: Intl.DateTimeFormatPartTypes) =>
-        parts.find((p) => p.type === type)?.value;
+      const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value;
       const year = get("year");
       const month = get("month");
       const day = get("day");

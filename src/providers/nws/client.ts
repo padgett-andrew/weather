@@ -1,9 +1,9 @@
 import { z } from "zod";
 import type { MetroStation } from "@/lib/config/locations";
+import type { ActiveAlert, ParsedAfd, StationObservation } from "@/lib/types/weather";
 import { fetchJson, getNwsUserAgent } from "@/providers/http";
-import { parseAfd, type ParsedAfd } from "@/services/afd-parser";
-import type { StationObservation } from "@/services/metro-spread";
-import { cToF, kmhToMph, msToMph, paToHpa, round } from "@/services/units";
+import { parseAfd } from "@/services/domain/afd-parser";
+import { cToF, kmhToMph, msToMph, paToHpa, round } from "@/services/domain/units";
 
 const quantitySchema = z
   .object({
@@ -65,22 +65,7 @@ const nwsProductDetailSchema = z.object({
   productText: z.string(),
 });
 
-export interface ActiveAlert {
-  readonly id: string;
-  readonly event: string;
-  readonly severity: string;
-  readonly headline: string | null;
-  readonly description: string | null;
-  readonly instruction: string | null;
-  readonly onset: string | null;
-  readonly expires: string | null;
-  readonly senderName: string | null;
-  readonly geometry: unknown | null;
-}
-
-function nwsWindToMph(
-  q: { value?: number | null; unitCode?: string } | undefined
-): number | null {
+function nwsWindToMph(q: { value?: number | null; unitCode?: string } | undefined): number | null {
   const val = q?.value;
   if (val === null || val === undefined || Number.isNaN(val)) return null;
   if (q?.unitCode?.includes("m_s-1")) return msToMph(val);
@@ -94,9 +79,7 @@ function nwsHeaders(): Record<string, string> {
   };
 }
 
-export async function fetchMetroObservations(
-  stations: readonly MetroStation[]
-): Promise<{
+export async function fetchMetroObservations(stations: readonly MetroStation[]): Promise<{
   observations: StationObservation[];
   degradedSources: string[];
 }> {
@@ -111,8 +94,7 @@ export async function fetchMetroObservations(
       });
       const { properties: p } = nwsObservationSchema.parse(raw);
 
-      const pressurePa =
-        p.seaLevelPressure?.value ?? p.barometricPressure?.value ?? null;
+      const pressurePa = p.seaLevelPressure?.value ?? p.barometricPressure?.value ?? null;
       const visM = p.visibility?.value ?? null;
 
       const obs: StationObservation = {
@@ -125,12 +107,9 @@ export async function fetchMetroObservations(
         windMph: nwsWindToMph(p.windSpeed),
         windGustMph: nwsWindToMph(p.windGust),
         windDirDeg:
-          typeof p.windDirection?.value === "number"
-            ? Math.round(p.windDirection.value)
-            : null,
+          typeof p.windDirection?.value === "number" ? Math.round(p.windDirection.value) : null,
         pressureHpa: paToHpa(pressurePa),
-        visibilityMi:
-          typeof visM === "number" ? round(visM / 1609.344, 1) : null,
+        visibilityMi: typeof visM === "number" ? round(visM / 1609.344, 1) : null,
         textDescription: p.textDescription?.trim() || null,
         status: "ok",
       };
@@ -139,10 +118,9 @@ export async function fetchMetroObservations(
   );
 
   const observations: StationObservation[] = settled.map((result, idx) => {
-    const station = stations[idx];
+    const station = stations[idx]!;
     if (result.status === "fulfilled") return result.value;
-    const errMsg =
-      result.reason instanceof Error ? result.reason.message : "unavailable";
+    const errMsg = result.reason instanceof Error ? result.reason.message : "unavailable";
     degradedSources.push(`NWS ${station.id} (${errMsg})`);
     return {
       stationId: station.id,
@@ -165,10 +143,7 @@ export async function fetchMetroObservations(
   return { observations, degradedSources };
 }
 
-export async function fetchActiveAlerts(
-  lat: number,
-  lon: number
-): Promise<ActiveAlert[]> {
+export async function fetchActiveAlerts(lat: number, lon: number): Promise<ActiveAlert[]> {
   const url = `https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`;
   const raw = await fetchJson("nws:alerts", url, {
     timeoutMs: 7000,

@@ -1,9 +1,9 @@
-import type { ParentProps } from "solid-js";
 import {
   ThemeProvider as DesignThemeProvider,
-  useTheme as useDesignTheme,
   type ResolvedTheme,
+  useTheme as useDesignTheme,
 } from "@apadgett/design/solid";
+import type { ParentProps } from "solid-js";
 
 export type ThemePreference = "dark" | "light" | "auto";
 export type { ResolvedTheme };

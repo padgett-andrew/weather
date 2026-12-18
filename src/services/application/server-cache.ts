@@ -1,4 +1,4 @@
-export type CacheStatus = "HIT" | "MISS" | "STALE" | "BYPASS";
+type CacheStatus = "HIT" | "MISS" | "STALE" | "BYPASS";
 export type WaitUntilFn = (promise: Promise<unknown>) => void;
 
 export interface EdgeCacheLike {
@@ -46,10 +46,7 @@ const EDGE_STALE_HEADER = "X-Cache-Stale-Until";
 const registeredCaches = new Set<{ clear(): void }>();
 const requestWaitUntilMap = new WeakMap<Request, WaitUntilFn>();
 
-export function attachRequestWaitUntil(
-  request: Request,
-  waitUntil: WaitUntilFn
-): void {
+export function attachRequestWaitUntil(request: Request, waitUntil: WaitUntilFn): void {
   requestWaitUntilMap.set(request, waitUntil);
 }
 
@@ -71,10 +68,9 @@ function getDefaultEdgeCache(): EdgeCacheLike | null {
 }
 
 function buildEdgeCacheRequest(namespace: string, key: string): Request {
-  return new Request(
-    `https://cache.weather.internal/${namespace}/${encodeURIComponent(key)}`,
-    { method: "GET" }
-  );
+  return new Request(`https://cache.weather.internal/${namespace}/${encodeURIComponent(key)}`, {
+    method: "GET",
+  });
 }
 
 export class ServerCache<T = unknown> {
@@ -91,8 +87,7 @@ export class ServerCache<T = unknown> {
 
   constructor(options: ServerCacheOptions<T> = {}) {
     this.maxEntries = Math.max(1, options.maxEntries ?? 250);
-    this.maxBytes =
-      options.maxBytes !== undefined ? Math.max(1, options.maxBytes) : undefined;
+    this.maxBytes = options.maxBytes !== undefined ? Math.max(1, options.maxBytes) : undefined;
     this.sizeOf = options.sizeOf;
     this.bypassInTest = options.bypassInTest ?? true;
     this.edgeCodec = options.edgeCodec;
@@ -338,7 +333,7 @@ const tileEdgeCodec: EdgeCodec<CachedTile> = {
   }),
 };
 
-export const jsonRouteCache = new ServerCache<unknown>({
+const jsonRouteCache = new ServerCache<unknown>({
   maxEntries: 250,
   edgeCodec: jsonEdgeCodec,
 });
@@ -361,9 +356,7 @@ export async function withJsonRouteCache<T>(
       ttlMs: options.ttlMs,
       swrMs: options.swrMs,
       waitUntil: options.waitUntil,
-      shouldCache: options.shouldCache
-        ? (value) => options.shouldCache!(value as T)
-        : undefined,
+      shouldCache: options.shouldCache ? (value) => options.shouldCache!(value as T) : undefined,
     },
     fetcher
   );

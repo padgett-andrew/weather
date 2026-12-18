@@ -1,26 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { buildPercentileBand, type WindowAgreementSummary } from "@/services/ensemble-stats";
-import { classifyPressureTrend, deconstructPop } from "@/services/pop-deconstruct";
+import type { LocationConfig } from "@/lib/config/locations";
+import type { WindowAgreementSummary } from "@/lib/types/weather";
+import { buildMeteorologicalSnapshot } from "@/services/domain/ai-context";
+import { buildPercentileBand } from "@/services/domain/ensemble-stats";
+import { classifyPressureTrend, deconstructPop } from "@/services/domain/pop-deconstruct";
 
 function makeWindow(
-  agreementPct: number,
+  agreementPct: number | null,
   condMedianIn: number,
   condP90In: number
 ): WindowAgreementSummary {
+  const wet = agreementPct ?? 0;
   return {
     hours: 24,
     totalMembers: 100,
-    validMembers: 100,
-    wetMembers: agreementPct,
+    validMembers: agreementPct === null ? 0 : 100,
+    wetMembers: wet,
     agreementPct,
-    qpfIn: buildPercentileBand([0, 0, condMedianIn]),
+    qpfIn: buildPercentileBand(agreementPct === null ? [] : [0, 0, condMedianIn]),
     conditionalQpfIn: {
       p10: condMedianIn * 0.5,
       p50: condMedianIn,
       p90: condP90In,
       min: condMedianIn * 0.4,
       max: condP90In * 1.1,
-      validMembers: agreementPct,
+      validMembers: wet,
     },
     snowIn: buildPercentileBand([0]),
     conditionalSnowIn: buildPercentileBand([]),
@@ -64,24 +68,105 @@ describe("PoP deconstruction", () => {
   it("classifies steady and unknown pressure trends safely", () => {
     expect(classifyPressureTrend([null, null]).label).toBe("unknown");
     expect(
-      classifyPressureTrend([1018, 1018.2, 1018.1, 1018.3, 1018.2, 1018.4, 1018.5])
-        .label
+      classifyPressureTrend([1018, 1018.2, 1018.1, 1018.3, 1018.2, 1018.4, 1018.5]).label
     ).toBe("steady");
   });
 
-  it("suppresses redundant detail copy on dry high-confidence days", () => {
-    for (const agreement of [0, 10]) {
+  it("keeps regime='dry' across 0–14% (including capped-CAPE dry days), switches at 15%, and preserves null vs 0", () => {
+    for (const agreement of [0, 10, 12, 14]) {
       const res = deconstructPop({
         window24h: makeWindow(agreement, 0, 0),
-        rainMm: [0, 0, 0],
-        showersMm: [0, 0, 0],
-        capeJKg: [0, 0, 0],
-        pressureMslHpa: [1020, 1020, 1020, 1020, 1020, 1020, 1020],
+        rainMm: [0, 0],
+        showersMm: [0, 0],
+        capeJKg: agreement === 12 ? [1200, 1400] : [0, 0],
+        pressureMslHpa: [1018, 1018, 1018, 1018, 1018, 1018, 1018],
       });
-      expect(res.storyType).toBe("dry-high-confidence");
-      expect(res.headline).toBe("Dry next 24 hours");
-      expect(res.detail).toBe("");
+      expect([res.storyType, res.headline, res.detail, res.regime]).toEqual([
+        "dry-high-confidence",
+        "Dry next 24 hours",
+        "",
+        "dry",
+      ]);
     }
+
+    const denver: LocationConfig = {
+      id: "denver-co",
+      name: "Denver",
+      state: "CO",
+      lat: 39.7392,
+      lon: -104.9903,
+      timezone: "America/Denver",
+      nwsOffice: "BOU",
+      nwsGridX: 62,
+      nwsGridY: 60,
+      nexradSite: "KFTG",
+      stations: [{ id: "KDEN", name: "Denver Intl", lat: 39.86, lon: -104.67, role: "primary" }],
+    };
+    const w12 = makeWindow(12, 0, 0);
+    const iso = "2026-12-17T12:00:00Z";
+    const snap = buildMeteorologicalSnapshot({
+      location: denver,
+      observations: null,
+      ensemble: {
+        lat: denver.lat,
+        lon: denver.lon,
+        timezone: denver.timezone,
+        totalMembers: 100,
+        modelCounts: { gfs_seamless: 30, ecmwf_ifs025: 50, icon_seamless: 20 },
+        windows: { h24: w12, h48: w12, h72: w12 },
+        hourly: [],
+        degradedSources: [],
+        fetchedAt: iso,
+      },
+      models: {
+        lat: denver.lat,
+        lon: denver.lon,
+        timezone: denver.timezone,
+        times: [],
+        models: [],
+        winter: null,
+        degradedSources: [],
+        fetchedAt: iso,
+        primarySeries: {
+          sourceModel: "NBM",
+          times: ["2026-12-17T12:00", "2026-12-17T13:00"],
+          temp2mC: [28, 30],
+          temp850C: [18, 19],
+          freezingLevelM: [4500, 4600],
+          precipMm: [0, 0],
+          rainMm: [0, 0],
+          showersMm: [0, 0],
+          snowfallCm: [0, 0],
+          capeJKg: [1200, 1400],
+          pressureMslHpa: [1015, 1015],
+          windGustsMph: [10, 12],
+        },
+      },
+      afd: null,
+      convective: null,
+      degradedSources: [],
+    });
+    expect(snap).toContain("Dry next 24 hours | Regime: dry");
+    expect(snap).not.toContain("Dry next 24 hours | Regime: stratiform-synoptic");
+    expect(snap).not.toContain("Dry next 24 hours | Regime: organized-convective");
+
+    const at15 = deconstructPop({
+      window24h: makeWindow(15, 0.08, 0.12),
+      rainMm: [1, 1],
+      showersMm: [0, 0],
+      capeJKg: [0, 0],
+      pressureMslHpa: [1016, 1016, 1016, 1016, 1016, 1016, 1016],
+    });
+    expect([at15.storyType, at15.regime]).toEqual(["light-scattered-cells", "stratiform-synoptic"]);
+
+    const unknown = deconstructPop({
+      window24h: makeWindow(null, 0, 0),
+      rainMm: [],
+      showersMm: [],
+      capeJKg: [],
+      pressureMslHpa: [],
+    });
+    expect([unknown.storyType, unknown.headline]).toEqual(["uncertain", "Outlook unavailable"]);
   });
 
   it("folds precipitation regime into plain-English headlines without 'precip' jargon", () => {

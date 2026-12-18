@@ -20,9 +20,7 @@ export interface ThermalBarGeometry {
   readonly gradientCss: string;
 }
 
-export function computeThermalBounds(
-  days: readonly DailyRangeInput[]
-): ThermalBounds {
+export function computeThermalBounds(days: readonly DailyRangeInput[]): ThermalBounds {
   let minVal = Infinity;
   let maxVal = -Infinity;
 
@@ -45,7 +43,7 @@ export function computeThermalBounds(
 /**
  * Maps a temperature in °F to a perceptually calibrated thermal hex color.
  */
-export function tempFToColor(tempF: number): string {
+function tempFToColor(tempF: number): string {
   if (tempF <= 5) return "#6366f1"; // Arctic indigo
   if (tempF <= 20) return "#3b82f6"; // Deep cold blue
   if (tempF <= 32) return "#38bdf8"; // Freezing sky
@@ -103,11 +101,7 @@ export function computeCurrentTempDotPct(
   currentTempF: number | null,
   bounds: ThermalBounds
 ): number | null {
-  if (
-    currentTempF === null ||
-    bounds.globalMinF === null ||
-    bounds.globalMaxF === null
-  ) {
+  if (currentTempF === null || bounds.globalMinF === null || bounds.globalMaxF === null) {
     return null;
   }
   const span = Math.max(bounds.globalMaxF - bounds.globalMinF, 1);
@@ -134,9 +128,9 @@ export function degToCompass16(deg: number | null | undefined): string {
     "WNW",
     "NW",
     "NNW",
-  ];
+  ] as const;
   const norm = ((deg % 360) + 360) % 360;
-  return dirs[Math.round(norm / 22.5) % 16];
+  return dirs[Math.round(norm / 22.5) % 16] ?? "—";
 }
 
 export function formatDayLabel(
@@ -169,10 +163,7 @@ export function formatDayLabel(
   return {
     weekday: index === 0 ? "Today" : shortWeekday,
     monthDay: `${monthShort} ${day}`,
-    fullDate:
-      index === 0
-        ? `Today, ${monthShort} ${day}`
-        : `${longWeekday}, ${monthShort} ${day}`,
+    fullDate: index === 0 ? `Today, ${monthShort} ${day}` : `${longWeekday}, ${monthShort} ${day}`,
   };
 }
 
@@ -187,10 +178,7 @@ export function formatLocalTimeHm(isoLocal: string | null | undefined): string {
   return `${h12}:${min} ${ampm}`;
 }
 
-export function formatHourTick(
-  isoLocal: string,
-  includeDate: boolean
-): string {
+export function formatHourTick(isoLocal: string, includeDate: boolean): string {
   const match = isoLocal.match(/(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
   if (!match) return isoLocal;
   const month = Number(match[2]);

@@ -11,16 +11,14 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
   });
 
   it("rejects out-of-bounds zoom, tile coordinates, and invalid retina params", async () => {
-    const badZoom = await GET(
-      new Request("http://localhost/api/tiles/basemap/22/0/0"),
-      { params: Promise.resolve({ z: "22", x: "0", y: "0" }) }
-    );
+    const badZoom = await GET(new Request("http://localhost/api/tiles/basemap/22/0/0"), {
+      params: Promise.resolve({ z: "22", x: "0", y: "0" }),
+    });
     expect(badZoom.status).toBe(400);
 
-    const outOfBounds = await GET(
-      new Request("http://localhost/api/tiles/basemap/2/99/0"),
-      { params: Promise.resolve({ z: "2", x: "99", y: "0" }) }
-    );
+    const outOfBounds = await GET(new Request("http://localhost/api/tiles/basemap/2/99/0"), {
+      params: Promise.resolve({ z: "2", x: "99", y: "0" }),
+    });
     expect(outOfBounds.status).toBe(400);
 
     const badRetina = await GET(
@@ -56,7 +54,7 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
     expect(res.headers.get("Content-Type")).toBe("image/png");
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=604800");
 
-    const calledUrl = String(fetchSpy.mock.calls[0][0]);
+    const calledUrl = String(fetchSpy.mock.calls[0]?.[0]);
     expect(calledUrl).toContain("basemaps.cartocdn.com/light_all/8/61/91@2x.png");
     expect(calledUrl).toContain("key=test-secret-key");
   });
@@ -81,8 +79,8 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
     expect(res.headers.get("Content-Type")).toBe("image/png");
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=604800");
 
-    const calledUrl = String(fetchSpy.mock.calls[0][0]);
-    const calledInit = fetchSpy.mock.calls[0][1] as RequestInit;
+    const calledUrl = String(fetchSpy.mock.calls[0]?.[0]);
+    const calledInit = fetchSpy.mock.calls[0]?.[1] as RequestInit;
     expect(calledUrl).toContain("basemaps.cartocdn.com/dark_all/8/61/91@2x.png");
     expect(calledUrl).toContain("key=test-secret-key");
     expect((calledInit.headers as Record<string, string>).Referer).toBe(
@@ -99,10 +97,9 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
       })
     );
 
-    const res = await GET(
-      new Request("http://localhost/api/tiles/basemap/8/61/91"),
-      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
-    );
+    const res = await GET(new Request("http://localhost/api/tiles/basemap/8/61/91"), {
+      params: Promise.resolve({ z: "8", x: "61", y: "91" }),
+    });
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/png");
@@ -110,7 +107,7 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
     expect(res.headers.get("Cache-Control")).not.toContain("no-store");
     expect(res.headers.get("X-Cache")).toBe("BYPASS");
 
-    const calledUrl = String(fetchSpy.mock.calls[0][0]);
+    const calledUrl = String(fetchSpy.mock.calls[0]?.[0]);
     expect(calledUrl).toContain("basemaps.cartocdn.com/dark_all/8/61/91.png");
     expect(calledUrl).not.toContain("key=");
   });

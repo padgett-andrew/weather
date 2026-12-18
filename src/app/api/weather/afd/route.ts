@@ -1,6 +1,6 @@
 import { MINNEAPOLIS_LOCATION, nwsOfficeSchema } from "@/lib/config/locations";
 import { fetchLatestAfd } from "@/providers/nws/client";
-import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/application/server-cache";
 
 export async function GET(request: Request) {
   let office = MINNEAPOLIS_LOCATION.nwsOffice;

@@ -1,22 +1,4 @@
-export interface AfdSection {
-  readonly key: string;
-  readonly title: string;
-  readonly body: string;
-}
-
-export interface ParsedAfd {
-  readonly productId: string;
-  readonly issuingOffice: string;
-  readonly issuedAt: string | null;
-  readonly keyMessages: string | null;
-  readonly shortTerm: string | null;
-  readonly longTerm: string | null;
-  readonly discussion: string | null;
-  readonly aviation: string | null;
-  readonly forecaster: string | null;
-  readonly sections: readonly AfdSection[];
-  readonly rawText: string;
-}
+import type { AfdSection, ParsedAfd } from "@/lib/types/weather";
 
 const SECTION_HEADER_REGEX = /^\.([A-Z][A-Z0-9 /&-]{1,40})\.\.\./gm;
 
@@ -40,14 +22,11 @@ function cleanNwsParagraphs(text: string): string {
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed) continue;
-        if (
-          /^[-*•]\s/.test(trimmed) ||
-          out.length === 0 ||
-          /^[-*•]\s/.test(out[out.length - 1])
-        ) {
+        const prev = out[out.length - 1];
+        if (/^[-*•]\s/.test(trimmed) || prev === undefined || /^[-*•]\s/.test(prev)) {
           out.push(trimmed);
         } else {
-          out[out.length - 1] = `${out[out.length - 1]} ${trimmed}`;
+          out[out.length - 1] = `${prev} ${trimmed}`;
         }
       }
       return out.join("\n");
@@ -77,12 +56,12 @@ export function parseAfd(
   const sections: AfdSection[] = [];
   for (let i = 0; i < matches.length; i++) {
     const match = matches[i];
-    const title = match[1].trim();
+    const headerGroup = match?.[1];
+    if (!match || !headerGroup) continue;
+    const title = headerGroup.trim();
     const startIdx = (match.index ?? 0) + match[0].length;
-    const endIdx =
-      i + 1 < matches.length
-        ? (matches[i + 1].index ?? normalized.length)
-        : normalized.length;
+    const nextMatch = matches[i + 1];
+    const endIdx = nextMatch ? (nextMatch.index ?? normalized.length) : normalized.length;
 
     const rawBody = normalized.slice(startIdx, endIdx).split(/\n\$\$/)[0] ?? "";
     const body = cleanNwsParagraphs(rawBody);
@@ -96,16 +75,12 @@ export function parseAfd(
   }
 
   const findSection = (predicates: readonly string[]): string | null => {
-    const found = sections.find((s) =>
-      predicates.some((p) => s.key.includes(p))
-    );
+    const found = sections.find((s) => predicates.some((p) => s.key.includes(p)));
     return found ? found.body : null;
   };
 
   // Forecaster signature typically appears near the end after $$ (e.g., "DISCUSSION...BPH")
-  const sigMatch = normalized.match(
-    /(?:DISCUSSION|SHORT TERM|LONG TERM)\.\.\.([A-Z0-9/]{2,12})/i
-  );
+  const sigMatch = normalized.match(/(?:DISCUSSION|SHORT TERM|LONG TERM)\.\.\.([A-Z0-9/]{2,12})/i);
 
   return {
     productId: meta.productId,
@@ -116,7 +91,7 @@ export function parseAfd(
     longTerm: findSection(["long_term", "extended"]),
     discussion: findSection(["discussion", "synopsis"]),
     aviation: findSection(["aviation"]),
-    forecaster: sigMatch ? sigMatch[1].toUpperCase() : null,
+    forecaster: sigMatch?.[1] ? sigMatch[1].toUpperCase() : null,
     sections,
     rawText: normalized,
   };

@@ -1,7 +1,13 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { WeatherSvgChart, type ChartSeries } from "@/components/charts/SvgCharts";
+import { type ChartSeries, WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { GitCompare } from "@/components/ui/Icons";
-import { Badge, InfoHint, SegmentedControl, Skeleton, useChartTheme } from "@/components/ui/Primitives";
+import {
+  Badge,
+  InfoHint,
+  SegmentedControl,
+  Skeleton,
+  useChartTheme,
+} from "@/components/ui/Primitives";
 import { formatShortHour, type ModelsApiResponse } from "@/lib/types/dashboard";
 
 interface ModelComparisonProps {
@@ -31,9 +37,7 @@ export function buildModelComparisonChartData(
     strokeWidth: 1.9,
     unit: chartVar === "temp" ? "°" : '"',
     values: modelsData.times.map((_, idx) =>
-      chartVar === "temp"
-        ? (m.hourlyTempF[idx] ?? null)
-        : (m.hourlyPrecipIn[idx] ?? null)
+      chartVar === "temp" ? (m.hourlyTempF[idx] ?? null) : (m.hourlyPrecipIn[idx] ?? null)
     ),
   }));
   return { labels, series };
@@ -82,9 +86,7 @@ export function ModelComparison(props: ModelComparisonProps) {
             <Skeleton class="h-9 w-36 rounded-full" />
           </div>
           <div class="space-y-2">
-            <For each={[0, 1, 2, 3, 4]}>
-              {() => <Skeleton class="h-10 w-full rounded-xl" />}
-            </For>
+            <For each={[0, 1, 2, 3, 4]}>{() => <Skeleton class="h-10 w-full rounded-xl" />}</For>
           </div>
           <Skeleton class="h-56 w-full rounded-2xl" />
         </section>
@@ -199,9 +201,7 @@ export function ModelComparison(props: ModelComparisonProps) {
                           </Show>
                         </span>
                       </td>
-                      <td class="px-2 py-2.5 text-right text-text">
-                        {formatModelQpf(m.qpf24hIn)}
-                      </td>
+                      <td class="px-2 py-2.5 text-right text-text">{formatModelQpf(m.qpf24hIn)}</td>
                       <td class="px-2 py-2.5 text-right text-text-secondary">
                         {formatModelQpf(m.qpf48hIn)}
                       </td>

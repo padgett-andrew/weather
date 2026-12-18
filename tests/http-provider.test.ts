@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ProviderError, fetchJson, getNwsUserAgent } from "@/providers/http";
+import { fetchJson, getNwsUserAgent, ProviderError } from "@/providers/http";
 
 describe("providers/http helpers", () => {
   const originalUa = process.env.NWS_USER_AGENT;
@@ -12,14 +12,10 @@ describe("providers/http helpers", () => {
 
   it("returns default NWS User-Agent when env var is unset or blank and honors trimmed override", () => {
     delete process.env.NWS_USER_AGENT;
-    expect(getNwsUserAgent()).toBe(
-      "(mpls-weather-dashboard, personal-use@localhost)"
-    );
+    expect(getNwsUserAgent()).toBe("(mpls-weather-dashboard, personal-use@localhost)");
 
     process.env.NWS_USER_AGENT = "   ";
-    expect(getNwsUserAgent()).toBe(
-      "(mpls-weather-dashboard, personal-use@localhost)"
-    );
+    expect(getNwsUserAgent()).toBe("(mpls-weather-dashboard, personal-use@localhost)");
 
     process.env.NWS_USER_AGENT = "  (home-weather, me@example.com)  ";
     expect(getNwsUserAgent()).toBe("(home-weather, me@example.com)");
@@ -40,13 +36,9 @@ describe("providers/http helpers", () => {
     );
 
     expect(data).toEqual({ ok: true, count: 3 });
-    const init = fetchSpy.mock.calls[0][1] as RequestInit;
-    expect((init.headers as Record<string, string>).Accept).toBe(
-      "application/json"
-    );
-    expect((init.headers as Record<string, string>)["User-Agent"]).toBe(
-      "(test, test@localhost)"
-    );
+    const init = fetchSpy.mock.calls[0]?.[1] as RequestInit;
+    expect((init.headers as Record<string, string>).Accept).toBe("application/json");
+    expect((init.headers as Record<string, string>)["User-Agent"]).toBe("(test, test@localhost)");
   });
 
   it("throws ProviderError with HTTP status on non-2xx responses", async () => {
@@ -57,9 +49,7 @@ describe("providers/http helpers", () => {
       })
     );
 
-    await expect(
-      fetchJson("nws", "https://api.weather.gov/fail")
-    ).rejects.toMatchObject({
+    await expect(fetchJson("nws", "https://api.weather.gov/fail")).rejects.toMatchObject({
       name: "ProviderError",
       provider: "nws",
       status: 503,
@@ -69,9 +59,7 @@ describe("providers/http helpers", () => {
   it("throws ProviderError on network failure and invalid JSON payloads", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("ECONNRESET"));
 
-    await expect(
-      fetchJson("open-meteo", "https://api.open-meteo.com/fail")
-    ).rejects.toSatisfy(
+    await expect(fetchJson("open-meteo", "https://api.open-meteo.com/fail")).rejects.toSatisfy(
       (err: unknown) =>
         err instanceof ProviderError &&
         err.provider === "open-meteo" &&
@@ -79,9 +67,7 @@ describe("providers/http helpers", () => {
         err.message.includes("ECONNRESET")
     );
 
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response("not-json", { status: 200 })
-    );
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("not-json", { status: 200 }));
 
     await expect(
       fetchJson("open-meteo", "https://api.open-meteo.com/bad-json")

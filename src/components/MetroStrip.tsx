@@ -3,7 +3,7 @@ import { Wind } from "@/components/ui/Icons";
 import { Badge, Skeleton } from "@/components/ui/Primitives";
 import type { MetroStation } from "@/lib/config/locations";
 import { formatClockTime, isTimestampStale } from "@/lib/types/dashboard";
-import type { StationObservation } from "@/services/metro-spread";
+import type { StationObservation } from "@/lib/types/weather";
 
 interface MetroStripProps {
   readonly observations: readonly StationObservation[];
@@ -55,17 +55,13 @@ export function MetroStrip(props: MetroStripProps) {
         >
           <Skeleton class="h-6 w-40 rounded-lg" />
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <For each={[0, 1, 2, 3]}>
-              {() => <Skeleton class="h-28 w-full rounded-2xl" />}
-            </For>
+            <For each={[0, 1, 2, 3]}>{() => <Skeleton class="h-28 w-full rounded-2xl" />}</For>
           </div>
         </section>
       }
     >
       <section aria-label="Nearby Stations" class="border-t border-border/60 pt-7 sm:pt-8">
-        <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-          Nearby Stations
-        </h2>
+        <h2 class="font-display text-lg font-semibold tracking-tight text-text">Nearby Stations</h2>
 
         <Show
           when={props.observations.length > 0}
@@ -92,9 +88,10 @@ export function MetroStrip(props: MetroStripProps) {
 
                 return (
                   <div
-                    class={`rounded-2xl p-3.5 transition-colors ${
-                      isPrimary() ? "bg-accent-soft/55" : "tonal-tile"
-                    }`}
+                    class={[
+                      "rounded-2xl p-3.5 transition-colors",
+                      isPrimary() ? "bg-accent-soft/55" : "tonal-tile",
+                    ]}
                   >
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0">
@@ -108,10 +105,7 @@ export function MetroStrip(props: MetroStripProps) {
                             }
                           >
                             {(name) => (
-                              <span
-                                class="truncate text-sm font-semibold text-text"
-                                title={name()}
-                              >
+                              <span class="truncate text-sm font-semibold text-text" title={name()}>
                                 {name()}
                               </span>
                             )}
@@ -123,9 +117,7 @@ export function MetroStrip(props: MetroStripProps) {
                           </Show>
                         </div>
                         <Show when={humanName()}>
-                          <p class="num mt-0.5 font-mono text-[11px] text-muted">
-                            {obs.stationId}
-                          </p>
+                          <p class="num mt-0.5 font-mono text-[11px] text-muted">{obs.stationId}</p>
                         </Show>
                       </div>
 

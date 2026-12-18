@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
-  MINNEAPOLIS_LOCATION,
   type LocationConfig,
   type MetroStation,
+  MINNEAPOLIS_LOCATION,
 } from "@/lib/config/locations";
 import { fetchJson, getNwsUserAgent } from "@/providers/http";
 
@@ -81,27 +81,19 @@ export async function resolveNwsLocation(
     overrideName?.trim() ||
     p.relativeLocation?.properties.city ||
     `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
-  const state =
-    overrideState?.trim() || p.relativeLocation?.properties.state || "US";
+  const state = overrideState?.trim() || p.relativeLocation?.properties.state || "US";
   const slug = `${name}-${state}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 
   let stations: MetroStation[] = [];
-  if (
-    p.observationStations &&
-    p.observationStations.startsWith("https://api.weather.gov/")
-  ) {
+  if (p.observationStations?.startsWith("https://api.weather.gov/")) {
     try {
-      const rawStations = await fetchJson(
-        "nws:stations",
-        `${p.observationStations}?limit=6`,
-        {
-          timeoutMs: 7000,
-          headers: nwsHeaders(),
-        }
-      );
+      const rawStations = await fetchJson("nws:stations", `${p.observationStations}?limit=6`, {
+        timeoutMs: 7000,
+        headers: nwsHeaders(),
+      });
       const parsedStations = nwsStationsListSchema.parse(rawStations);
       stations = parsedStations.features
         .filter((f) => /^[A-Z0-9]{4}$/.test(f.properties.stationIdentifier))

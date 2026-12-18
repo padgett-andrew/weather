@@ -1,66 +1,14 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
-  "vcs": {
-    "enabled": true,
-    "clientKind": "git",
-    "useIgnoreFile": true
-  },
+  "extends": ["@apadgett/standards/configs/base", "@apadgett/standards/configs/worker"],
   "files": {
     "includes": [
       "src/**/*.ts",
       "src/**/*.tsx",
       "src/**/*.css",
       "tests/**/*.ts",
-      "scripts/**/*.mjs",
-      "vite.config.ts"
+      "vite.config.ts",
+      "eslint.config.mjs"
     ]
-  },
-  "formatter": {
-    "enabled": true,
-    "indentStyle": "space",
-    "indentWidth": 2,
-    "lineWidth": 100
-  },
-  "linter": {
-    "enabled": true,
-    "rules": {
-      "a11y": "off",
-      "style": {
-        "noNonNullAssertion": "off",
-        "useTemplate": "off"
-      },
-      "suspicious": {
-        "noExplicitAny": "warn",
-        "noArrayIndexKey": "off"
-      },
-      "correctness": {
-        "noUnusedImports": "error",
-        "noUnusedVariables": "warn"
-      }
-    }
-  },
-  "overrides": [
-    {
-      "includes": ["tests/**"],
-      "linter": {
-        "rules": {
-          "suspicious": {
-            "noThenProperty": "off"
-          }
-        }
-      }
-    }
-  ],
-  "css": {
-    "parser": {
-      "tailwindDirectives": true
-    }
-  },
-  "javascript": {
-    "formatter": {
-      "quoteStyle": "double",
-      "semicolons": "always",
-      "trailingCommas": "es5"
-    }
   }
 }

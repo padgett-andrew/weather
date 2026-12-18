@@ -1,16 +1,22 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkQaRateLimit, POST, resetQaRateLimits } from "@/app/api/weather/interpret/route";
 import {
-  checkQaRateLimit,
-  POST,
-  resetQaRateLimits,
-} from "@/app/api/weather/interpret/route";
+  type AiInterpreterFetch,
+  type AiInterpreterTargets,
+  createAiInterpreterController,
+  FRIENDLY_AI_ERROR,
+  type QaTurn,
+} from "@/lib/ai-interpreter-controller";
+import type { AiBriefing } from "@/lib/types/weather";
+import { clearAllServerCaches } from "@/services/application/server-cache";
 import {
   auditSnapshotIntegrity,
   buildBriefingPrompt,
   buildMeteorologicalSnapshot,
   METEOROLOGIST_SYSTEM_PROMPT,
-} from "@/services/ai-context";
-import { clearAllServerCaches } from "@/services/server-cache";
+} from "@/services/domain/ai-context";
 
 async function withProductionCaching<T>(fn: () => Promise<T>): Promise<T> {
   const env = process.env as Record<string, string | undefined>;
@@ -28,9 +34,7 @@ async function withProductionCaching<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-function mockWeatherAndGemini(
-  geminiResponder: (url: string, init?: RequestInit) => Response
-) {
+function mockWeatherAndGemini(geminiResponder: (url: string, init?: RequestInit) => Response) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
     if (url.includes("generativelanguage.googleapis.com")) {
@@ -102,8 +106,10 @@ function mockWeatherAndGemini(
       });
     }
     if (url.includes("spcoutlook")) return Response.json({ outlooks: [] });
-    if (url.includes("day1otlk_cat")) return Response.json({ type: "FeatureCollection", features: [] });
-    if (url.includes("lsr.geojson")) return Response.json({ type: "FeatureCollection", features: [] });
+    if (url.includes("day1otlk_cat"))
+      return Response.json({ type: "FeatureCollection", features: [] });
+    if (url.includes("lsr.geojson"))
+      return Response.json({ type: "FeatureCollection", features: [] });
     if (url.includes("data.rcc-acis.org")) {
       return Response.json({
         meta: { name: "MINNEAPOLIS ST PAUL AREA" },
@@ -486,5 +492,197 @@ describe("AI meteorologist interpreter", () => {
     expect(body.error).toContain("HTTP 400 (INVALID_ARGUMENT)");
     expect(body.error).toContain("[REDACTED]");
     expect(body.error).not.toContain("secret-gemini-key");
+  });
+});
+
+describe("AI interpreter controller abort & cross-city race guards", () => {
+  interface Deferred<T> {
+    readonly promise: Promise<T>;
+    readonly resolve: (value: T) => void;
+    readonly reject: (reason?: unknown) => void;
+  }
+
+  function createDeferred<T>(): Deferred<T> {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function createDeferredFetch() {
+    const pending: Array<{
+      deferred: Deferred<Response>;
+      signal?: AbortSignal | null;
+    }> = [];
+    const fetchImpl: AiInterpreterFetch = (_url, init) => {
+      const deferred = createDeferred<Response>();
+      pending.push({ deferred, signal: init?.signal });
+      return deferred.promise;
+    };
+    return { pending, fetchImpl };
+  }
+
+  function createMockAiState() {
+    const state = {
+      briefing: null as AiBriefing | null,
+      briefingLoading: false,
+      qaLoading: false,
+      error: null as string | null,
+      question: "draft question",
+      history: [] as QaTurn[],
+    };
+    const targets: AiInterpreterTargets = {
+      setBriefing: (v) => {
+        state.briefing = v;
+      },
+      setBriefingLoading: (v) => {
+        state.briefingLoading = v;
+      },
+      setQaLoading: (v) => {
+        state.qaLoading = v;
+      },
+      setError: (v) => {
+        state.error = v;
+      },
+      setQuestion: (v) => {
+        state.question = v;
+      },
+      setHistory: (v) => {
+        state.history = v;
+      },
+    };
+    return { state, targets };
+  }
+
+  const SAMPLE_BRIEFING: AiBriefing = {
+    bottomLine: "Minneapolis clipper snow through midnight.",
+    confidenceAndSpread: "High agreement on 2 inches.",
+    hazardsAndTiming: "Slick roads after sunset.",
+    whatToWatch: "North-south band shift.",
+    suggestedQuestions: ["Will roads refreeze?"],
+  };
+
+  it("aborts briefing requests on location switch and ignores stale settlements or rejections", async () => {
+    const { state, targets } = createMockAiState();
+    const { pending, fetchImpl } = createDeferredFetch();
+    const controller = createAiInterpreterController(targets, fetchImpl);
+
+    const mplsTarget = {
+      lat: 44.9778,
+      lon: -93.265,
+      office: "MPX",
+      timezone: "America/Chicago",
+    };
+    const denverTarget = {
+      lat: 39.7392,
+      lon: -104.9903,
+      office: "BOU",
+      timezone: "America/Denver",
+    };
+
+    const p1 = controller.generateBriefing(mplsTarget);
+    expect(state.briefingLoading).toBe(true);
+    expect(pending[0]?.signal?.aborted).toBe(false);
+
+    controller.resetForLocation();
+    expect(pending[0]?.signal?.aborted).toBe(true);
+    expect([state.briefingLoading, state.question, state.briefing, state.error]).toEqual([
+      false,
+      "",
+      null,
+      null,
+    ]);
+
+    pending[0]!.deferred.resolve(Response.json({ briefing: SAMPLE_BRIEFING }));
+    expect(await p1).toBe(false);
+    expect([state.briefing, state.error, state.briefingLoading]).toEqual([null, null, false]);
+
+    const p2 = controller.generateBriefing(mplsTarget);
+    controller.resetForLocation();
+    pending[1]!.deferred.reject(new Error("Connection reset"));
+    expect(await p2).toBe(false);
+    expect([state.error, state.briefingLoading]).toEqual([null, false]);
+
+    const p3 = controller.generateBriefing(denverTarget);
+    pending[2]!.deferred.reject(new Error("Upstream 502"));
+    expect(await p3).toBe(false);
+    expect(state.error).toBe(FRIENDLY_AI_ERROR);
+    expect(state.briefingLoading).toBe(false);
+  });
+
+  it("keeps only Denver Q&A history when Minneapolis settles after Denver", async () => {
+    const { state, targets } = createMockAiState();
+    const { pending, fetchImpl } = createDeferredFetch();
+    const controller = createAiInterpreterController(targets, fetchImpl);
+
+    const mplsTarget = {
+      lat: 44.9778,
+      lon: -93.265,
+      office: "MPX",
+      timezone: "America/Chicago",
+    };
+    const denverTarget = {
+      lat: 39.7392,
+      lon: -104.9903,
+      office: "BOU",
+      timezone: "America/Denver",
+    };
+
+    const pMpls = controller.askQuestion("Snow tonight?", mplsTarget, []);
+    controller.resetForLocation();
+    expect(pending[0]?.signal?.aborted).toBe(true);
+    expect([state.qaLoading, state.history]).toEqual([false, []]);
+
+    const pDenver = controller.askQuestion("Sun today?", denverTarget, []);
+    pending[1]!.deferred.resolve(Response.json({ answer: "Sunny and 58°F across Denver." }));
+    expect(await pDenver).toBe(true);
+
+    pending[0]!.deferred.resolve(Response.json({ answer: "Minneapolis gets 4 inches of snow." }));
+    expect(await pMpls).toBe(false);
+
+    expect(state.history).toEqual([
+      { role: "user", text: "Sun today?" },
+      { role: "assistant", text: "Sunny and 58°F across Denver." },
+    ]);
+    expect(JSON.stringify(state.history)).not.toMatch(/minneapolis|snow/i);
+    expect(state.error).toBeNull();
+  });
+
+  it("aborts active requests via abortAll() and wires lifecycle cleanup in AiInterpreter", async () => {
+    const { state, targets } = createMockAiState();
+    const { pending, fetchImpl } = createDeferredFetch();
+    const controller = createAiInterpreterController(targets, fetchImpl);
+
+    const seattleTarget = {
+      lat: 47.6062,
+      lon: -122.3321,
+      office: "SEW",
+      timezone: "America/Los_Angeles",
+    };
+    const pBrief = controller.generateBriefing(seattleTarget);
+    const pQa = controller.askQuestion("Windy?", seattleTarget, []);
+    controller.abortAll();
+    expect([pending[0]?.signal?.aborted, pending[1]?.signal?.aborted]).toEqual([true, true]);
+
+    pending[0]!.deferred.resolve(Response.json({ briefing: SAMPLE_BRIEFING }));
+    pending[1]!.deferred.resolve(Response.json({ answer: "Breezy near Puget Sound." }));
+    expect(await pBrief).toBe(false);
+    expect(await pQa).toBe(false);
+    expect(state.briefing).toBeNull();
+    expect(state.history).toEqual([{ role: "user", text: "Windy?" }]);
+    expect(state.error).toBeNull();
+
+    const aiSrc = fs.readFileSync(
+      path.resolve(import.meta.dirname, "..", "src/components/AiInterpreter.tsx"),
+      "utf8"
+    );
+    expect(aiSrc).toContain("createAiInterpreterController");
+    expect(aiSrc).toMatch(
+      /createEffect\(\s*\(\) => props\.location\.id,\s*\(\) => \{\s*controller\.resetForLocation\(\);/
+    );
+    expect(aiSrc).toMatch(/onCleanup\(\(\) => controller\.abortAll\(\)\)/);
   });
 });

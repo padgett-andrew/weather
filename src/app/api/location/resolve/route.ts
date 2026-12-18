@@ -1,6 +1,6 @@
 import { coordinatesSchema } from "@/lib/config/locations";
 import { resolveNwsLocation } from "@/providers/nws/points";
-import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/application/server-cache";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -32,12 +32,7 @@ export async function GET(request: Request) {
         waitUntil: getRequestWaitUntil(request),
       },
       async () => ({
-        location: await resolveNwsLocation(
-          parsed.data.lat,
-          parsed.data.lon,
-          name,
-          state
-        ),
+        location: await resolveNwsLocation(parsed.data.lat, parsed.data.lon, name, state),
       })
     );
 
@@ -48,8 +43,7 @@ export async function GET(request: Request) {
       },
     });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Could not resolve NWS location";
+    const message = err instanceof Error ? err.message : "Could not resolve NWS location";
     return Response.json({ error: message }, { status: 502 });
   }
 }

@@ -1,10 +1,7 @@
 import { icaoStationSchema } from "@/lib/config/locations";
 import { parseLocationQuery } from "@/lib/config/query-coords";
-import {
-  fetchDailyClimateForLocation,
-  getLocalDateForTimezone,
-} from "@/providers/acis/client";
-import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
+import { fetchDailyClimateForLocation, getLocalDateForTimezone } from "@/providers/acis/client";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/application/server-cache";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
@@ -24,10 +21,7 @@ export async function GET(request: Request) {
   try {
     localIsoDate = getLocalDateForTimezone(coords.timezone).isoDate;
   } catch {
-    return Response.json(
-      { error: "Invalid timezone identifier." },
-      { status: 400 }
-    );
+    return Response.json({ error: "Invalid timezone identifier." }, { status: 400 });
   }
 
   const cacheKey = `climate:${coords.lat.toFixed(4)},${coords.lon.toFixed(4)}:${coords.timezone}:${localIsoDate}:${stationId ?? "auto"}`;

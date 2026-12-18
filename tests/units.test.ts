@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatClockTime, isTimestampStale } from "@/lib/types/dashboard";
-import {
-  cToF,
-  cmToIn,
-  kmhToMph,
-  mToFt,
-  mmToIn,
-  msToMph,
-  paToHpa,
-} from "@/services/units";
+import { cmToIn, cToF, kmhToMph, mmToIn, msToMph, mToFt, paToHpa } from "@/services/domain/units";
 
 describe("unit conversions preserve null vs zero", () => {
   it("converts 0°C to 32°F without treating 0 as missing", () => {

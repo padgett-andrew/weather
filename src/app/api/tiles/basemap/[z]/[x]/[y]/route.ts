@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getRequestWaitUntil, tileCache } from "@/services/server-cache";
+import { getRequestWaitUntil, tileCache } from "@/services/application/server-cache";
 
 const SUBDOMAINS = ["a", "b", "c", "d"] as const;
 
@@ -114,9 +114,6 @@ export async function GET(
     if (err instanceof UpstreamTileStatusError) {
       return Response.json({ error: err.message }, { status: 502 });
     }
-    return Response.json(
-      { error: "Basemap tile upstream unavailable" },
-      { status: 502 }
-    );
+    return Response.json({ error: "Basemap tile upstream unavailable" }, { status: 502 });
   }
 }

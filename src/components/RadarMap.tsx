@@ -1,16 +1,16 @@
-import { createEffect, createSignal, For, lazy, Loading, Show } from "solid-js";
+import { createEffect, createSignal, For, Loading, lazy, Show } from "solid-js";
 import { Pause, Play, Radar } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { ConvectiveApiResponse } from "@/lib/types/dashboard";
+import type { ActiveAlert } from "@/lib/types/weather";
 import {
   formatLsrLocation,
   formatLsrMagnitude,
   formatLsrType,
   formatSpcCategory,
   hasSpcOutlookPolygons,
-} from "@/providers/iem/client";
-import type { ActiveAlert } from "@/providers/nws/client";
+} from "@/services/domain/convective-format";
 
 const RadarMapInner = lazy(() => import("./RadarMapInner"));
 
@@ -52,9 +52,7 @@ export function RadarMap(props: RadarMapProps) {
         <div class="flex items-start gap-2">
           <Radar class="mt-1 h-4 w-4 shrink-0 text-teal-bright" />
           <div>
-            <h2 class="font-display text-lg font-semibold tracking-tight text-text">
-              Radar
-            </h2>
+            <h2 class="font-display text-lg font-semibold tracking-tight text-text">Radar</h2>
             <Show when={spcLabel()}>
               {(label) => (
                 <p class="text-xs text-muted">
@@ -206,11 +204,12 @@ function LayerToggle(props: {
       type="button"
       aria-pressed={props.active ? "true" : "false"}
       onClick={() => props.onClick()}
-      class={`min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1 ${
+      class={[
+        "min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1",
         props.active
           ? "bg-teal-soft text-teal-bright"
-          : "bg-surface-calm text-muted hover:text-text"
-      }`}
+          : "bg-surface-calm text-muted hover:text-text",
+      ]}
     >
       {props.label}
     </button>

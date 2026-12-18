@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseAfd } from "@/services/afd-parser";
+import { parseAfd } from "@/services/domain/afd-parser";
 
 const MPX_AFD_FIXTURE = `
 000

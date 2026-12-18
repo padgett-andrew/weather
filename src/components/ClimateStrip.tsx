@@ -26,8 +26,7 @@ export function ClimateStrip(props: ClimateStripProps) {
               Normal{" "}
               <strong class="font-semibold text-text">
                 {climate()!.normalHighF !== null ? `${Math.round(climate()!.normalHighF!)}°` : "—"}{" "}
-                /{" "}
-                {climate()!.normalLowF !== null ? `${Math.round(climate()!.normalLowF!)}°` : "—"}
+                / {climate()!.normalLowF !== null ? `${Math.round(climate()!.normalLowF!)}°` : "—"}
               </strong>
             </span>
           </Show>

@@ -1,4 +1,4 @@
-import type { AiBriefing } from "@/services/ai-context";
+import type { AiBriefing } from "@/lib/types/weather";
 
 export interface QaTurn {
   readonly role: "user" | "assistant";

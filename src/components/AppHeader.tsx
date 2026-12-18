@@ -5,7 +5,7 @@ import type { LocationConfig } from "@/lib/config/locations";
 
 export type WeatherTab = "today" | "radar" | "models" | "discussion";
 
-export const WEATHER_TABS: readonly {
+const WEATHER_TABS: readonly {
   readonly id: WeatherTab;
   readonly label: string;
 }[] = [
@@ -69,11 +69,12 @@ export function AppHeader(props: AppHeaderProps) {
                   type="button"
                   aria-current={active() ? "page" : undefined}
                   onClick={() => props.onSelectTab(tab.id)}
-                  class={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  class={[
+                    "cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
                     active()
                       ? "bg-surface-elevated text-text shadow-xs"
-                      : "text-text-secondary hover:text-text"
-                  }`}
+                      : "text-text-secondary hover:text-text",
+                  ]}
                 >
                   {tab.label}
                 </button>

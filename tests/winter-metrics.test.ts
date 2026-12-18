@@ -4,7 +4,7 @@ import {
   classifyPType,
   estimateSlrFrom850Temp,
   shouldShowThermalProfile,
-} from "@/services/winter-metrics";
+} from "@/services/domain/winter-metrics";
 
 describe("winter thermal profile & SLR analysis", () => {
   it("estimates fluffy dendritic SLR for cold Alberta clipper 850 hPa temps", () => {

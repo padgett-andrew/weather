@@ -1,18 +1,16 @@
-import type { JSX } from "@solidjs/web";
 import {
+  type BadgeTone,
   Badge as DesignBadge,
   SegmentedControl as DesignSegmentedControl,
-  Skeleton,
-  type BadgeTone,
   type SegmentedOption,
-  type SkeletonProps,
+  Skeleton,
 } from "@apadgett/design/solid";
+import type { JSX } from "@solidjs/web";
+import type { SemanticTone } from "@/lib/types/weather";
 import { HelpCircle } from "./Icons";
 import { useTheme } from "./ThemeProvider";
 
-export { Skeleton, type SkeletonProps };
-
-export type SemanticTone = "accent" | "sage" | "teal" | "amber" | "violet" | "rose" | "neutral";
+export { Skeleton };
 
 export function Badge(props: {
   readonly tone?: SemanticTone;
@@ -49,7 +47,11 @@ export function InfoHint(props: { readonly label: string; readonly onClick: () =
 export function SegmentedControl<T extends string>(props: {
   readonly value: T;
   readonly onChange: (val: T) => void;
-  readonly options: readonly { readonly value: T; readonly label: string; readonly badge?: number }[];
+  readonly options: readonly {
+    readonly value: T;
+    readonly label: string;
+    readonly badge?: number;
+  }[];
   readonly ariaLabel?: string;
   readonly class?: string;
 }) {
@@ -68,25 +70,45 @@ export function SegmentedControl<T extends string>(props: {
   );
 }
 
+const LIGHT_CHART_THEME = {
+  isLight: true,
+  grid: "rgba(28, 25, 23, 0.07)",
+  axis: "#555a63",
+  tooltipBg: "#fcfbf9",
+  tooltipBorder: "rgba(28, 25, 23, 0.14)",
+  tooltipText: "#1c1e22",
+  accent: "#2f6b99",
+  accentBright: "#22547c",
+  teal: "#1d605d",
+  sage: "#376a54",
+  amber: "#7a4d10",
+  violet: "#5c4a97",
+  rose: "#983241",
+  muted: "#5d626b",
+} as const;
+
+const DARK_CHART_THEME = {
+  isLight: false,
+  grid: "rgba(235, 240, 250, 0.06)",
+  axis: "#96a1b4",
+  tooltipBg: "#151922",
+  tooltipBorder: "rgba(235, 240, 250, 0.13)",
+  tooltipText: "#edf0f5",
+  accent: "#6aa0cc",
+  accentBright: "#8cc0ea",
+  teal: "#6ec2b9",
+  sage: "#58a484",
+  amber: "#dfb267",
+  violet: "#afa2e8",
+  rose: "#e5929a",
+  muted: "#8e99ad",
+} as const;
+
+export function getWeatherChartTheme(isLight: boolean) {
+  return isLight ? LIGHT_CHART_THEME : DARK_CHART_THEME;
+}
+
 export function useChartTheme() {
   const theme = useTheme();
-  return () => {
-    const isLight = theme.resolved() === "light";
-    return {
-      isLight,
-      grid: isLight ? "rgba(28, 25, 23, 0.07)" : "rgba(235, 240, 250, 0.06)",
-      axis: isLight ? "#555a63" : "#96a1b4",
-      tooltipBg: isLight ? "#fcfbf9" : "#151922",
-      tooltipBorder: isLight ? "rgba(28, 25, 23, 0.14)" : "rgba(235, 240, 250, 0.13)",
-      tooltipText: isLight ? "#1c1e22" : "#edf0f5",
-      accent: isLight ? "#2f6b99" : "#6aa0cc",
-      accentBright: isLight ? "#22547c" : "#8cc0ea",
-      teal: isLight ? "#1d605d" : "#6ec2b9",
-      sage: isLight ? "#376a54" : "#58a484",
-      amber: isLight ? "#7a4d10" : "#dfb267",
-      violet: isLight ? "#5c4a97" : "#afa2e8",
-      rose: isLight ? "#983241" : "#e5929a",
-      muted: isLight ? "#5d626b" : "#8e99ad",
-    };
-  };
+  return () => getWeatherChartTheme(theme.resolved() === "light");
 }
