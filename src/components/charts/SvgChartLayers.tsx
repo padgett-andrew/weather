@@ -24,11 +24,9 @@ export function ChartLegendReadout(props: {
             <For each={props.series}>
               {(s) => (
                 <span class="inline-flex items-center gap-1.5">
-                  <span
-                    class="inline-block h-2 w-2 rounded-full"
-                    style={{ background: s.color }}
-                    aria-hidden="true"
-                  />
+                  <svg class="h-2 w-2 shrink-0" viewBox="0 0 8 8" aria-hidden="true">
+                    <circle cx="4" cy="4" r="4" fill={s.color} />
+                  </svg>
                   <span>{s.label}</span>
                 </span>
               )}
@@ -36,11 +34,9 @@ export function ChartLegendReadout(props: {
             <Show when={props.band && props.band.showInLegend !== false ? props.band : null}>
               {(b) => (
                 <span class="inline-flex items-center gap-1.5">
-                  <span
-                    class="inline-block h-2 w-3 rounded-xs opacity-45"
-                    style={{ background: b().color }}
-                    aria-hidden="true"
-                  />
+                  <svg class="h-2 w-3 shrink-0" viewBox="0 0 12 8" aria-hidden="true">
+                    <rect width="12" height="8" rx="2" fill={b().color} opacity="0.45" />
+                  </svg>
                   <span>{b().label}</span>
                 </span>
               )}
@@ -62,11 +58,9 @@ export function ChartLegendReadout(props: {
                     return (
                       <Show when={typeof v() === "number" && Number.isFinite(v())}>
                         <span class="num inline-flex items-center gap-1 text-text-secondary">
-                          <span
-                            class="inline-block h-2 w-2 shrink-0 rounded-full"
-                            style={{ background: s.color }}
-                            aria-hidden="true"
-                          />
+                          <svg class="h-2 w-2 shrink-0" viewBox="0 0 8 8" aria-hidden="true">
+                            <circle cx="4" cy="4" r="4" fill={s.color} />
+                          </svg>
                           <span class="truncate">{s.label}</span>
                           <strong class="font-semibold text-text">
                             {s.formatValue

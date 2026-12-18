@@ -1,14 +1,11 @@
+import type { ChartThemePalette } from "@apadgett/design/tokens";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { computePrecipRateAxisMax } from "@/components/charts/chart-bounds";
 import type { ChartSeries } from "@/components/charts/chart-types";
 import { WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { Cloud, CloudRain, type IconProps, Thermometer, Wind } from "@/components/ui/Icons";
-import {
-  type getWeatherChartTheme,
-  SegmentedControl,
-  useChartTheme,
-} from "@/components/ui/Primitives";
+import { SegmentedControl, useChartTheme } from "@/components/ui/Primitives";
 import type { DailyForecastPoint, HourlyForecastPoint } from "@/lib/types/weather";
 import { degToCompass16, formatHourTick } from "@/services/domain/forecast-utils";
 import { findCurrentHourIndex } from "@/services/domain/time-window";
@@ -85,7 +82,7 @@ export function sliceForecastHourlyScope(
 function buildForecastChartSpec(
   metric: ForecastChartMetric,
   data: readonly ForecastChartDatum[],
-  ct: ReturnType<typeof getWeatherChartTheme>
+  ct: ChartThemePalette
 ): ForecastChartSpec {
   if (metric === "temp") {
     return {

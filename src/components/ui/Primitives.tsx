@@ -5,6 +5,7 @@ import {
   type SegmentedOption,
   Skeleton,
 } from "@apadgett/design/solid";
+import { type ChartThemePalette, getChartTheme } from "@apadgett/design/tokens";
 import type { JSX } from "@solidjs/web";
 import type { SemanticTone } from "@/lib/types/weather";
 import { HelpCircle } from "./Icons";
@@ -61,54 +62,12 @@ export function SegmentedControl<T extends string>(props: {
       onChange={(val) => props.onChange(val)}
       options={[...props.options] as SegmentedOption<T>[]}
       ariaLabel={props.ariaLabel}
-      class={
-        props.class
-          ? `[&_button]:min-w-[44px] sm:[&_button]:min-w-0 ${props.class}`
-          : "[&_button]:min-w-[44px] sm:[&_button]:min-w-0"
-      }
+      class={props.class}
     />
   );
 }
 
-const LIGHT_CHART_THEME = {
-  isLight: true,
-  grid: "rgba(28, 25, 23, 0.07)",
-  axis: "#555a63",
-  tooltipBg: "#fcfbf9",
-  tooltipBorder: "rgba(28, 25, 23, 0.14)",
-  tooltipText: "#1c1e22",
-  accent: "#2f6b99",
-  accentBright: "#22547c",
-  teal: "#1d605d",
-  sage: "#376a54",
-  amber: "#7a4d10",
-  violet: "#5c4a97",
-  rose: "#983241",
-  muted: "#5d626b",
-} as const;
-
-const DARK_CHART_THEME = {
-  isLight: false,
-  grid: "rgba(235, 240, 250, 0.06)",
-  axis: "#96a1b4",
-  tooltipBg: "#151922",
-  tooltipBorder: "rgba(235, 240, 250, 0.13)",
-  tooltipText: "#edf0f5",
-  accent: "#6aa0cc",
-  accentBright: "#8cc0ea",
-  teal: "#6ec2b9",
-  sage: "#58a484",
-  amber: "#dfb267",
-  violet: "#afa2e8",
-  rose: "#e5929a",
-  muted: "#8e99ad",
-} as const;
-
-export function getWeatherChartTheme(isLight: boolean) {
-  return isLight ? LIGHT_CHART_THEME : DARK_CHART_THEME;
-}
-
-export function useChartTheme() {
+export function useChartTheme(): () => ChartThemePalette {
   const theme = useTheme();
-  return () => getWeatherChartTheme(theme.resolved() === "light");
+  return () => getChartTheme(theme.resolved(), "cerulean");
 }

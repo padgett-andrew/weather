@@ -4,20 +4,35 @@
 @import "@apadgett/design/base.css";
 @import "@apadgett/design/primitives.css";
 
-/* Weather tab-aware atmospheric glow overrides */
+/* Weather tab-aware atmospheric glow overrides (derived from Sanctuary mineral tokens) */
 [data-active-tab="radar"] {
-  --pd-glow-primary: rgba(110, 194, 185, 0.14);
-  --pd-glow-secondary: rgba(88, 164, 132, 0.08);
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-teal) 14%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-sage) 8%, transparent);
 }
 
 [data-active-tab="models"] {
-  --pd-glow-primary: rgba(175, 162, 232, 0.13);
-  --pd-glow-secondary: rgba(106, 160, 204, 0.09);
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-violet) 13%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean) 9%, transparent);
 }
 
 [data-active-tab="discussion"] {
-  --pd-glow-primary: rgba(223, 178, 103, 0.12);
-  --pd-glow-secondary: rgba(106, 160, 204, 0.08);
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-amber) 12%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean) 8%, transparent);
+}
+
+html.light [data-active-tab="radar"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-teal) 8%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-sage) 5%, transparent);
+}
+
+html.light [data-active-tab="models"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-violet) 7%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean) 5%, transparent);
+}
+
+html.light [data-active-tab="discussion"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-amber) 7%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean) 5%, transparent);
 }
 
 /* Leaflet map polish inside Sanctuary surfaces (scoped specificity beats leaflet.css without !important) */
@@ -28,7 +43,7 @@
 
 .leaflet-container .leaflet-control.leaflet-bar {
   border: 1px solid var(--color-border);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--pd-shadow-card-sm);
 }
 
 .leaflet-container .leaflet-control.leaflet-control-attribution {
@@ -65,7 +80,7 @@
   background: var(--color-surface-elevated);
   color: var(--color-text);
   border: 1px solid var(--color-border);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--pd-shadow-card);
 }
 
 .leaflet-container .leaflet-tooltip-top::before {

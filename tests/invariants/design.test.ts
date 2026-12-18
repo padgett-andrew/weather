@@ -1,82 +1,82 @@
 import fs from "node:fs";
 import path from "node:path";
+import { describeDesignCompliance } from "@apadgett/design/testing";
 import { describe, expect, it } from "vitest";
-import { getWeatherChartTheme } from "@/components/ui/Primitives";
 import * as explainers from "@/lib/explainers";
 
 const rootDir = path.resolve(import.meta.dirname, "..", "..");
 const srcDir = path.join(rootDir, "src");
 const componentsDir = path.join(srcDir, "components");
-const chartsDir = path.join(componentsDir, "charts");
-const designCssDir = path.join(rootDir, "node_modules", "@apadgett", "design", "src", "css");
 
 const read = (rel: string) => fs.readFileSync(path.join(rootDir, rel), "utf8");
 const comp = (name: string) => read(`src/components/${name}.tsx`);
 
-function walkFiles(dir: string, exts: ReadonlySet<string>): string[] {
+function walkTsxFiles(dir: string): string[] {
   const results: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...walkFiles(fullPath, exts));
-    } else if (entry.isFile() && exts.has(path.extname(entry.name))) {
+      results.push(...walkTsxFiles(fullPath));
+    } else if (entry.isFile() && entry.name.endsWith(".tsx")) {
       results.push(fullPath);
     }
   }
   return results.sort();
 }
 
-function parseCssCustomProps(blockBody: string): Record<string, string> {
-  const vars: Record<string, string> = {};
-  const propRe = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
-  for (const match of blockBody.matchAll(propRe)) {
-    vars[match[1]!] = match[2]!.trim();
-  }
-  return vars;
-}
+const WEATHER_FORBIDDEN_COPY: readonly string[] = [
+  "Liquid QPF (×100)",
+  "% scale",
+  "Instant Deterministic Synthesis",
+  "Joslyn & Savelli",
+  "Magnus-Tetens",
+  "Bourgouin",
+  "Partial upstream data:",
+  "NWP upstream rate-limited",
+  "IEM composite reflectivity loop",
+  "Dry subsidence",
+  "Steady synoptic",
+  "Current signal",
+  "0 ft = freezing at ground",
+  "≤ 28°F supports snow",
+  "Steady breeze",
+  "Calm / —",
+  "Loop 50m",
+  "No snow signal",
+  "Stable profile",
+  "ensemble members",
+  "vs normal",
+  "Wet models",
+  "SPC Day 1",
+  "% clouds",
+  "perturbed",
+  "° spread",
+  "{obs.pressureHpa} hPa",
+  "Every forecast model stays dry.",
+];
 
-function resolveCssVar(value: string, vars: Record<string, string>): string {
-  const refMatch = /^var\((--[a-z0-9-]+)\)$/i.exec(value.trim());
-  if (!refMatch) return value.trim();
-  const target = vars[refMatch[1]!];
-  if (!target) {
-    throw new Error(`Unresolved CSS variable reference: ${refMatch[1]}`);
-  }
-  return resolveCssVar(target, vars);
-}
+describeDesignCompliance({
+  rootDir,
+  suiteName: "@apadgett/design compliance (weather)",
+  sourceDirs: ["src"],
+  chartDirs: ["src/components/charts"],
+  themeInitPath: "public/theme-init.js",
+  forbiddenCopyPatterns: WEATHER_FORBIDDEN_COPY,
+});
 
 const PILL_RE =
   /<(?:span|div|p)\b[^>]*\b(?:rounded-full[^>]*\b(?:px|py)-|(?:px|py)-[^>]*\brounded-full|class=["'`{][^>]*\bpill\b)/;
 const ANY_PILL_RE = new RegExp(`<Badge\\b|${PILL_RE.source}`);
 
-describe("@apadgett/design parity, skeletons, motion, mobile ergonomics & anti-clutter invariants", () => {
-  it("keeps @apadgett/design package.json tag, package-lock.json version, and public/theme-init.js in sync", () => {
-    const pkg = JSON.parse(read("package.json")) as {
-      dependencies?: Record<string, string>;
-    };
-    const spec = pkg.dependencies?.["@apadgett/design"] ?? "";
-    const tagMatch = /^github:padgett-andrew\/padgett-design#v(\d+\.\d+\.\d+)$/.exec(spec);
-    expect(tagMatch, `Unexpected @apadgett/design spec: ${spec}`).not.toBeNull();
-    const expectedVersion = tagMatch![1]!;
-
-    const lock = JSON.parse(read("package-lock.json")) as {
-      packages?: Record<string, { version?: string }>;
-    };
-    expect(lock.packages?.["node_modules/@apadgett/design"]?.version).toBe(expectedVersion);
-
-    const installedInit = fs.readFileSync(
-      path.join(rootDir, "node_modules", "@apadgett", "design", "src", "theme-init.js"),
-      "utf8"
-    );
-    expect(read("public/theme-init.js")).toBe(installedInit);
-  });
-
-  it("removes all hand-rolled animate-pulse placeholders and uses accessible <Skeleton> across all 8 loading views", () => {
-    const tsxFiles = walkFiles(componentsDir, new Set([".tsx"]));
-    const pulseOffenders = tsxFiles
-      .filter((f) => fs.readFileSync(f, "utf8").includes("animate-pulse"))
-      .map((f) => path.relative(rootDir, f));
-    expect(pulseOffenders).toEqual([]);
+describe("weather-specific UI restraint, loading skeletons & explainer invariants", () => {
+  it("delegates Primitives to @apadgett/design and uses accessible <Skeleton> across all 8 loading views", () => {
+    const primitives = read("src/components/ui/Primitives.tsx");
+    expect(primitives).toMatch(/SegmentedControl as DesignSegmentedControl/);
+    expect(primitives).toMatch(/from "@apadgett\/design\/solid"/);
+    expect(primitives).toMatch(/from "@apadgett\/design\/tokens"/);
+    expect(primitives).toContain('getChartTheme(theme.resolved(), "cerulean")');
+    expect(primitives).toMatch(/<DesignSegmentedControl\b/);
+    expect(primitives).toMatch(/export\s*\{\s*Skeleton\s*\}/);
 
     const loadingComponents = [
       "TodayHeroCard",
@@ -100,169 +100,19 @@ describe("@apadgett/design parity, skeletons, motion, mobile ergonomics & anti-c
     expect(comp("RadarMap")).toMatch(/h-80\s+w-full\s+sm:h-96/);
   });
 
-  it("guards every animate-spin in src/ with motion-reduce:animate-none and enforces >= 12px SVG chart text", () => {
-    const srcFiles = walkFiles(srcDir, new Set([".ts", ".tsx", ".css"]));
-    const spinLines: string[] = [];
-    const unguarded: string[] = [];
-    for (const file of srcFiles) {
-      fs.readFileSync(file, "utf8")
-        .split(/\r?\n/)
-        .forEach((line, idx) => {
-          if (line.includes("animate-spin")) {
-            const ref = `${path.relative(rootDir, file)}:${idx + 1}`;
-            spinLines.push(ref);
-            if (!line.includes("motion-reduce:animate-none")) {
-              unguarded.push(ref);
-            }
-          }
-        });
-    }
-    expect(spinLines.length).toBeGreaterThanOrEqual(3);
-    expect(unguarded).toEqual([]);
-
-    const allComponentTsx = walkFiles(componentsDir, new Set([".tsx"]));
-    let textCount = 0;
-    for (const file of allComponentTsx) {
-      const tags = fs.readFileSync(file, "utf8").match(/<text\b[\s\S]*?>/g) ?? [];
-      for (const tag of tags) {
-        textCount += 1;
-        const sizeMatch = /font-size="(\d+(?:\.\d+)?)"/.exec(tag);
-        expect(
-          sizeMatch,
-          `Missing numeric font-size in ${path.basename(file)}: ${tag}`
-        ).not.toBeNull();
-        expect(Number(sizeMatch![1])).toBeGreaterThanOrEqual(12);
-      }
-    }
-    expect(textCount).toBeGreaterThanOrEqual(3);
-  });
-
-  it("preserves :focus-visible ring on AppHeader brand button and delegates primitives & cerulean tokens cleanly", () => {
-    const header = comp("AppHeader");
-    const brandBtn =
-      /<button[\s\S]*?onClick=\{\(\) => props\.onSelectTab\("today"\)\}[\s\S]*?>/.exec(header);
-    expect(brandBtn).not.toBeNull();
-    if (brandBtn![0].includes("focus-visible:outline-none")) {
-      expect(brandBtn![0]).toMatch(/focus-visible:ring-\d/);
-    }
-
-    const primitives = read("src/components/ui/Primitives.tsx");
-    expect(primitives).toMatch(/SegmentedControl as DesignSegmentedControl/);
-    expect(primitives).toMatch(/from "@apadgett\/design\/solid"/);
-    expect(primitives).toMatch(/<DesignSegmentedControl\b/);
-    expect(primitives).toMatch(/export\s*\{\s*Skeleton\s*\}/);
-
-    const tokensCss = fs.readFileSync(path.join(designCssDir, "tokens.css"), "utf8");
-    const accentsCss = fs.readFileSync(path.join(designCssDir, "accents.css"), "utf8");
-    const darkVars = parseCssCustomProps(
-      /:root,\s*html\.dark\s*\{([\s\S]*?)\n\}/.exec(tokensCss)![1]!
-    );
-    const lightVars = {
-      ...darkVars,
-      ...parseCssCustomProps(/html\.light\s*\{([\s\S]*?)\n\}/.exec(tokensCss)![1]!),
-    };
-    const ceruleanVars = parseCssCustomProps(
-      /\[data-accent="cerulean"\]\s*\{([\s\S]*?)\n\}/.exec(accentsCss)![1]!
-    );
-
-    const expectedByKey = {
-      grid: "--pd-color-chart-grid",
-      axis: "--pd-color-chart-axis",
-      tooltipBg: "--pd-color-surface",
-      tooltipBorder: "--pd-color-border-strong",
-      tooltipText: "--pd-color-text",
-      accent: ceruleanVars["--pd-color-accent"] ?? "",
-      accentBright: ceruleanVars["--pd-color-accent-bright"] ?? "",
-      teal: "--pd-color-teal",
-      sage: "--pd-color-sage",
-      amber: "--pd-color-amber",
-      violet: "--pd-color-violet",
-      rose: "--pd-color-rose",
-      muted: "--pd-color-muted",
-    } as const;
-
-    const lightTheme = getWeatherChartTheme(true);
-    const darkTheme = getWeatherChartTheme(false);
-    for (const [key, tokenOrRef] of Object.entries(expectedByKey) as Array<
-      [keyof typeof expectedByKey, string]
-    >) {
-      const expectedLight = tokenOrRef.startsWith("var(")
-        ? resolveCssVar(tokenOrRef, lightVars)
-        : resolveCssVar(`var(${tokenOrRef})`, lightVars);
-      const expectedDark = tokenOrRef.startsWith("var(")
-        ? resolveCssVar(tokenOrRef, darkVars)
-        : resolveCssVar(`var(${tokenOrRef})`, darkVars);
-      expect(lightTheme[key], `${key} light parity`).toBe(expectedLight);
-      expect(darkTheme[key], `${key} dark parity`).toBe(expectedDark);
-    }
-  });
-
-  it("enforces 44px mobile touch targets and reduced-motion transitions on interactive controls", () => {
-    const chartLayers = fs.readFileSync(path.join(chartsDir, "SvgChartLayers.tsx"), "utf8");
-    expect(chartLayers).toMatch(/min-h-\[44px\].*sm:min-h-\[28px\]/);
-    expect(chartLayers).toMatch(/aria-label="Clear pinned chart readout"[\s\S]*?h-11\s+w-11/);
-
-    expect(comp("ForecastGraphs")).toMatch(/min-h-\[44px\][\s\S]*?sm:min-h-\[34px\]/);
-    expect(comp("RadarMap")).toMatch(
-      /aria-label="Radar frame timeline"[\s\S]*?h-11\s+flex-1[\s\S]*?sm:h-9/
-    );
-    expect(comp("RadarMap")).toMatch(/function LayerToggle[\s\S]*?min-h-\[44px\]/);
-    expect(comp("TodayHeroCard")).toMatch(
-      /transition-all duration-500 motion-reduce:transition-none/
-    );
-  });
-
-  it("enforces forbidden-phrase, micro-label, pill, and exact 4-Badge anti-clutter sweep", () => {
+  it("enforces micro-label, pill, and exact 4-Badge anti-clutter sweep across UI & copy files", () => {
     expect(fs.existsSync(path.join(componentsDir, "WhyForecastCard.tsx"))).toBe(false);
     expect(fs.existsSync(path.join(componentsDir, "DeterministicBriefingCard.tsx"))).toBe(false);
 
-    const tsxFiles = walkFiles(componentsDir, new Set([".tsx"]));
-    const forbidden = [
-      "Warm Midnight / Alabaster Light",
-      "Warm Midnight Sanctuary",
-      "Alabaster Linen",
-      "Liquid QPF (×100)",
-      "% scale",
-      "Instant Deterministic Synthesis",
-      "Joslyn & Savelli",
-      "Magnus-Tetens",
-      "Bourgouin",
-      "Partial upstream data:",
-      "NWP upstream rate-limited",
-      "IEM composite reflectivity loop",
-      "Dry subsidence",
-      "Steady synoptic",
-      "Current signal",
-      "0 ft = freezing at ground",
-      "≤ 28°F supports snow",
-      "Steady breeze",
-      "Calm / —",
-      "Loop 50m",
-      "No snow signal",
-      "Stable profile",
-      "ensemble members",
-      "vs normal",
-      "Wet models",
-      "SPC Day 1",
-      "% clouds",
-      "perturbed",
-      "uppercase tracking-wider",
-      "uppercase tracking-wide",
-      "text-[9.5px]",
-      "° spread",
-      "{obs.pressureHpa} hPa",
-      "Every forecast model stays dry.",
-    ];
-
+    const tsxFiles = walkTsxFiles(componentsDir);
     const copyFiles = [
-      ...tsxFiles,
       path.join(srcDir, "lib", "explainers.ts"),
       path.join(srcDir, "services", "domain", "ai-context.ts"),
       path.join(rootDir, "index.html"),
     ];
     for (const file of copyFiles) {
       const source = fs.readFileSync(file, "utf8");
-      for (const phrase of forbidden) {
+      for (const phrase of WEATHER_FORBIDDEN_COPY) {
         expect(
           source,
           `${path.relative(rootDir, file)} should not contain "${phrase}"`
@@ -274,7 +124,7 @@ describe("@apadgett/design parity, skeletons, motion, mobile ergonomics & anti-c
     for (const file of tsxFiles) {
       const source = fs.readFileSync(file, "utf8");
       const rel = path.relative(rootDir, file);
-      expect(source, rel).not.toMatch(/\buppercase\b|text-\[(9\.5|10)px\]/);
+      expect(source, rel).not.toMatch(/text-\[(9\.5|10)px\]/);
       expect(source, rel).not.toMatch(PILL_RE);
       for (const _ of source.match(/<Badge\b/g) ?? []) {
         badges.push(path.basename(file));
@@ -285,13 +135,20 @@ describe("@apadgett/design parity, skeletons, motion, mobile ergonomics & anti-c
     );
   });
 
-  it("enforces per-panel restraint, null safety, and location-agnostic copy invariants", () => {
+  it("enforces per-panel restraint, reduced-motion ring, touch controls, and location-agnostic copy", () => {
     const hero = comp("TodayHeroCard");
     expect(hero).not.toMatch(ANY_PILL_RE);
     expect(hero).toContain("staleObservedAt");
     expect(hero).toContain('<span class="text-[11px] font-medium text-muted">Precip</span>');
     expect(hero).toContain('label="Sunset"');
     expect(hero).toContain("<Show when={props.detail}>");
+    expect(hero).toMatch(/transition-all duration-500 motion-reduce:transition-none/);
+
+    const chartLayers = read("src/components/charts/SvgChartLayers.tsx");
+    expect(chartLayers).toMatch(/min-h-\[44px\].*sm:min-h-\[28px\]/);
+    expect(chartLayers).toMatch(/aria-label="Clear pinned chart readout"[\s\S]*?h-11\s+w-11/);
+
+    expect(comp("ForecastGraphs")).toMatch(/min-h-\[44px\][\s\S]*?sm:min-h-\[34px\]/);
 
     const metro = comp("MetroStrip");
     expect(metro).toMatch(/<Badge\s+tone="amber"[^>]*>\s*Offline\s*<\/Badge>/);
@@ -308,6 +165,8 @@ describe("@apadgett/design parity, skeletons, motion, mobile ergonomics & anti-c
     expect(radar).not.toContain('label="SPC"');
     expect(radar).not.toContain("{props.location.nexradSite} Radar");
     expect(radar).toContain("formatSpcCategory");
+    expect(radar).toMatch(/aria-label="Radar frame timeline"[\s\S]*?h-11\s+flex-1[\s\S]*?sm:h-9/);
+    expect(radar).toMatch(/function LayerToggle[\s\S]*?min-h-\[44px\]/);
     expect(comp("RadarMapInner")).toContain("formatSpcCategory");
 
     const ensChart = comp("EnsembleChart");
@@ -366,8 +225,9 @@ describe("@apadgett/design parity, skeletons, motion, mobile ergonomics & anti-c
     const aiSrc = read("src/services/domain/ai-context.ts");
     expect(aiSrc).not.toContain("[TWIN CITIES METARs]");
     expect(aiSrc).not.toContain("[NWS MPX AFD]");
+  });
 
-    // Explainer edge cases & null safety
+  it("enforces explainer edge cases and null safety", () => {
     expect(explainers.buildAfdExplainer("   ").title).toBe("NWS Discussion");
     expect(
       explainers.buildDewPointExplainer({ dewpointF: null, comfortLabel: "" }).currentReading

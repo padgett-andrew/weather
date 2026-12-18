@@ -23,8 +23,7 @@ export function MobileBottomNav(props: MobileBottomNavProps) {
   return (
     <nav
       aria-label="Mobile navigation"
-      class="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-glass backdrop-blur-xl md:hidden"
-      style={{ "padding-bottom": "var(--safe-bottom)" }}
+      class="safe-pb-bare fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-glass backdrop-blur-xl md:hidden"
     >
       <div class="mx-auto grid max-w-md grid-cols-4 gap-1 px-2 py-1.5">
         <For each={ITEMS}>

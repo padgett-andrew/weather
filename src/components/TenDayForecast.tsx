@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { CalendarDays, Droplets } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/Primitives";
 import type { ForecastApiResponse } from "@/lib/types/dashboard";
@@ -39,6 +39,7 @@ function ForecastDayRow(props: {
   readonly currentDotPct: number | null;
   readonly onSelect: () => void;
 }) {
+  const gradId = createUniqueId();
   const label = () => formatDayLabel(props.day.date, props.index);
   const cond = () => describeWmoCode(props.day.weatherCode, true);
   const bar = () => computeThermalBarGeometry(props.day.tempMinF, props.day.tempMaxF, props.bounds);
@@ -87,27 +88,47 @@ function ForecastDayRow(props: {
         <span class="w-8 text-right text-xs text-muted">
           {props.day.tempMinF !== null ? `${Math.round(props.day.tempMinF)}°` : "—"}
         </span>
-        <div class="relative h-1.5 flex-1 overflow-visible rounded-full bg-surface-elevated">
+        <svg
+          class="h-3 flex-1 overflow-visible"
+          viewBox="0 0 100 12"
+          preserveAspectRatio="xMidYMid meet"
+          aria-hidden="true"
+        >
+          <rect x="0" y="3" width="100" height="6" rx="3" fill="var(--pd-color-surface-elevated)" />
           <Show when={bar()}>
             {(b) => (
-              <div
-                class="absolute bottom-0 top-0 rounded-full"
-                style={{
-                  left: `${b().leftPct}%`,
-                  width: `${b().widthPct}%`,
-                  background: b().gradientCss,
-                }}
-              />
+              <>
+                <defs>
+                  <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color={b().lowColor} />
+                    <stop offset="50%" stop-color={b().midColor} />
+                    <stop offset="100%" stop-color={b().highColor} />
+                  </linearGradient>
+                </defs>
+                <rect
+                  x={b().leftPct}
+                  y="3"
+                  width={b().widthPct}
+                  height="6"
+                  rx="3"
+                  fill={`url(#${gradId})`}
+                />
+              </>
             )}
           </Show>
           <Show when={props.index === 0 && props.currentDotPct !== null}>
-            <span
-              title={`Current: ${Math.round(props.currentTempF ?? 0)}°F`}
-              class="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-text shadow-xs"
-              style={{ left: `${props.currentDotPct}%` }}
-            />
+            <circle
+              cx={props.currentDotPct!}
+              cy="6"
+              r="4.5"
+              fill="var(--pd-color-text)"
+              stroke="var(--pd-color-surface)"
+              stroke-width="2"
+            >
+              <title>{`Current: ${Math.round(props.currentTempF ?? 0)}°F`}</title>
+            </circle>
           </Show>
-        </div>
+        </svg>
         <span class="w-8 text-xs font-semibold text-text">
           {props.day.tempMaxF !== null ? `${Math.round(props.day.tempMaxF)}°` : "—"}
         </span>

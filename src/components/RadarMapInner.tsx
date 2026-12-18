@@ -1,3 +1,4 @@
+import { SANCTUARY_TOKENS } from "@apadgett/design/tokens";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { createEffect } from "solid-js";
@@ -17,11 +18,11 @@ function basemapUrlForTheme(theme: ResolvedTheme): string {
 
 function buildStationMarkersLayer(location: LocationConfig, resolved: ResolvedTheme): L.LayerGroup {
   const group = L.layerGroup();
-  const isLight = resolved === "light";
-  const primaryColor = isLight ? "#1d4f7a" : "#6aa0cc";
-  const primaryFill = "#2f6b99";
-  const secondaryColor = isLight ? "#526072" : "#8e99ad";
-  const secondaryFill = isLight ? "#eef2f6" : "#252c3b";
+  const palette = SANCTUARY_TOKENS[resolved];
+  const primaryColor = palette.minerals.cerulean.bright;
+  const primaryFill = palette.minerals.cerulean.base;
+  const secondaryColor = palette.text.muted;
+  const secondaryFill = palette.surfaces.surfaceElevated;
 
   if (location.stations.length === 0) {
     L.circleMarker([location.lat, location.lon], {
@@ -55,7 +56,8 @@ function buildStationMarkersLayer(location: LocationConfig, resolved: ResolvedTh
   return group;
 }
 
-function buildSpcGeoJsonLayer(geo: unknown): L.GeoJSON | null {
+function buildSpcGeoJsonLayer(geo: unknown, resolved: ResolvedTheme): L.GeoJSON | null {
+  const fallbackAmber = SANCTUARY_TOKENS[resolved].minerals.amber.base;
   try {
     return L.geoJSON(geo as GeoJSON.GeoJsonObject, {
       filter: (feature) => {
@@ -67,8 +69,8 @@ function buildSpcGeoJsonLayer(geo: unknown): L.GeoJSON | null {
       style: (feature) => {
         const p = (feature?.properties ?? {}) as Record<string, string>;
         return {
-          color: p.stroke || "#dfb267",
-          fillColor: p.fill || "#dfb267",
+          color: p.stroke || fallbackAmber,
+          fillColor: p.fill || fallbackAmber,
           weight: 1.5,
           fillOpacity: 0.14,
         };
@@ -89,15 +91,16 @@ function buildSpcGeoJsonLayer(geo: unknown): L.GeoJSON | null {
   }
 }
 
-function buildAlertsLayer(alerts: readonly ActiveAlert[]): L.LayerGroup {
+function buildAlertsLayer(alerts: readonly ActiveAlert[], resolved: ResolvedTheme): L.LayerGroup {
   const group = L.layerGroup();
+  const alertRose = SANCTUARY_TOKENS[resolved].minerals.rose.base;
   for (const alert of alerts) {
     if (!alert.geometry) continue;
     try {
       L.geoJSON(alert.geometry as GeoJSON.GeoJsonObject, {
         style: {
-          color: "#e5929a",
-          fillColor: "#e5929a",
+          color: alertRose,
+          fillColor: alertRose,
           weight: 2,
           fillOpacity: 0.16,
         },
@@ -111,14 +114,18 @@ function buildAlertsLayer(alerts: readonly ActiveAlert[]): L.LayerGroup {
   return group;
 }
 
-function buildLsrLayer(reports: readonly LocalStormReport[]): L.LayerGroup {
+function buildLsrLayer(
+  reports: readonly LocalStormReport[],
+  resolved: ResolvedTheme
+): L.LayerGroup {
   const group = L.layerGroup();
+  const amber = SANCTUARY_TOKENS[resolved].minerals.amber;
   for (const r of reports) {
     if (r.lat === null || r.lon === null) continue;
     L.circleMarker([r.lat, r.lon], {
       radius: 5,
-      color: "#ecc98e",
-      fillColor: "#dfb267",
+      color: amber.bright,
+      fillColor: amber.base,
       fillOpacity: 0.85,
       weight: 1.5,
     })
@@ -232,41 +239,41 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
   );
 
   createEffect(
-    () => ({ show: props.showSpc, geo: props.spcDay1GeoJson }),
-    ({ show, geo }) => {
+    () => ({ show: props.showSpc, geo: props.spcDay1GeoJson, resolved: theme.resolved() }),
+    ({ show, geo, resolved }) => {
       if (!map) return;
       if (spcLayer) {
         map.removeLayer(spcLayer);
         spcLayer = null;
       }
       if (!show || !geo) return;
-      const layer = buildSpcGeoJsonLayer(geo);
+      const layer = buildSpcGeoJsonLayer(geo, resolved);
       if (layer) spcLayer = layer.addTo(map);
     }
   );
 
   createEffect(
-    () => ({ show: props.showAlerts, alerts: props.alerts }),
-    ({ show, alerts }) => {
+    () => ({ show: props.showAlerts, alerts: props.alerts, resolved: theme.resolved() }),
+    ({ show, alerts, resolved }) => {
       if (!map) return;
       if (alertsLayer) {
         map.removeLayer(alertsLayer);
         alertsLayer = null;
       }
       if (!show) return;
-      alertsLayer = buildAlertsLayer(alerts).addTo(map);
+      alertsLayer = buildAlertsLayer(alerts, resolved).addTo(map);
     }
   );
 
   createEffect(
-    () => props.localStormReports,
-    (reports) => {
+    () => ({ reports: props.localStormReports, resolved: theme.resolved() }),
+    ({ reports, resolved }) => {
       if (!map) return;
       if (lsrLayer) {
         map.removeLayer(lsrLayer);
         lsrLayer = null;
       }
-      lsrLayer = buildLsrLayer(reports).addTo(map);
+      lsrLayer = buildLsrLayer(reports, resolved).addTo(map);
     }
   );
 

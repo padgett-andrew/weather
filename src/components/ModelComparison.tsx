@@ -43,6 +43,18 @@ export function buildModelComparisonChartData(
   return { labels, series };
 }
 
+const MODEL_DOT_CLASS: Record<string, string> = {
+  ncep_nbm_conus: "bg-accent",
+  ncep_hrrr_conus: "bg-rose",
+  gfs_seamless: "bg-sage",
+  ecmwf_ifs025: "bg-amber",
+  icon_seamless: "bg-violet",
+};
+
+function modelDotClass(modelId: string): string {
+  return MODEL_DOT_CLASS[modelId] ?? "bg-muted";
+}
+
 export function ModelComparison(props: ModelComparisonProps) {
   const [chartVar, setChartVar] = createSignal<"temp" | "precip">("temp");
   const getChartTheme = useChartTheme();
@@ -132,8 +144,8 @@ export function ModelComparison(props: ModelComparisonProps) {
                   <div class="min-w-0">
                     <div class="flex items-center gap-2 font-semibold text-text">
                       <span
-                        class="h-2 w-2 shrink-0 rounded-full"
-                        style={{ "background-color": modelColor(m.modelId) }}
+                        class={["h-2 w-2 shrink-0 rounded-full", modelDotClass(m.modelId)]}
+                        aria-hidden="true"
                       />
                       <span class="truncate">{m.label}</span>
                       <Show when={m.status === "degraded"}>
@@ -190,8 +202,8 @@ export function ModelComparison(props: ModelComparisonProps) {
                       <td class="py-2.5 pr-3 font-medium text-text">
                         <span class="inline-flex items-center gap-2">
                           <span
-                            class="h-2 w-2 rounded-full"
-                            style={{ "background-color": modelColor(m.modelId) }}
+                            class={["h-2 w-2 rounded-full", modelDotClass(m.modelId)]}
+                            aria-hidden="true"
                           />
                           {m.label}
                           <Show when={m.status === "degraded"}>

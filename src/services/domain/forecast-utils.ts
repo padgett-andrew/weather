@@ -17,6 +17,9 @@ export interface ThermalBounds {
 export interface ThermalBarGeometry {
   readonly leftPct: number;
   readonly widthPct: number;
+  readonly lowColor: string;
+  readonly midColor: string;
+  readonly highColor: string;
   readonly gradientCss: string;
 }
 
@@ -41,17 +44,17 @@ export function computeThermalBounds(days: readonly DailyRangeInput[]): ThermalB
 }
 
 /**
- * Maps a temperature in °F to a perceptually calibrated thermal hex color.
+ * Maps a temperature in °F to a theme-aware Sanctuary semantic mineral token.
  */
 function tempFToColor(tempF: number): string {
-  if (tempF <= 5) return "#6366f1"; // Arctic indigo
-  if (tempF <= 20) return "#3b82f6"; // Deep cold blue
-  if (tempF <= 32) return "#38bdf8"; // Freezing sky
-  if (tempF <= 45) return "#22d3ee"; // Crisp cyan
-  if (tempF <= 58) return "#34d399"; // Mild emerald
-  if (tempF <= 72) return "#fbbf24"; // Warm amber
-  if (tempF <= 85) return "#f97316"; // Hot orange
-  return "#f43f5e"; // Extreme heat rose
+  if (tempF <= 5) return "var(--pd-color-violet)"; // Arctic
+  if (tempF <= 20) return "var(--pd-color-blue)"; // Deep cold
+  if (tempF <= 32) return "var(--pd-color-cerulean-bright)"; // Freezing
+  if (tempF <= 45) return "var(--pd-color-teal)"; // Crisp cool
+  if (tempF <= 58) return "var(--pd-color-sage)"; // Mild
+  if (tempF <= 72) return "var(--pd-color-amber)"; // Warm
+  if (tempF <= 85) return "var(--pd-color-terracotta)"; // Hot
+  return "var(--pd-color-rose)"; // Extreme heat
 }
 
 /**
@@ -89,6 +92,9 @@ export function computeThermalBarGeometry(
   return {
     leftPct: Math.round(adjustedLeft * 10) / 10,
     widthPct: Math.round(widthPct * 10) / 10,
+    lowColor,
+    midColor,
+    highColor,
     gradientCss: `linear-gradient(90deg, ${lowColor} 0%, ${midColor} 50%, ${highColor} 100%)`,
   };
 }
