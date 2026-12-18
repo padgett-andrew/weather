@@ -35,9 +35,7 @@ export function tickValueAtSlot(bounds: AxisBounds, slot: number): number {
  * Computes a clean right-hand axis ceiling (in inches/hr) for hourly liquid
  * precipitation bars so light rain stays legible without conflating onto 0–100%.
  */
-export function computePrecipRateAxisMax(
-  values: readonly (number | null)[]
-): number {
+export function computePrecipRateAxisMax(values: readonly (number | null)[]): number {
   let peak = 0;
   for (const v of values) {
     if (typeof v === "number" && Number.isFinite(v) && v > peak) peak = v;

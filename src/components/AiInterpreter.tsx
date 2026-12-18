@@ -1,8 +1,8 @@
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { AlertCircle, Loader2, Send, Sparkles } from "@/components/ui/Icons";
 import {
-  createAiInterpreterController,
   type AiLocationTarget,
+  createAiInterpreterController,
   type QaTurn,
 } from "@/lib/ai-interpreter-controller";
 import type { LocationConfig } from "@/lib/config/locations";
@@ -14,7 +14,8 @@ import type {
   ModelsApiResponse,
   ObservationsApiResponse,
 } from "@/lib/types/dashboard";
-import { MAX_QA_QUESTION_CHARS, type AiBriefing } from "@/services/ai-context";
+import type { AiBriefing } from "@/lib/types/weather";
+import { MAX_QA_QUESTION_CHARS } from "@/services/domain/ai-context";
 
 interface AiInterpreterProps {
   readonly location: LocationConfig;
@@ -92,7 +93,9 @@ export function AiInterpreter(props: AiInterpreterProps) {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
           <Sparkles class="h-4 w-4 shrink-0 text-violet-bright" />
-          <h2 class="font-display text-lg font-semibold tracking-tight text-text">Forecast Q&amp;A</h2>
+          <h2 class="font-display text-lg font-semibold tracking-tight text-text">
+            Forecast Q&amp;A
+          </h2>
         </div>
 
         <button
@@ -157,11 +160,12 @@ export function AiInterpreter(props: AiInterpreterProps) {
             <For each={history()}>
               {(turn) => (
                 <div
-                  class={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                  class={[
+                    "rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed",
                     turn.role === "user"
                       ? "ml-8 bg-accent font-medium text-on-accent"
-                      : "mr-8 whitespace-pre-line bg-surface-calm text-text-secondary"
-                  }`}
+                      : "mr-8 whitespace-pre-line bg-surface-calm text-text-secondary",
+                  ]}
                 >
                   {turn.text}
                 </div>
@@ -220,9 +224,7 @@ function BriefingBlock(props: {
 }) {
   return (
     <div class="tonal-tile space-y-1 p-3.5">
-      <div class={`text-xs font-medium ${BRIEFING_HEADING_TONE[props.tone]}`}>
-        {props.title}
-      </div>
+      <div class={`text-xs font-medium ${BRIEFING_HEADING_TONE[props.tone]}`}>{props.title}</div>
       <p class="text-xs leading-relaxed text-text-secondary">{props.body}</p>
     </div>
   );

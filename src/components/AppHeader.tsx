@@ -5,7 +5,7 @@ import type { LocationConfig } from "@/lib/config/locations";
 
 export type WeatherTab = "today" | "radar" | "models" | "discussion";
 
-export const WEATHER_TABS: readonly {
+const WEATHER_TABS: readonly {
   readonly id: WeatherTab;
   readonly label: string;
 }[] = [
@@ -33,10 +33,7 @@ export function AppHeader(props: AppHeaderProps) {
   const theme = useTheme();
 
   return (
-    <header
-      class="sticky top-0 z-30 border-b border-border bg-surface-glass backdrop-blur-xl"
-      style={{ "padding-top": "var(--safe-top)" }}
-    >
+    <header class="safe-pt sticky top-0 z-30 border-b border-border bg-surface-glass backdrop-blur-xl">
       <div class="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6 sm:py-3">
         <div class="flex min-w-0 items-center gap-2.5">
           <button
@@ -69,11 +66,12 @@ export function AppHeader(props: AppHeaderProps) {
                   type="button"
                   aria-current={active() ? "page" : undefined}
                   onClick={() => props.onSelectTab(tab.id)}
-                  class={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  class={[
+                    "cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
                     active()
                       ? "bg-surface-elevated text-text shadow-xs"
-                      : "text-text-secondary hover:text-text"
-                  }`}
+                      : "text-text-secondary hover:text-text",
+                  ]}
                 >
                   {tab.label}
                 </button>

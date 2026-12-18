@@ -1,9 +1,13 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { Cloud, Droplets, Sunrise, Sunset, Wind } from "@/components/ui/Icons";
-import type { DailyForecastPoint } from "@/providers/open-meteo/forecast";
-import { degToCompass16, formatDayLabel, formatLocalTimeHm } from "@/services/forecast-utils";
-import { describeWmoCode } from "@/services/wmo-codes";
+import type { DailyForecastPoint } from "@/lib/types/weather";
+import {
+  degToCompass16,
+  formatDayLabel,
+  formatLocalTimeHm,
+} from "@/services/domain/forecast-utils";
+import { describeWmoCode } from "@/services/domain/wmo-codes";
 import { WeatherIcon } from "./WeatherIcon";
 
 interface ForecastDaySummaryProps {
@@ -39,9 +43,7 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
     const speed = Math.round(props.day.windMaxMph);
     if (speed === 0) return "Calm";
     const dir =
-      props.day.windDirDominantDeg !== null
-        ? degToCompass16(props.day.windDirDominantDeg)
-        : null;
+      props.day.windDirDominantDeg !== null ? degToCompass16(props.day.windDirDominantDeg) : null;
     return dir && dir !== "—" ? `${dir} ${speed} mph` : `${speed} mph`;
   };
 

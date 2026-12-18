@@ -1,28 +1,20 @@
-import type { ActiveAlert } from "@/providers/nws/client";
 import type {
-  LocalStormReport,
-  NexradFrame,
-  SpcDayOutlookSummary,
-} from "@/providers/iem/client";
-import type {
-  ModelSummaryRow,
-  PrimaryAtmosphereSeries,
-} from "@/providers/open-meteo/models";
-import type {
+  ActiveAlert,
+  DailyClimateNormalsAndRecords,
   DailyForecastPoint,
-  HourlyForecastPoint,
-} from "@/providers/open-meteo/forecast";
-import type { ParsedAfd } from "@/services/afd-parser";
-import type { DailyClimateNormalsAndRecords } from "@/services/climate-context";
-import type {
   HourlyEnsemblePoint,
-  WindowAgreementSummary,
-} from "@/services/ensemble-stats";
-import type {
+  HourlyForecastPoint,
+  LocalStormReport,
   MetroSpreadSummary,
+  ModelSummaryRow,
+  NexradFrame,
+  ParsedAfd,
+  PrimaryAtmosphereSeries,
+  SpcDayOutlookSummary,
   StationObservation,
-} from "@/services/metro-spread";
-import type { WinterRealitySummary } from "@/services/winter-metrics";
+  WindowAgreementSummary,
+  WinterRealitySummary,
+} from "./weather";
 
 export interface ClimateApiResponse {
   readonly climate: DailyClimateNormalsAndRecords;
@@ -130,10 +122,7 @@ export function formatClockTime(
   }
 }
 
-export function isTimestampStale(
-  iso: string | null | undefined,
-  maxAgeMinutes = 90
-): boolean {
+export function isTimestampStale(iso: string | null | undefined, maxAgeMinutes = 90): boolean {
   if (!iso) return false;
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return false;

@@ -13,7 +13,7 @@ import {
   Snowflake,
   Sun,
 } from "@/components/ui/Icons";
-import { describeWmoCode, type WeatherCategory } from "@/services/wmo-codes";
+import { describeWmoCode, type WeatherCategory } from "@/services/domain/wmo-codes";
 
 interface WeatherIconProps {
   readonly code: number | null | undefined;

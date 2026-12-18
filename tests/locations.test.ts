@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   ALLOWED_STATION_IDS,
-  MINNEAPOLIS_LOCATION,
   coordinatesSchema,
+  MINNEAPOLIS_LOCATION,
   stationIdSchema,
 } from "@/lib/config/locations";
 

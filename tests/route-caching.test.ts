@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as resolveLocation } from "@/app/api/location/resolve/route";
 import { GET as getClimate } from "@/app/api/weather/climate/route";
 import { GET as getObservations } from "@/app/api/weather/observations/route";
-import { clearAllServerCaches } from "@/services/server-cache";
+import { clearAllServerCaches } from "@/services/application/server-cache";
 
 async function withProductionCaching<T>(fn: () => Promise<T>): Promise<T> {
   const env = process.env as Record<string, string | undefined>;
@@ -47,8 +47,7 @@ describe("production-mode route caching regressions (offline)", () => {
                 gridY: 73,
                 radarStation: "KLOT",
                 timeZone: "America/Chicago",
-                observationStations:
-                  "https://api.weather.gov/gridpoints/LOT/76,73/stations",
+                observationStations: "https://api.weather.gov/gridpoints/LOT/76,73/stations",
                 relativeLocation: {
                   properties: { city: "Chicago", state: "IL" },
                 },
@@ -117,8 +116,7 @@ describe("production-mode route caching regressions (offline)", () => {
                 gridY: 73,
                 radarStation: "KLOT",
                 timeZone: "America/Chicago",
-                observationStations:
-                  "https://api.weather.gov/gridpoints/LOT/76,73/stations",
+                observationStations: "https://api.weather.gov/gridpoints/LOT/76,73/stations",
                 relativeLocation: {
                   properties: { city: "Chicago", state: "IL" },
                 },
@@ -173,44 +171,41 @@ describe("production-mode route caching regressions (offline)", () => {
 
   it("handles supplementary-plane Unicode characters at truncation boundaries on /api/location/resolve without URIError", async () => {
     await withProductionCaching(async () => {
-      const fetchSpy = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async (input) => {
-          const url = String(input);
-          if (url.includes("/points/")) {
-            return new Response(
-              JSON.stringify({
-                properties: {
-                  cwa: "LOT",
-                  gridX: 76,
-                  gridY: 73,
-                  radarStation: "KLOT",
-                  timeZone: "America/Chicago",
-                  observationStations:
-                    "https://api.weather.gov/gridpoints/LOT/76,73/stations",
-                  relativeLocation: {
-                    properties: { city: "Chicago", state: "IL" },
-                  },
-                },
-              }),
-              { status: 200 }
-            );
-          }
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes("/points/")) {
           return new Response(
             JSON.stringify({
-              features: [
-                {
-                  geometry: { coordinates: [-87.9, 41.98] },
-                  properties: {
-                    stationIdentifier: "KORD",
-                    name: "Chicago O'Hare Intl",
-                  },
+              properties: {
+                cwa: "LOT",
+                gridX: 76,
+                gridY: 73,
+                radarStation: "KLOT",
+                timeZone: "America/Chicago",
+                observationStations: "https://api.weather.gov/gridpoints/LOT/76,73/stations",
+                relativeLocation: {
+                  properties: { city: "Chicago", state: "IL" },
                 },
-              ],
+              },
             }),
             { status: 200 }
           );
-        });
+        }
+        return new Response(
+          JSON.stringify({
+            features: [
+              {
+                geometry: { coordinates: [-87.9, 41.98] },
+                properties: {
+                  stationIdentifier: "KORD",
+                  name: "Chicago O'Hare Intl",
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      });
 
       const boundaryName = "A".repeat(59) + "🌧";
       const nameUrl = `http://localhost/api/location/resolve?lat=41.8781&lon=-87.6298&name=${encodeURIComponent(boundaryName)}&state=IL`;
@@ -293,9 +288,7 @@ describe("production-mode route caching regressions (offline)", () => {
       });
 
       const customRes = await getObservations(
-        new Request(
-          "http://localhost/api/weather/observations?stations=KMSP,KMIC,KSTP,KFCM"
-        )
+        new Request("http://localhost/api/weather/observations?stations=KMSP,KMIC,KSTP,KFCM")
       );
       expect(customRes.status).toBe(200);
       expect(customRes.headers.get("X-Cache")).toBe("MISS");
@@ -304,7 +297,7 @@ describe("production-mode route caching regressions (offline)", () => {
         degradedSources: string[];
       };
       expect(customBody.degradedSources).toHaveLength(0);
-      expect(customBody.observations[0].stationName).toBe("KMSP");
+      expect(customBody.observations[0]?.stationName).toBe("KMSP");
 
       // Default call must not collide with the custom-stations cache entry
       const defaultRes = await getObservations(
@@ -315,9 +308,7 @@ describe("production-mode route caching regressions (offline)", () => {
       const defaultBody = (await defaultRes.json()) as {
         observations: { stationId: string; stationName: string }[];
       };
-      expect(defaultBody.observations[0].stationName).toBe(
-        "Minneapolis–St. Paul Intl"
-      );
+      expect(defaultBody.observations[0]?.stationName).toBe("Minneapolis–St. Paul Intl");
 
       // Repeating default call hits the default curated cache entry
       const defaultHitRes = await getObservations(
@@ -328,9 +319,7 @@ describe("production-mode route caching regressions (offline)", () => {
       const defaultHitBody = (await defaultHitRes.json()) as {
         observations: { stationId: string; stationName: string }[];
       };
-      expect(defaultHitBody.observations[0].stationName).toBe(
-        "Minneapolis–St. Paul Intl"
-      );
+      expect(defaultHitBody.observations[0]?.stationName).toBe("Minneapolis–St. Paul Intl");
     });
   });
 

@@ -1,12 +1,7 @@
-import {
-  MINNEAPOLIS_LOCATION,
-  coordinatesSchema,
-  timezoneSchema,
-} from "./locations";
+import { coordinatesSchema, MINNEAPOLIS_LOCATION, timezoneSchema } from "./locations";
 
 export type CoordParseResult =
-  | { ok: true; lat: number; lon: number; timezone: string }
-  | { ok: false; error: string };
+  { ok: true; lat: number; lon: number; timezone: string } | { ok: false; error: string };
 
 export function parseLocationQuery(url: string): CoordParseResult {
   const { searchParams } = new URL(url);

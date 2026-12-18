@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { searchUsLocations } from "@/providers/open-meteo/geocoding";
-import { withJsonRouteCache } from "@/services/server-cache";
+import { withJsonRouteCache } from "@/services/application/server-cache";
 
 const querySchema = z.string().trim().min(2).max(80);
 
@@ -8,10 +8,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const parsed = querySchema.safeParse(searchParams.get("q") ?? "");
   if (!parsed.success) {
-    return Response.json(
-      { error: "Query must be 2–80 characters." },
-      { status: 400 }
-    );
+    return Response.json({ error: "Query must be 2–80 characters." }, { status: 400 });
   }
 
   try {

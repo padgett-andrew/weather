@@ -1,6 +1,6 @@
-import type { SemanticTone } from "@/components/ui/Primitives";
+import type { SemanticTone } from "@/lib/types/weather";
 
-export interface ExplainerSection {
+interface ExplainerSection {
   readonly heading: string;
   readonly body: string;
 }
@@ -13,6 +13,32 @@ export interface MeteorologyExplainer {
   readonly sections: readonly ExplainerSection[];
 }
 
+function formatConditionalRange(p50: number | null, p90: number | null): string | null {
+  if (p50 === null || p50 < 0.01) return null;
+  if (p90 !== null && p90 >= p50 + 0.08) {
+    return `${p50.toFixed(2)}"–${p90.toFixed(2)}" if wet`;
+  }
+  return `${p50.toFixed(2)}" if wet`;
+}
+
+function summarizePopToday(agreementPct: number | null, conditionalP50In: number | null): string {
+  if (agreementPct === null) return "Waiting for ensemble totals.";
+  if (agreementPct < 15) {
+    return "Nearly every model run stays dry over the next 24 hours.";
+  }
+  const wetP50 = conditionalP50In ?? 0;
+  if (agreementPct < 50 && wetP50 >= 0.25) {
+    return "Fewer than half of model runs hit the area, but the wetter runs bring meaningful totals — storm track is the hinge.";
+  }
+  if (agreementPct < 50) {
+    return "Only a minority of runs bring precipitation, and even those stay light.";
+  }
+  if (wetP50 >= 0.35) {
+    return "Most model runs agree on measurable precipitation with solid totals.";
+  }
+  return "Most model runs bring precipitation, though totals stay modest.";
+}
+
 export function buildPopRealityExplainer(params: {
   readonly agreementPct: number | null;
   readonly wetMembers: number;
@@ -20,33 +46,12 @@ export function buildPopRealityExplainer(params: {
   readonly conditionalP50In: number | null;
   readonly conditionalP90In: number | null;
 }): MeteorologyExplainer {
-  const condRange =
-    params.conditionalP50In !== null && params.conditionalP50In >= 0.01
-      ? params.conditionalP90In !== null && params.conditionalP90In >= params.conditionalP50In + 0.08
-        ? `${params.conditionalP50In.toFixed(2)}"–${params.conditionalP90In.toFixed(2)}" if wet`
-        : `${params.conditionalP50In.toFixed(2)}" if wet`
-      : null;
+  const condRange = formatConditionalRange(params.conditionalP50In, params.conditionalP90In);
 
   const reading =
     params.agreementPct !== null
       ? `${params.agreementPct}% wet (${params.wetMembers}/${params.validMembers} runs)${condRange ? ` · ${condRange}` : ""}`
       : undefined;
-
-  let today = "Waiting for ensemble totals.";
-  if (params.agreementPct !== null) {
-    if (params.agreementPct < 15) {
-      today = "Nearly every model run stays dry over the next 24 hours.";
-    } else if (params.agreementPct < 50 && (params.conditionalP50In ?? 0) >= 0.25) {
-      today =
-        "Fewer than half of model runs hit the area, but the wetter runs bring meaningful totals — storm track is the hinge.";
-    } else if (params.agreementPct < 50) {
-      today = "Only a minority of runs bring precipitation, and even those stay light.";
-    } else if ((params.conditionalP50In ?? 0) >= 0.35) {
-      today = "Most model runs agree on measurable precipitation with solid totals.";
-    } else {
-      today = "Most model runs bring precipitation, though totals stay modest.";
-    }
-  }
 
   return {
     id: "pop-reality",
@@ -54,7 +59,10 @@ export function buildPopRealityExplainer(params: {
     tone: "accent",
     currentReading: reading,
     sections: [
-      { heading: "Today", body: today },
+      {
+        heading: "Today",
+        body: summarizePopToday(params.agreementPct, params.conditionalP50In),
+      },
       {
         heading: "How it works",
         body: "Standard forecasts fold two questions into one percentage: whether precipitation reaches you, and how hard it falls. Separating model agreement from wet-run totals shows whether 30% means passing drizzle or a grazing storm.",
@@ -175,7 +183,7 @@ export function buildThermalSlrExplainer(params: {
       },
       {
         heading: "Snow ratio",
-        body: "The same 0.50\" of liquid yields about 4\" of heavy slush at an 8:1 ratio or 8\" of fluffy powder at 16:1.",
+        body: 'The same 0.50" of liquid yields about 4" of heavy slush at an 8:1 ratio or 8" of fluffy powder at 16:1.',
       },
     ],
   };

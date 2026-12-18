@@ -1,14 +1,16 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { CalendarDays, Droplets } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/Primitives";
 import type { ForecastApiResponse } from "@/lib/types/dashboard";
+import type { DailyForecastPoint } from "@/lib/types/weather";
 import {
   computeCurrentTempDotPct,
   computeThermalBarGeometry,
   computeThermalBounds,
   formatDayLabel,
-} from "@/services/forecast-utils";
-import { describeWmoCode } from "@/services/wmo-codes";
+  type ThermalBounds,
+} from "@/services/domain/forecast-utils";
+import { describeWmoCode } from "@/services/domain/wmo-codes";
 import { ForecastGraphs } from "./ForecastGraphs";
 import { WeatherIcon } from "./WeatherIcon";
 
@@ -16,6 +18,123 @@ interface TenDayForecastProps {
   readonly forecast: ForecastApiResponse | null;
   readonly currentTempF: number | null;
   readonly loading: boolean;
+}
+
+function formatDayPrecipSuffix(day: DailyForecastPoint, hasSnow: boolean): string {
+  if (hasSnow && day.snowfallSumIn !== null) {
+    return ` · ${day.snowfallSumIn.toFixed(1)}"`;
+  }
+  if ((day.precipSumIn ?? 0) >= 0.05 && day.precipSumIn !== null) {
+    return ` · ${day.precipSumIn.toFixed(2)}"`;
+  }
+  return "";
+}
+
+function ForecastDayRow(props: {
+  readonly day: DailyForecastPoint;
+  readonly index: number;
+  readonly selected: boolean;
+  readonly bounds: ThermalBounds;
+  readonly currentTempF: number | null;
+  readonly currentDotPct: number | null;
+  readonly onSelect: () => void;
+}) {
+  const gradId = createUniqueId();
+  const label = () => formatDayLabel(props.day.date, props.index);
+  const cond = () => describeWmoCode(props.day.weatherCode, true);
+  const bar = () => computeThermalBarGeometry(props.day.tempMinF, props.day.tempMaxF, props.bounds);
+  const showPrecipBadge = () =>
+    props.day.precipProbMaxPct !== null && props.day.precipProbMaxPct >= 15;
+  const hasSnow = () => (props.day.snowfallSumIn ?? 0) >= 0.1;
+
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={props.selected ? "true" : "false"}
+      onClick={() => props.onSelect()}
+      class={[
+        "group flex min-h-[48px] w-full cursor-pointer items-center gap-2.5 px-2.5 py-2.5 text-left transition-colors",
+        props.selected
+          ? "rounded-xl bg-accent-soft/65"
+          : "hover:rounded-xl hover:bg-surface-calm/70",
+      ]}
+    >
+      <div class="w-14 shrink-0">
+        <div
+          class={["text-xs font-semibold", props.index === 0 ? "text-accent-bright" : "text-text"]}
+        >
+          {label().weekday}
+        </div>
+        <div class="num text-[11px] text-muted">{label().monthDay}</div>
+      </div>
+
+      <div class="flex min-w-0 flex-1 items-center gap-2">
+        <WeatherIcon code={props.day.weatherCode} class="h-4 w-4" />
+        <div class="min-w-0">
+          <div class="truncate text-xs text-text-secondary">{cond().shortLabel}</div>
+          <Show when={showPrecipBadge()}>
+            <div class="num flex items-center gap-1 text-[11px]">
+              <Droplets class="h-2.5 w-2.5 text-accent-bright" />
+              <span class={hasSnow() ? "text-teal-bright" : "text-accent-bright"}>
+                {props.day.precipProbMaxPct}%{formatDayPrecipSuffix(props.day, hasSnow())}
+              </span>
+            </div>
+          </Show>
+        </div>
+      </div>
+
+      <div class="num flex w-36 shrink-0 items-center gap-2 sm:w-44">
+        <span class="w-8 text-right text-xs text-muted">
+          {props.day.tempMinF !== null ? `${Math.round(props.day.tempMinF)}°` : "—"}
+        </span>
+        <svg
+          class="h-3 flex-1 overflow-visible"
+          viewBox="0 0 100 12"
+          preserveAspectRatio="xMidYMid meet"
+          aria-hidden="true"
+        >
+          <rect x="0" y="3" width="100" height="6" rx="3" fill="var(--pd-color-surface-elevated)" />
+          <Show when={bar()}>
+            {(b) => (
+              <>
+                <defs>
+                  <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color={b().lowColor} />
+                    <stop offset="50%" stop-color={b().midColor} />
+                    <stop offset="100%" stop-color={b().highColor} />
+                  </linearGradient>
+                </defs>
+                <rect
+                  x={b().leftPct}
+                  y="3"
+                  width={b().widthPct}
+                  height="6"
+                  rx="3"
+                  fill={`url(#${gradId})`}
+                />
+              </>
+            )}
+          </Show>
+          <Show when={props.index === 0 && props.currentDotPct !== null}>
+            <circle
+              cx={props.currentDotPct!}
+              cy="6"
+              r="4.5"
+              fill="var(--pd-color-text)"
+              stroke="var(--pd-color-surface)"
+              stroke-width="2"
+            >
+              <title>{`Current: ${Math.round(props.currentTempF ?? 0)}°F`}</title>
+            </circle>
+          </Show>
+        </svg>
+        <span class="w-8 text-xs font-semibold text-text">
+          {props.day.tempMaxF !== null ? `${Math.round(props.day.tempMaxF)}°` : "—"}
+        </span>
+      </div>
+    </button>
+  );
 }
 
 export function TenDayForecast(props: TenDayForecastProps) {
@@ -81,90 +200,17 @@ export function TenDayForecast(props: TenDayForecastProps) {
               aria-label="Daily forecast rows"
             >
               <For each={daily()}>
-                {(day, idx) => {
-                  const isSelected = () => idx() === safeIndex();
-                  const label = () => formatDayLabel(day.date, idx());
-                  const cond = () => describeWmoCode(day.weatherCode, true);
-                  const bar = () => computeThermalBarGeometry(day.tempMinF, day.tempMaxF, bounds());
-                  const showPrecipBadge = () =>
-                    day.precipProbMaxPct !== null && day.precipProbMaxPct >= 15;
-                  const hasSnow = () => (day.snowfallSumIn ?? 0) >= 0.1;
-
-                  return (
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected() ? "true" : "false"}
-                      onClick={() => setSelectedIndex(idx())}
-                      class={`group flex min-h-[48px] w-full cursor-pointer items-center gap-2.5 px-2.5 py-2.5 text-left transition-colors ${
-                        isSelected()
-                          ? "rounded-xl bg-accent-soft/65"
-                          : "hover:rounded-xl hover:bg-surface-calm/70"
-                      }`}
-                    >
-                      <div class="w-14 shrink-0">
-                        <div
-                          class={`text-xs font-semibold ${
-                            idx() === 0 ? "text-accent-bright" : "text-text"
-                          }`}
-                        >
-                          {label().weekday}
-                        </div>
-                        <div class="num text-[11px] text-muted">{label().monthDay}</div>
-                      </div>
-
-                      <div class="flex min-w-0 flex-1 items-center gap-2">
-                        <WeatherIcon code={day.weatherCode} class="h-4 w-4" />
-                        <div class="min-w-0">
-                          <div class="truncate text-xs text-text-secondary">{cond().shortLabel}</div>
-                          <Show when={showPrecipBadge()}>
-                            <div class="num flex items-center gap-1 text-[11px]">
-                              <Droplets class="h-2.5 w-2.5 text-accent-bright" />
-                              <span class={hasSnow() ? "text-teal-bright" : "text-accent-bright"}>
-                                {day.precipProbMaxPct}%
-                                {hasSnow() && day.snowfallSumIn !== null
-                                  ? ` · ${day.snowfallSumIn.toFixed(1)}"`
-                                  : (day.precipSumIn ?? 0) >= 0.05 && day.precipSumIn !== null
-                                    ? ` · ${day.precipSumIn.toFixed(2)}"`
-                                    : ""}
-                              </span>
-                            </div>
-                          </Show>
-                        </div>
-                      </div>
-
-                      <div class="num flex w-36 shrink-0 items-center gap-2 sm:w-44">
-                        <span class="w-8 text-right text-xs text-muted">
-                          {day.tempMinF !== null ? `${Math.round(day.tempMinF)}°` : "—"}
-                        </span>
-                        <div class="relative h-1.5 flex-1 overflow-visible rounded-full bg-surface-elevated">
-                          <Show when={bar()}>
-                            {(b) => (
-                              <div
-                                class="absolute bottom-0 top-0 rounded-full"
-                                style={{
-                                  left: `${b().leftPct}%`,
-                                  width: `${b().widthPct}%`,
-                                  background: b().gradientCss,
-                                }}
-                              />
-                            )}
-                          </Show>
-                          <Show when={idx() === 0 && currentDotPct() !== null}>
-                            <span
-                              title={`Current: ${Math.round(props.currentTempF ?? 0)}°F`}
-                              class="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-surface bg-text shadow-xs"
-                              style={{ left: `${currentDotPct()}%` }}
-                            />
-                          </Show>
-                        </div>
-                        <span class="w-8 text-xs font-semibold text-text">
-                          {day.tempMaxF !== null ? `${Math.round(day.tempMaxF)}°` : "—"}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                }}
+                {(day, idx) => (
+                  <ForecastDayRow
+                    day={day}
+                    index={idx()}
+                    selected={idx() === safeIndex()}
+                    bounds={bounds()}
+                    currentTempF={props.currentTempF}
+                    currentDotPct={currentDotPct()}
+                    onSelect={() => setSelectedIndex(idx())}
+                  />
+                )}
               </For>
             </div>
 

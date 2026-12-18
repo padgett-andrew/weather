@@ -1,6 +1,6 @@
 import { parseLocationQuery } from "@/lib/config/query-coords";
 import { fetchIemConvectiveContext } from "@/providers/iem/client";
-import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/application/server-cache";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);

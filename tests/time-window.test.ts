@@ -1,21 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as getEnsemble } from "@/app/api/weather/ensemble/route";
 import { sliceForecastHourlyScope } from "@/components/ForecastGraphs";
-import type { HourlyForecastPoint } from "@/providers/open-meteo/forecast";
+import type { HourlyForecastPoint, WindowAgreementSummary } from "@/lib/types/weather";
 import { fetchOpenMeteoModels } from "@/providers/open-meteo/models";
-import {
-  buildPercentileBand,
-  type WindowAgreementSummary,
-} from "@/services/ensemble-stats";
-import {
-  buildWeatherNuanceSnapshot,
-  findPrecipWindows,
-} from "@/services/nuance-synthesis";
-import { classifyPressureTrend, deconstructPop } from "@/services/pop-deconstruct";
-import {
-  findCurrentHourIndex,
-  selectCurrentHourlyPoint,
-} from "@/services/time-window";
+import { buildPercentileBand } from "@/services/domain/ensemble-stats";
+import { buildWeatherNuanceSnapshot, findPrecipWindows } from "@/services/domain/nuance-synthesis";
+import { classifyPressureTrend, deconstructPop } from "@/services/domain/pop-deconstruct";
+import { findCurrentHourIndex, selectCurrentHourlyPoint } from "@/services/domain/time-window";
 
 /**
  * Generates `count` local hourly ISO timestamps starting at 2026-12-17T00:00

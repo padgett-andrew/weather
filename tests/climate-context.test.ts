@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/weather/climate/route";
+import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
+import type { ClimateApiResponse } from "@/lib/types/dashboard";
+import { fetchDailyClimateForLocation } from "@/providers/acis/client";
+import { buildMeteorologicalSnapshot } from "@/services/domain/ai-context";
 import {
   compareWithClimatology,
   extractDailyRecords,
   parseAcisNumber,
-} from "@/services/climate-context";
+} from "@/services/domain/climate-context";
 
-describe("Minneapolis daily climatology & record detection", () => {
+describe("daily climatology & record detection", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -92,12 +96,107 @@ describe("Minneapolis daily climatology & record detection", () => {
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=21600");
 
     const body = (await res.json()) as {
-      climate: { normalHighF: number | null; recordHighF: number | null; recordHighYear: number | null };
+      climate: {
+        normalHighF: number | null;
+        recordHighF: number | null;
+        recordHighYear: number | null;
+      };
       degradedSources: string[];
     };
     expect(body.climate.normalHighF).toBe(39);
     expect(body.climate.recordHighF).toBe(68);
     expect(body.climate.recordHighYear).toBe(1939);
     expect(body.degradedSources).toHaveLength(0);
+  });
+
+  it("avoids Minneapolis MSPthr fallback for non-Minneapolis coordinates while preserving Minneapolis MSPthr", async () => {
+    const iso = "2026-12-17T12:00:00Z";
+    const emptySpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ meta: [] }));
+    const miamiEmpty = await fetchDailyClimateForLocation({
+      lat: 25.7617,
+      lon: -80.1918,
+      timezone: "America/New_York",
+      now: new Date(iso),
+    });
+    expect(miamiEmpty.climate.stationId).toBe("");
+    expect(miamiEmpty.climate.stationId).not.toBe("MSPthr");
+    expect([miamiEmpty.climate.normalHighF, miamiEmpty.climate.recordHighF]).toEqual([null, null]);
+    expect(miamiEmpty.degradedSources).toContain("ACIS Climate Station (unavailable)");
+    expect(emptySpy).toHaveBeenCalledTimes(1);
+
+    const miamiSnap = buildMeteorologicalSnapshot({
+      location: {
+        id: "miami-fl",
+        name: "Miami",
+        state: "FL",
+        lat: 25.7617,
+        lon: -80.1918,
+        timezone: "America/New_York",
+        nwsOffice: "MFL",
+        nwsGridX: 110,
+        nwsGridY: 50,
+        nexradSite: "KAMX",
+        stations: [],
+      },
+      observations: null,
+      ensemble: null,
+      models: null,
+      afd: null,
+      convective: null,
+      climate: miamiEmpty,
+      degradedSources: miamiEmpty.degradedSources,
+    });
+    expect(miamiSnap).not.toContain("[DAILY CLIMATOLOGY & RECORDS");
+    expect(miamiSnap).not.toContain("MSPthr");
+    expect(miamiSnap).toContain("ACIS Climate Station (unavailable)");
+
+    vi.restoreAllMocks();
+    const errSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("Down", { status: 503 }));
+    const miami503 = await fetchDailyClimateForLocation({
+      lat: 25.7617,
+      lon: -80.1918,
+      timezone: "America/New_York",
+      now: new Date(iso),
+    });
+    expect([
+      miami503.climate.stationId,
+      miami503.climate.normalHighF,
+      miami503.climate.recordHighF,
+    ]).toEqual(["", null, null]);
+    expect(miami503.degradedSources.length).toBeGreaterThan(0);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+
+    const routeRes = await GET(
+      new Request(
+        "http://localhost/api/weather/climate?lat=25.7617&lon=-80.1918&tz=America/New_York"
+      )
+    );
+    const routeBody = (await routeRes.json()) as ClimateApiResponse;
+    expect(routeBody.climate.stationId).toBe("");
+    expect(routeBody.degradedSources.length).toBeGreaterThan(0);
+
+    vi.restoreAllMocks();
+    let call = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      call += 1;
+      if (call === 1) {
+        return Response.json({
+          meta: { name: "MINNEAPOLIS ST PAUL AREA" },
+          data: [["2026-12-17", "26.0", "11.0"]],
+        });
+      }
+      return Response.json({ data: [["1939-12-17", "55", "30"]] });
+    });
+    const mpls = await fetchDailyClimateForLocation({
+      lat: MINNEAPOLIS_LOCATION.lat,
+      lon: MINNEAPOLIS_LOCATION.lon,
+      timezone: MINNEAPOLIS_LOCATION.timezone,
+      now: new Date(iso),
+    });
+    expect([mpls.climate.stationId, mpls.climate.normalHighF, mpls.degradedSources.length]).toEqual(
+      ["MSPthr", 26, 0]
+    );
   });
 });

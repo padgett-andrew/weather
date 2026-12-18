@@ -1,0 +1,18 @@
+{
+  "sizes": {
+    "roots": ["src"],
+    "extensions": [".ts", ".tsx", ".css"],
+    "targetLimit": 400,
+    "hardLimit": 500
+  },
+  "hygiene": {
+    "nodeVersionFile": ".node-version",
+    "dockerfiles": ["Dockerfile"],
+    "wranglerFiles": ["wrangler.jsonc"],
+    "minCompatibilityDate": "2026-11-01",
+    "requirePreviewUrls": true
+  },
+  "docs": {
+    "files": ["AGENTS.md", "ARCHITECTURE.md"]
+  }
+}

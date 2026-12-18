@@ -9,9 +9,7 @@ describe("dynamic location search, resolve, and office routing", () => {
   });
 
   it("rejects short search queries with 400 and returns US cities from geocoder", async () => {
-    const shortRes = await searchLocation(
-      new Request("http://localhost/api/location/search?q=a")
-    );
+    const shortRes = await searchLocation(new Request("http://localhost/api/location/search?q=a"));
     expect(shortRes.status).toBe(400);
 
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -34,13 +32,11 @@ describe("dynamic location search, resolve, and office routing", () => {
       )
     );
 
-    const res = await searchLocation(
-      new Request("http://localhost/api/location/search?q=Chicago")
-    );
+    const res = await searchLocation(new Request("http://localhost/api/location/search?q=Chicago"));
     expect(res.status).toBe(200);
     const body = (await res.json()) as { results: { name: string; state: string }[] };
-    expect(body.results[0].name).toBe("Chicago");
-    expect(body.results[0].state).toBe("Illinois");
+    expect(body.results[0]?.name).toBe("Chicago");
+    expect(body.results[0]?.state).toBe("Illinois");
   });
 
   it("resolves arbitrary US coordinates via NWS /points and nearest stations", async () => {
@@ -95,9 +91,7 @@ describe("dynamic location search, resolve, and office routing", () => {
   });
 
   it("validates 3-letter NWS office parameter on /api/weather/afd", async () => {
-    const bad = await getAfd(
-      new Request("http://localhost/api/weather/afd?office=../../etc")
-    );
+    const bad = await getAfd(new Request("http://localhost/api/weather/afd?office=../../etc"));
     expect(bad.status).toBe(400);
   });
 });

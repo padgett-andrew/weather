@@ -1,7 +1,7 @@
 import { parseLocationQuery } from "@/lib/config/query-coords";
 import { fetchOpenMeteoModels } from "@/providers/open-meteo/models";
-import { getRequestWaitUntil, withJsonRouteCache } from "@/services/server-cache";
-import { analyzeWinterReality } from "@/services/winter-metrics";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/application/server-cache";
+import { analyzeWinterReality } from "@/services/domain/winter-metrics";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
@@ -19,12 +19,7 @@ export async function GET(request: Request) {
       waitUntil: getRequestWaitUntil(request),
     },
     async () => {
-      const data = await fetchOpenMeteoModels(
-        coords.lat,
-        coords.lon,
-        coords.timezone,
-        3
-      );
+      const data = await fetchOpenMeteoModels(coords.lat, coords.lon, coords.timezone, 3);
 
       const winter = data.primarySeries
         ? analyzeWinterReality(

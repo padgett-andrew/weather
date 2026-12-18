@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchIemConvectiveContext } from "@/providers/iem/client";
 import {
-  fetchIemConvectiveContext,
+  formatLsrLocation,
+  formatLsrMagnitude,
+  formatLsrType,
   formatSpcCategory,
   hasSpcOutlookPolygons,
   haversineMiles,
-} from "@/providers/iem/client";
+} from "@/services/domain/convective-format";
 
-describe("IEM Local Storm Reports spatial filtering", () => {
+describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -101,14 +104,11 @@ describe("IEM Local Storm Reports spatial filtering", () => {
     const result = await fetchIemConvectiveContext(44.9778, -93.265);
     expect(result.localStormReports).toHaveLength(2);
     // Newest first (Eau Claire 10:30Z before St. Paul 06:00Z)
-    expect(result.localStormReports[0].location).toBe("Eau Claire, Eau Claire, WI");
-    expect(result.localStormReports[1].location).toBe("St. Paul, Ramsey, MN");
+    expect(result.localStormReports[0]?.location).toBe("Eau Claire, Eau Claire, WI");
+    expect(result.localStormReports[1]?.location).toBe("St. Paul, Ramsey, MN");
   });
 
-  it("formats raw NWS storm report types, magnitudes, and duplicate city/county locations cleanly", async () => {
-    const { formatLsrLocation, formatLsrMagnitude, formatLsrType } = await import(
-      "@/providers/iem/client"
-    );
+  it("formats raw NWS storm report types, magnitudes, and duplicate city/county locations cleanly", () => {
     expect(formatLsrType("NON-TSTM WND GST")).toBe("Wind Gust");
     expect(formatLsrType("SNOW")).toBe("Snow");
     expect(formatLsrMagnitude("52 MPH")).toBe("52 mph");
@@ -125,107 +125,101 @@ describe("IEM Local Storm Reports spatial filtering", () => {
     expect(formatSpcCategory("MDT")).toBe("Moderate Risk");
     expect(formatSpcCategory("HIGH")).toBe("High Risk");
 
-    // Case/whitespace normalization & NOAA LABEL2 full descriptions
     expect(formatSpcCategory(" slgt ")).toBe("Slight Risk");
     expect(formatSpcCategory("mrgl")).toBe("Marginal Risk");
     expect(formatSpcCategory("GENERAL THUNDERSTORMS")).toBe("Thunderstorm Risk");
     expect(formatSpcCategory("General Thunderstorms Risk")).toBe("Thunderstorm Risk");
     expect(formatSpcCategory("Slight Risk")).toBe("Slight Risk");
 
-    // Empty / none values return null
-    expect(formatSpcCategory("NONE")).toBeNull();
-    expect(formatSpcCategory("none")).toBeNull();
-    expect(formatSpcCategory("No Thunderstorm")).toBeNull();
-    expect(formatSpcCategory("NO THUNDERSTORMS")).toBeNull();
-    expect(formatSpcCategory("no thunderstorms")).toBeNull();
-    expect(formatSpcCategory("NO TSTM")).toBeNull();
-    expect(formatSpcCategory("NO SEVERE")).toBeNull();
-    expect(formatSpcCategory("")).toBeNull();
-    expect(formatSpcCategory("   ")).toBeNull();
-    expect(formatSpcCategory(null)).toBeNull();
-    expect(formatSpcCategory(undefined)).toBeNull();
+    for (const empty of [
+      "NONE",
+      "none",
+      "No Thunderstorm",
+      "NO THUNDERSTORMS",
+      "no thunderstorms",
+      "NO TSTM",
+      "NO SEVERE",
+      "",
+      "   ",
+      null,
+      undefined,
+    ]) {
+      expect(formatSpcCategory(empty)).toBeNull();
+    }
 
-    // Unknown non-empty string falls back to clean title case
     expect(formatSpcCategory("EXTREME WIND")).toBe("Extreme Wind");
   });
 
-  it("detects renderable SPC outlook polygons while ignoring empty or non-risk GeoJSON features", () => {
+  it("detects renderable SPC outlook polygons while rejecting empty, non-finite, or non-risk geometries", () => {
+    const fc = (geometry: unknown, properties: Record<string, unknown> = { LABEL: "SLGT" }) => ({
+      type: "FeatureCollection",
+      features: [{ type: "Feature", geometry, properties }],
+    });
+    const ring = [
+      [
+        [-94, 44],
+        [-93, 44],
+        [-93, 45],
+        [-94, 44],
+      ],
+    ];
+
     expect(hasSpcOutlookPolygons(null)).toBe(false);
     expect(hasSpcOutlookPolygons(undefined)).toBe(false);
     expect(hasSpcOutlookPolygons({})).toBe(false);
     expect(hasSpcOutlookPolygons({ type: "FeatureCollection", features: [] })).toBe(false);
+    expect(hasSpcOutlookPolygons(fc(null))).toBe(false);
+    expect(hasSpcOutlookPolygons(fc({ type: "Polygon", coordinates: [] }))).toBe(false);
+    expect(hasSpcOutlookPolygons(fc({ type: "Polygon", coordinates: [[]] }))).toBe(false);
+    expect(hasSpcOutlookPolygons(fc({ type: "Polygon", coordinates: [[[]]] }))).toBe(false);
+    expect(hasSpcOutlookPolygons(fc({ type: "GeometryCollection", geometries: [] }))).toBe(false);
     expect(
-      hasSpcOutlookPolygons({
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            geometry: null,
-            properties: { LABEL: "NO THUNDERSTORMS", LABEL2: "No Thunderstorms" },
-          },
-          {
-            type: "Feature",
-            geometry: null,
-            properties: { LABEL: "NO TSTM" },
-          },
-          {
-            type: "Feature",
-            geometry: null,
-            properties: { LABEL: "NO SEVERE" },
-          },
-        ],
-      })
+      hasSpcOutlookPolygons(
+        fc({
+          type: "GeometryCollection",
+          geometries: [null, { type: "Polygon", coordinates: [] }],
+        })
+      )
+    ).toBe(false);
+    expect(
+      hasSpcOutlookPolygons(
+        fc({
+          type: "Polygon",
+          coordinates: [
+            [
+              [Number.NaN, 44],
+              [Number.POSITIVE_INFINITY, 45],
+              ["-94", "44"],
+            ],
+          ],
+        })
+      )
+    ).toBe(false);
+    expect(
+      hasSpcOutlookPolygons(fc({ type: "Polygon", coordinates: ring }, { LABEL: "NONE" }))
     ).toBe(false);
 
-    const validPolygon = {
-      type: "Polygon",
-      coordinates: [
-        [
-          [-94, 44],
-          [-93, 44],
-          [-93, 45],
-          [-94, 44],
-        ],
-      ],
-    };
-
     expect(
-      hasSpcOutlookPolygons({
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            geometry: validPolygon,
-            properties: { LABEL: "SLGT", LABEL2: "Slight Risk" },
-          },
-        ],
-      })
+      hasSpcOutlookPolygons(fc({ type: "Polygon", coordinates: ring }, { LABEL: "MRGL" }))
     ).toBe(true);
-
     expect(
-      hasSpcOutlookPolygons({
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            geometry: validPolygon,
-            properties: { LABEL: "TSTM" },
-          },
-        ],
-      })
+      hasSpcOutlookPolygons(fc({ type: "MultiPolygon", coordinates: [ring] }, { LABEL: "SLGT" }))
     ).toBe(true);
-
     expect(
-      hasSpcOutlookPolygons({
-        type: "FeatureCollection",
-        features: [
+      hasSpcOutlookPolygons(
+        fc(
           {
-            type: "Feature",
-            geometry: validPolygon,
-            properties: { LABEL2: "General Thunderstorms" },
+            type: "GeometryCollection",
+            geometries: [{ type: "Polygon", coordinates: ring }],
           },
-        ],
-      })
+          { LABEL: "TSTM" }
+        )
+      )
+    ).toBe(true);
+    expect(
+      hasSpcOutlookPolygons(
+        fc({ type: "Polygon", coordinates: ring }, { LABEL2: "General Thunderstorms" })
+      )
     ).toBe(true);
   });
 });

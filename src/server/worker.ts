@@ -1,4 +1,4 @@
-import { attachRequestWaitUntil } from "@/services/server-cache";
+import { attachRequestWaitUntil } from "@/services/application/server-cache";
 import { createWeatherApiApp } from "./app";
 
 interface WorkerEnv {

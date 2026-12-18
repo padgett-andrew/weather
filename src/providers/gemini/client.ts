@@ -1,11 +1,11 @@
 import { z } from "zod";
+import type { AiBriefing } from "@/lib/types/weather";
 import { ProviderError } from "@/providers/http";
 import {
-  METEOROLOGIST_SYSTEM_PROMPT,
   aiBriefingSchema,
   buildBriefingPrompt,
-  type AiBriefing,
-} from "@/services/ai-context";
+  METEOROLOGIST_SYSTEM_PROMPT,
+} from "@/services/domain/ai-context";
 
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
@@ -156,20 +156,12 @@ export async function generateForecastBriefing(
   try {
     parsedJson = JSON.parse(text);
   } catch {
-    throw new ProviderError(
-      "gemini",
-      "Gemini briefing response was not valid JSON",
-      502
-    );
+    throw new ProviderError("gemini", "Gemini briefing response was not valid JSON", 502);
   }
 
   const validated = aiBriefingSchema.safeParse(parsedJson);
   if (!validated.success) {
-    throw new ProviderError(
-      "gemini",
-      "Gemini briefing JSON did not match expected schema",
-      502
-    );
+    throw new ProviderError("gemini", "Gemini briefing JSON did not match expected schema", 502);
   }
 
   return { briefing: validated.data, model };

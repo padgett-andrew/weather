@@ -1,15 +1,9 @@
 import { createMemo, For, Show } from "solid-js";
 import { WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { AlertOctagon, Snowflake, Thermometer } from "@/components/ui/Icons";
-import {
-  Badge,
-  InfoHint,
-  Skeleton,
-  useChartTheme,
-  type SemanticTone,
-} from "@/components/ui/Primitives";
+import { Badge, InfoHint, Skeleton, useChartTheme } from "@/components/ui/Primitives";
 import { formatShortHour } from "@/lib/types/dashboard";
-import type { WinterRealitySummary } from "@/services/winter-metrics";
+import type { SemanticTone, WinterRealitySummary } from "@/lib/types/weather";
 
 interface WinterRealityPanelProps {
   readonly winter: WinterRealitySummary | null;
@@ -113,9 +107,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
               />
             </Show>
           </div>
-          <Show when={activePType()}>
-            {(pt) => <Badge tone={pt().tone}>{pt().label}</Badge>}
-          </Show>
+          <Show when={activePType()}>{(pt) => <Badge tone={pt().tone}>{pt().label}</Badge>}</Show>
         </div>
 
         <div class={tileGridClass()}>
@@ -161,11 +153,12 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
         <Show when={props.winter?.refreezeReason}>
           {(reason) => (
             <div
-              class={`flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-xs ${
+              class={[
+                "flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-xs",
                 props.winter?.refreezeRisk === "high"
                   ? "bg-rose-soft text-rose-bright"
-                  : "bg-amber-soft text-amber-bright"
-              }`}
+                  : "bg-amber-soft text-amber-bright",
+              ]}
             >
               <AlertOctagon class="h-4 w-4 shrink-0" />
               <span>{reason()}</span>
@@ -229,7 +222,7 @@ function StatBox(props: {
   return (
     <div class="tonal-tile px-3.5 py-3">
       <div class="text-[11px] text-muted">{props.label}</div>
-      <div class={`num mt-1 text-sm font-semibold ${props.accent ?? "text-text"}`}>
+      <div class={["num mt-1 text-sm font-semibold", props.accent ?? "text-text"]}>
         {props.value}
       </div>
       <Show when={props.sub}>

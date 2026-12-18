@@ -4,10 +4,29 @@ import { GET as getConvective } from "@/app/api/weather/convective/route";
 import { GET as getEnsemble } from "@/app/api/weather/ensemble/route";
 import { GET as getModels } from "@/app/api/weather/models/route";
 import { GET as getObservations } from "@/app/api/weather/observations/route";
+import type { LocationConfig } from "@/lib/config/locations";
+import type { ObservationsApiResponse } from "@/lib/types/dashboard";
+import { clearAllServerCaches } from "@/services/application/server-cache";
+import { buildMeteorologicalSnapshot } from "@/services/domain/ai-context";
+
+const MIAMI_NO_STATIONS: LocationConfig = {
+  id: "miami-fl",
+  name: "Miami",
+  state: "FL",
+  lat: 25.7617,
+  lon: -80.1918,
+  timezone: "America/New_York",
+  nwsOffice: "MFL",
+  nwsGridX: 110,
+  nwsGridY: 50,
+  nexradSite: "KAMX",
+  stations: [],
+};
 
 describe("weather API route handlers (mocked upstream fetch)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    clearAllServerCaches();
   });
 
   it("rejects out-of-bounds coordinates with 400", async () => {
@@ -46,9 +65,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
       return new Response("Upstream error", { status: 503 });
     });
 
-    const res = await getObservations(
-      new Request("http://localhost/api/weather/observations")
-    );
+    const res = await getObservations(new Request("http://localhost/api/weather/observations"));
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=180");
 
@@ -60,9 +77,109 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
 
     expect(data.spread.reportingStations).toBe(1);
     expect(data.spread.totalStations).toBe(4);
-    expect(data.observations[0].stationId).toBe("KMSP");
-    expect(data.observations[0].tempF).toBe(28.4);
+    expect(data.observations[0]?.stationId).toBe("KMSP");
+    expect(data.observations[0]?.tempF).toBe(28.4);
     expect(data.degradedSources.length).toBe(3);
+  });
+
+  it("skips Minneapolis stations for non-Minneapolis coords without stations while keeping NWS alerts live", async () => {
+    const calledUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.includes("/alerts/active")) {
+        return Response.json({
+          features: [
+            {
+              id: "urn:oid:miami-heat-1",
+              geometry: null,
+              properties: {
+                event: "Heat Advisory",
+                severity: "Moderate",
+                headline: "Heat Advisory issued for Miami-Dade County",
+                description: "Heat index values up to 107 expected.",
+                instruction: "Drink plenty of fluids.",
+                onset: "2026-07-15T15:00:00Z",
+                expires: "2026-07-15T23:00:00Z",
+                senderName: "NWS Miami FL",
+              },
+            },
+          ],
+        });
+      }
+      throw new Error(`Unexpected upstream fetch: ${url}`);
+    });
+
+    const res = await getObservations(
+      new Request(
+        "http://localhost/api/weather/observations?lat=25.7617&lon=-80.1918&tz=America/New_York"
+      )
+    );
+    expect(res.status).toBe(200);
+
+    for (const mplsCode of ["KMSP", "KMIC", "KSTP", "KFCM"]) {
+      expect(calledUrls.some((u) => u.includes(`/stations/${mplsCode}`))).toBe(false);
+    }
+    expect(calledUrls).toContain("https://api.weather.gov/alerts/active?point=25.7617,-80.1918");
+
+    const body = (await res.json()) as ObservationsApiResponse;
+    expect(body.observations).toEqual([]);
+    expect(body.spread.primaryStationId).toBe("");
+    expect(body.spread.totalStations).toBe(0);
+    expect(body.spread.reportingStations).toBe(0);
+    expect(body.degradedSources).toContain("NWS Observation Stations (unavailable)");
+    expect(body.alerts).toHaveLength(1);
+    expect(body.alerts[0]?.event).toBe("Heat Advisory");
+
+    const snap = buildMeteorologicalSnapshot({
+      location: MIAMI_NO_STATIONS,
+      observations: body,
+      ensemble: null,
+      models: null,
+      afd: null,
+      convective: null,
+      degradedSources: body.degradedSources,
+    });
+    expect(snap).toContain("LOCATION: Miami, FL");
+    expect(snap).toContain("NWS Observation Stations (unavailable)");
+    expect(snap).toContain("Heat Advisory");
+    expect(snap).not.toMatch(/kmsp|kmic|kstp|kfcm|minneapolis/i);
+  });
+
+  it("fetches KMSP, KMIC, KSTP, KFCM on default no-query /api/weather/observations", async () => {
+    const calledUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.includes("/alerts/active")) return Response.json({ features: [] });
+      return Response.json({
+        properties: {
+          timestamp: "2026-12-17T12:00:00Z",
+          textDescription: "Clear",
+          temperature: { value: -5.0 },
+          dewpoint: { value: -10.0 },
+          windSpeed: { value: 12.0, unitCode: "wmoUnit:km_h-1" },
+          windGust: { value: null },
+          windDirection: { value: 300 },
+          seaLevelPressure: { value: 102000 },
+          visibility: { value: 16093 },
+        },
+      });
+    });
+
+    const res = await getObservations(new Request("http://localhost/api/weather/observations"));
+    expect(res.status).toBe(200);
+    for (const mplsCode of ["KMSP", "KMIC", "KSTP", "KFCM"]) {
+      expect(calledUrls.some((u) => u.includes(`/stations/${mplsCode}/observations/latest`))).toBe(
+        true
+      );
+    }
+
+    const body = (await res.json()) as ObservationsApiResponse;
+    expect(body.observations.map((o) => o.stationId)).toEqual(["KMSP", "KMIC", "KSTP", "KFCM"]);
+    expect(body.spread.primaryStationId).toBe("KMSP");
+    expect(body.spread.totalStations).toBe(4);
+    expect(body.degradedSources).toEqual([]);
   });
 
   it("degrades gracefully in /api/weather/afd when NWS is unavailable", async () => {
@@ -83,9 +200,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
   it("returns NEXRAD frames even when IEM/SPC JSON endpoints fail", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("timeout"));
 
-    const res = await getConvective(
-      new Request("http://localhost/api/weather/convective")
-    );
+    const res = await getConvective(new Request("http://localhost/api/weather/convective"));
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=300");
 
@@ -121,9 +236,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
         )
     );
 
-    const res = await getModels(
-      new Request("http://localhost/api/weather/models")
-    );
+    const res = await getModels(new Request("http://localhost/api/weather/models"));
     expect(res.status).toBe(200);
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=900");
 

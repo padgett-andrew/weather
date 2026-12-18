@@ -1,15 +1,7 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
-import { MINNEAPOLIS_LOCATION, type LocationConfig } from "@/lib/config/locations";
+import { createEffect, createMemo, createSignal } from "solid-js";
+import { type LocationConfig, MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
 import { createDashboardLoader } from "@/lib/dashboard-loader";
-import {
-  buildAfdExplainer,
-  buildDewPointExplainer,
-  buildEnsembleSpreadExplainer,
-  buildModelConsensusExplainer,
-  buildPopRealityExplainer,
-  buildThermalSlrExplainer,
-  type MeteorologyExplainer,
-} from "@/lib/explainers";
+import type { MeteorologyExplainer } from "@/lib/explainers";
 import type {
   AfdApiResponse,
   ClimateApiResponse,
@@ -19,24 +11,13 @@ import type {
   ModelsApiResponse,
   ObservationsApiResponse,
 } from "@/lib/types/dashboard";
-import { buildWeatherNuanceSnapshot } from "@/services/nuance-synthesis";
-import { shouldShowThermalProfile } from "@/services/winter-metrics";
-import { AfdViewer } from "./AfdViewer";
-import { AiInterpreter } from "./AiInterpreter";
+import { buildWeatherNuanceSnapshot } from "@/services/domain/nuance-synthesis";
 import { AlertBanner } from "./AlertBanner";
 import { AppHeader, type WeatherTab } from "./AppHeader";
-import { ClimateStrip } from "./ClimateStrip";
-import { EnsembleChart } from "./EnsembleChart";
+import { DashboardTabContent } from "./DashboardTabContent";
 import { ExplainerSheet } from "./ExplainerSheet";
 import { LocationSheet } from "./LocationSheet";
-import { MetroStrip } from "./MetroStrip";
 import { MobileBottomNav } from "./MobileBottomNav";
-import { ModelComparison } from "./ModelComparison";
-import { PanelErrorBoundary } from "./PanelErrorBoundary";
-import { RadarMap } from "./RadarMap";
-import { TenDayForecast } from "./TenDayForecast";
-import { TodayHeroCard } from "./TodayHeroCard";
-import { WinterRealityPanel } from "./WinterRealityPanel";
 
 const FAVORITES_KEY = "msp-meteo:favorites:v1";
 const ACTIVE_LOC_KEY = "msp-meteo:active-location:v1";
@@ -51,6 +32,66 @@ function readStored<T>(key: string, fallback: T): T {
   }
 }
 
+function writeStored(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function useSavedLocations() {
+  const initialFavs = readStored<LocationConfig[]>(FAVORITES_KEY, [MINNEAPOLIS_LOCATION]);
+  const initialLoc = readStored<LocationConfig>(ACTIVE_LOC_KEY, MINNEAPOLIS_LOCATION);
+  const [activeLocation, setActiveLocation] = createSignal<LocationConfig>(
+    initialLoc && typeof initialLoc.lat === "number" ? initialLoc : MINNEAPOLIS_LOCATION
+  );
+  const [favorites, setFavorites] = createSignal<LocationConfig[]>(
+    Array.isArray(initialFavs) && initialFavs.length > 0 ? initialFavs : [MINNEAPOLIS_LOCATION]
+  );
+
+  const selectLocation = (loc: LocationConfig) => {
+    setActiveLocation(loc);
+    writeStored(ACTIVE_LOC_KEY, loc);
+  };
+  const toggleFavorite = (loc: LocationConfig) => {
+    setFavorites((prev) => {
+      const exists = prev.some((f) => f.id === loc.id);
+      const next = exists ? prev.filter((f) => f.id !== loc.id) : [...prev, loc];
+      writeStored(FAVORITES_KEY, next);
+      return next;
+    });
+  };
+  return { activeLocation, favorites, selectLocation, toggleFavorite };
+}
+
+function collectDegradedAreas(
+  failedAreas: readonly string[],
+  data: {
+    observations: ObservationsApiResponse | null;
+    forecast: ForecastApiResponse | null;
+    ensemble: EnsembleApiResponse | null;
+    models: ModelsApiResponse | null;
+    convective: ConvectiveApiResponse | null;
+    afd: AfdApiResponse | null;
+    climate: ClimateApiResponse | null;
+  }
+): string[] {
+  const areas = new Set<string>(failedAreas);
+  if ((data.observations?.degradedSources.length ?? 0) > 0) areas.add("Observations");
+  if ((data.forecast?.degradedSources.length ?? 0) > 0) areas.add("Forecast");
+  if (
+    (data.ensemble?.degradedSources.length ?? 0) > 0 ||
+    (data.models?.degradedSources.length ?? 0) > 0
+  ) {
+    areas.add("Models");
+  }
+  if ((data.convective?.degradedSources.length ?? 0) > 0) areas.add("Radar");
+  if ((data.afd?.degradedSources.length ?? 0) > 0) areas.add("Discussion");
+  if ((data.climate?.degradedSources.length ?? 0) > 0) areas.add("Almanac");
+  return [...areas];
+}
+
 export function DashboardClient() {
   const [activeTab, setActiveTab] = createSignal<WeatherTab>("today");
   const handleSelectTab = (tab: WeatherTab) => {
@@ -62,16 +103,7 @@ export function DashboardClient() {
 
   const [locationSheetOpen, setLocationSheetOpen] = createSignal(false);
   const [activeExplainer, setActiveExplainer] = createSignal<MeteorologyExplainer | null>(null);
-
-  const initialFavs = readStored<LocationConfig[]>(FAVORITES_KEY, [MINNEAPOLIS_LOCATION]);
-  const initialLoc = readStored<LocationConfig>(ACTIVE_LOC_KEY, MINNEAPOLIS_LOCATION);
-
-  const [activeLocation, setActiveLocation] = createSignal<LocationConfig>(
-    initialLoc && typeof initialLoc.lat === "number" ? initialLoc : MINNEAPOLIS_LOCATION
-  );
-  const [favorites, setFavorites] = createSignal<LocationConfig[]>(
-    Array.isArray(initialFavs) && initialFavs.length > 0 ? initialFavs : [MINNEAPOLIS_LOCATION]
-  );
+  const { activeLocation, favorites, selectLocation, toggleFavorite } = useSavedLocations();
 
   const [observations, setObservations] = createSignal<ObservationsApiResponse | null>(null);
   const [forecast, setForecast] = createSignal<ForecastApiResponse | null>(null);
@@ -83,28 +115,6 @@ export function DashboardClient() {
   const [clientErrors, setClientErrors] = createSignal<string[]>([]);
   const [failedAreas, setFailedAreas] = createSignal<string[]>([]);
   const [loading, setLoading] = createSignal(true);
-
-  const handleSelectLocation = (loc: LocationConfig) => {
-    setActiveLocation(loc);
-    try {
-      window.localStorage.setItem(ACTIVE_LOC_KEY, JSON.stringify(loc));
-    } catch {
-      // Ignore storage errors
-    }
-  };
-
-  const handleToggleFavorite = (loc: LocationConfig) => {
-    setFavorites((prev) => {
-      const exists = prev.some((f) => f.id === loc.id);
-      const next = exists ? prev.filter((f) => f.id !== loc.id) : [...prev, loc];
-      try {
-        window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  };
 
   const dashboardLoader = createDashboardLoader({
     setObservations,
@@ -137,21 +147,17 @@ export function DashboardClient() {
     ...(climate()?.degradedSources ?? []),
   ]);
 
-  const degradedAreas = createMemo(() => {
-    const areas = new Set<string>(failedAreas());
-    if ((observations()?.degradedSources.length ?? 0) > 0) areas.add("Observations");
-    if ((forecast()?.degradedSources.length ?? 0) > 0) areas.add("Forecast");
-    if (
-      (ensemble()?.degradedSources.length ?? 0) > 0 ||
-      (models()?.degradedSources.length ?? 0) > 0
-    ) {
-      areas.add("Models");
-    }
-    if ((convective()?.degradedSources.length ?? 0) > 0) areas.add("Radar");
-    if ((afd()?.degradedSources.length ?? 0) > 0) areas.add("Discussion");
-    if ((climate()?.degradedSources.length ?? 0) > 0) areas.add("Almanac");
-    return [...areas];
-  });
+  const degradedAreas = createMemo(() =>
+    collectDegradedAreas(failedAreas(), {
+      observations: observations(),
+      forecast: forecast(),
+      ensemble: ensemble(),
+      models: models(),
+      convective: convective(),
+      afd: afd(),
+      climate: climate(),
+    })
+  );
 
   const primaryObsTempF = createMemo(() => {
     const primary = observations()?.observations.find((o) => o.role === "primary");
@@ -168,195 +174,47 @@ export function DashboardClient() {
     })
   );
 
-  const openPopExplainer = () => {
-    const n = nuance();
-    setActiveExplainer(
-      buildPopRealityExplainer({
-        agreementPct: n.agreementPct,
-        wetMembers: n.wetMembers,
-        validMembers: n.validMembers,
-        conditionalP50In: n.conditionalP50In,
-        conditionalP90In: n.conditionalP90In,
-      })
-    );
-  };
-
-  const openDewPointExplainer = () => {
-    const n = nuance();
-    setActiveExplainer(
-      buildDewPointExplainer({
-        dewpointF: n.dewPointComfort.dewpointF,
-        comfortLabel: n.dewPointComfort.label,
-      })
-    );
-  };
-
-  const openModelsExplainer = () => {
-    const n = nuance();
-    setActiveExplainer(
-      buildModelConsensusExplainer({
-        label: n.modelConsensus.label,
-        detail: n.modelConsensus.detail,
-      })
-    );
-  };
-
-  const openEnsembleExplainer = () => {
-    const e = ensemble();
-    setActiveExplainer(
-      buildEnsembleSpreadExplainer({
-        totalMembers: e?.totalMembers ?? 0,
-        p10: e?.windows.h72.qpfIn.p10 ?? null,
-        p50: e?.windows.h72.qpfIn.p50 ?? null,
-        p90: e?.windows.h72.qpfIn.p90 ?? null,
-      })
-    );
-  };
-
-  const openThermalExplainer = () => {
-    const m = models();
-    setActiveExplainer(
-      buildThermalSlrExplainer({
-        pTypeLabel: m?.winter?.dominantPType ?? "Unavailable",
-        slr: m?.winter?.estimatedSlr ?? null,
-      })
-    );
-  };
-
   return (
     <div data-active-tab={activeTab()} class="relative min-h-screen bg-bg text-text">
       <div class="ambient-glow" />
-
       <AppHeader
         activeTab={activeTab()}
         onSelectTab={handleSelectTab}
         activeLocation={activeLocation()}
         onOpenLocations={() => setLocationSheetOpen(true)}
       />
-
       <main class="relative z-10 mx-auto max-w-5xl space-y-8 px-4 pb-[calc(5.5rem+var(--safe-bottom))] pt-5 sm:space-y-10 sm:px-6 md:pb-12">
         <AlertBanner
           alerts={observations()?.alerts ?? []}
           degradedAreas={degradedAreas()}
           timeZone={activeLocation().timezone}
         />
-
-        <Show when={activeTab() === "today"}>
-          <div class="space-y-8 sm:space-y-10">
-            <TodayHeroCard
-              location={activeLocation()}
-              observations={observations()}
-              forecast={forecast()}
-              nuance={nuance()}
-              loading={loading()}
-              onExplainPop={openPopExplainer}
-              onExplainDewPoint={openDewPointExplainer}
-              onExplainModels={openModelsExplainer}
-            />
-
-            <PanelErrorBoundary title="10-Day Forecast">
-              <TenDayForecast
-                forecast={forecast()}
-                currentTempF={primaryObsTempF()}
-                loading={loading()}
-              />
-            </PanelErrorBoundary>
-
-            <ClimateStrip climateData={climate()} />
-          </div>
-        </Show>
-
-        <Show when={activeTab() === "radar"}>
-          <div class="space-y-8 sm:space-y-10">
-            <PanelErrorBoundary title="Radar">
-              <RadarMap
-                location={activeLocation()}
-                convective={convective()}
-                alerts={observations()?.alerts ?? []}
-              />
-            </PanelErrorBoundary>
-
-            <PanelErrorBoundary title="Nearby Stations">
-              <MetroStrip
-                observations={observations()?.observations ?? []}
-                stations={activeLocation().stations}
-                timeZone={activeLocation().timezone}
-                loading={loading()}
-              />
-            </PanelErrorBoundary>
-          </div>
-        </Show>
-
-        <Show when={activeTab() === "models"}>
-          <div class="space-y-8 sm:space-y-10">
-            <PanelErrorBoundary title="72h Precipitation Spread">
-              <EnsembleChart
-                ensemble={ensemble()}
-                loading={loading()}
-                onExplain={openEnsembleExplainer}
-              />
-            </PanelErrorBoundary>
-
-            <PanelErrorBoundary title="Model Comparison">
-              <ModelComparison
-                modelsData={models()}
-                loading={loading()}
-                onExplain={openModelsExplainer}
-              />
-            </PanelErrorBoundary>
-
-            <Show when={shouldShowThermalProfile(models()?.winter ?? null)}>
-              <PanelErrorBoundary title="Thermal Profile">
-                <WinterRealityPanel
-                  winter={models()?.winter ?? null}
-                  loading={loading()}
-                  onExplain={openThermalExplainer}
-                />
-              </PanelErrorBoundary>
-            </Show>
-          </div>
-        </Show>
-
-        <Show when={activeTab() === "discussion"}>
-          <div class="space-y-8 sm:space-y-10">
-            <PanelErrorBoundary title={`NWS ${activeLocation().nwsOffice} Discussion`}>
-              <AfdViewer
-                nwsOffice={activeLocation().nwsOffice}
-                afd={afd()?.afd ?? null}
-                timeZone={activeLocation().timezone}
-                loading={loading()}
-                onExplain={() => setActiveExplainer(buildAfdExplainer(activeLocation().nwsOffice))}
-              />
-            </PanelErrorBoundary>
-
-            <PanelErrorBoundary title="Forecast Q&A">
-              <AiInterpreter
-                location={activeLocation()}
-                observations={observations()}
-                ensemble={ensemble()}
-                models={models()}
-                afd={afd()}
-                convective={convective()}
-                climate={climate()}
-                degradedSources={degradedSources()}
-                dataLoading={loading()}
-              />
-            </PanelErrorBoundary>
-          </div>
-        </Show>
+        <DashboardTabContent
+          activeTab={activeTab()}
+          activeLocation={activeLocation()}
+          observations={observations()}
+          forecast={forecast()}
+          ensemble={ensemble()}
+          models={models()}
+          afd={afd()}
+          convective={convective()}
+          climate={climate()}
+          degradedSources={degradedSources()}
+          nuance={nuance()}
+          primaryObsTempF={primaryObsTempF()}
+          loading={loading()}
+          onOpenExplainer={setActiveExplainer}
+        />
       </main>
-
       <MobileBottomNav activeTab={activeTab()} onSelectTab={handleSelectTab} />
-
       <LocationSheet
         open={locationSheetOpen()}
         onClose={() => setLocationSheetOpen(false)}
         activeLocation={activeLocation()}
         favorites={favorites()}
-        onSelectLocation={handleSelectLocation}
-        onToggleFavorite={handleToggleFavorite}
+        onSelectLocation={selectLocation}
+        onToggleFavorite={toggleFavorite}
       />
-
       <ExplainerSheet explainer={activeExplainer()} onClose={() => setActiveExplainer(null)} />
     </div>
   );

@@ -2,7 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import { Loader2, MapPin, Navigation, Search, Star } from "@/components/ui/Icons";
 import { Sheet } from "@/components/ui/Sheet";
 import type { LocationConfig } from "@/lib/config/locations";
-import type { GeocodedLocation } from "@/providers/open-meteo/geocoding";
+import type { GeocodedLocation } from "@/lib/types/weather";
 
 interface LocationSheetProps {
   readonly open: boolean;
@@ -13,6 +13,126 @@ interface LocationSheetProps {
   readonly onToggleFavorite: (location: LocationConfig) => void;
 }
 
+function SearchResultsList(props: {
+  readonly results: readonly GeocodedLocation[];
+  readonly resolving: boolean;
+  readonly onPick: (loc: GeocodedLocation) => void;
+}) {
+  return (
+    <Show when={props.results.length > 0}>
+      <ul class="divide-y divide-border/50 overflow-hidden rounded-2xl bg-surface-calm">
+        <For each={props.results}>
+          {(r) => (
+            <li>
+              <button
+                type="button"
+                disabled={props.resolving}
+                onClick={() => props.onPick(r)}
+                class="flex min-h-[44px] w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left text-xs transition hover:bg-surface-elevated disabled:opacity-50"
+              >
+                <span class="font-medium text-text">
+                  {r.name}, {r.state}
+                  <Show when={r.county}>
+                    <span class="font-normal text-muted"> · {r.county}</span>
+                  </Show>
+                </span>
+              </button>
+            </li>
+          )}
+        </For>
+      </ul>
+    </Show>
+  );
+}
+
+function SavedLocationsGrid(props: {
+  readonly favorites: readonly LocationConfig[];
+  readonly activeLocation: LocationConfig;
+  readonly onSelectLocation: (location: LocationConfig) => void;
+  readonly onClose: () => void;
+}) {
+  const hasOtherFavorites = () => props.favorites.some((f) => f.id !== props.activeLocation.id);
+
+  return (
+    <Show when={hasOtherFavorites()}>
+      <div class="space-y-2">
+        <div class="text-xs font-medium text-muted">Saved locations</div>
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <For each={props.favorites}>
+            {(fav) => {
+              const active = () => fav.id === props.activeLocation.id;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!active()) props.onSelectLocation(fav);
+                    props.onClose();
+                  }}
+                  class={[
+                    "flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl px-3.5 py-2.5 text-left transition",
+                    active()
+                      ? "bg-accent-soft text-accent-bright"
+                      : "bg-surface-calm text-text hover:bg-surface-elevated",
+                  ]}
+                >
+                  <span class="text-sm font-medium">
+                    {fav.name}, {fav.state}
+                  </span>
+                </button>
+              );
+            }}
+          </For>
+        </div>
+      </div>
+    </Show>
+  );
+}
+
+async function fetchLocationSearch(
+  query: string
+): Promise<{ results: GeocodedLocation[]; error: string | null }> {
+  try {
+    const res = await fetch(`/api/location/search?q=${encodeURIComponent(query)}`);
+    const data = (await res.json()) as {
+      results?: GeocodedLocation[];
+      error?: string;
+    };
+    if (!res.ok) return { results: [], error: data.error ?? "Search failed." };
+    const results = data.results ?? [];
+    return {
+      results,
+      error: results.length === 0 ? "No matching US cities." : null,
+    };
+  } catch {
+    return { results: [], error: "Couldn’t search right now." };
+  }
+}
+
+async function fetchResolvedLocation(
+  lat: number,
+  lon: number,
+  name?: string,
+  state?: string
+): Promise<{ location: LocationConfig | null; error: string | null }> {
+  try {
+    const params = new URLSearchParams({ lat: String(lat), lon: String(lon) });
+    if (name) params.set("name", name);
+    if (state) params.set("state", state);
+
+    const res = await fetch(`/api/location/resolve?${params.toString()}`);
+    const data = (await res.json()) as {
+      location?: LocationConfig;
+      error?: string;
+    };
+    if (!res.ok || !data.location) {
+      return { location: null, error: data.error ?? "Couldn’t load that location." };
+    }
+    return { location: data.location, error: null };
+  } catch {
+    return { location: null, error: "Couldn’t load that location." };
+  }
+}
+
 export function LocationSheet(props: LocationSheetProps) {
   const [query, setQuery] = createSignal("");
   const [results, setResults] = createSignal<GeocodedLocation[]>([]);
@@ -21,67 +141,39 @@ export function LocationSheet(props: LocationSheetProps) {
   const [error, setError] = createSignal<string | null>(null);
 
   const isFavorite = () => props.favorites.some((f) => f.id === props.activeLocation.id);
-  const hasOtherFavorites = () =>
-    props.favorites.some((f) => f.id !== props.activeLocation.id);
 
   async function handleSearch(e: SubmitEvent) {
     e.preventDefault();
     const trimmed = query().trim();
     if (trimmed.length < 2) return;
-
     setSearching(true);
     setError(null);
-    try {
-      const res = await fetch(`/api/location/search?q=${encodeURIComponent(trimmed)}`);
-      const data = (await res.json()) as {
-        results?: GeocodedLocation[];
-        error?: string;
-      };
-      if (!res.ok) {
-        setError(data.error ?? "Search failed.");
-        setResults([]);
-      } else {
-        setResults(data.results ?? []);
-        if ((data.results ?? []).length === 0) {
-          setError("No matching US cities.");
-        }
-      }
-    } catch {
-      setError("Couldn’t search right now.");
-    } finally {
-      setSearching(false);
-    }
+    const out = await fetchLocationSearch(trimmed);
+    setResults(out.results);
+    setError(out.error);
+    setSearching(false);
   }
 
-  async function resolveAndSelect(lat: number, lon: number, name?: string, state?: string) {
+  async function resolveAndSelect(
+    lat: number,
+    lon: number,
+    onSelect: (location: LocationConfig) => void,
+    onClose: () => void,
+    name?: string,
+    state?: string
+  ) {
     setResolving(true);
     setError(null);
-    try {
-      const params = new URLSearchParams({
-        lat: String(lat),
-        lon: String(lon),
-      });
-      if (name) params.set("name", name);
-      if (state) params.set("state", state);
-
-      const res = await fetch(`/api/location/resolve?${params.toString()}`);
-      const data = (await res.json()) as {
-        location?: LocationConfig;
-        error?: string;
-      };
-      if (!res.ok || !data.location) {
-        setError(data.error ?? "Couldn’t load that location.");
-      } else {
-        props.onSelectLocation(data.location);
-        setQuery("");
-        setResults([]);
-        props.onClose();
-      }
-    } catch {
-      setError("Couldn’t load that location.");
-    } finally {
-      setResolving(false);
+    const out = await fetchResolvedLocation(lat, lon, name, state);
+    if (out.location) {
+      onSelect(out.location);
+      setQuery("");
+      setResults([]);
+      onClose();
+    } else {
+      setError(out.error);
     }
+    setResolving(false);
   }
 
   function handleGeolocate() {
@@ -93,11 +185,13 @@ export function LocationSheet(props: LocationSheetProps) {
       setError("Location isn’t supported in this browser.");
       return;
     }
+    const onSelect = props.onSelectLocation;
+    const onClose = props.onClose;
     setResolving(true);
     setError(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        void resolveAndSelect(pos.coords.latitude, pos.coords.longitude);
+        void resolveAndSelect(pos.coords.latitude, pos.coords.longitude, onSelect, onClose);
       },
       (geoErr) => {
         setResolving(false);
@@ -125,13 +219,14 @@ export function LocationSheet(props: LocationSheetProps) {
           <button
             type="button"
             onClick={() => props.onToggleFavorite(props.activeLocation)}
-            class={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition sm:min-h-[34px] sm:py-1.5 ${
+            class={[
+              "inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition sm:min-h-[34px] sm:py-1.5",
               isFavorite()
                 ? "bg-amber-soft text-amber-bright"
-                : "bg-surface-elevated text-text-secondary hover:text-text"
-            }`}
+                : "bg-surface-elevated text-text-secondary hover:text-text",
+            ]}
           >
-            <Star class={`h-3.5 w-3.5 ${isFavorite() ? "fill-current" : ""}`} />
+            <Star class={["h-3.5 w-3.5", isFavorite() ? "fill-current" : ""]} />
             {isFavorite() ? "Saved" : "Save"}
           </button>
         </div>
@@ -164,10 +259,7 @@ export function LocationSheet(props: LocationSheetProps) {
             disabled={resolving()}
             class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3.5 py-2 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text disabled:opacity-50 sm:min-h-[36px] sm:py-1.5"
           >
-            <Show
-              when={resolving()}
-              fallback={<Navigation class="h-3.5 w-3.5 text-sage-bright" />}
-            >
+            <Show when={resolving()} fallback={<Navigation class="h-3.5 w-3.5 text-sage-bright" />}>
               <Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none text-accent-bright" />
             </Show>
             Use current location
@@ -175,67 +267,32 @@ export function LocationSheet(props: LocationSheetProps) {
 
           <Show when={error()}>
             {(err) => (
-              <p class="rounded-xl bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">
-                {err()}
-              </p>
+              <p class="rounded-xl bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">{err()}</p>
             )}
           </Show>
 
-          <Show when={results().length > 0}>
-            <ul class="divide-y divide-border/50 overflow-hidden rounded-2xl bg-surface-calm">
-              <For each={results()}>
-                {(r) => (
-                  <li>
-                    <button
-                      type="button"
-                      disabled={resolving()}
-                      onClick={() => void resolveAndSelect(r.lat, r.lon, r.name, r.state)}
-                      class="flex min-h-[44px] w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left text-xs transition hover:bg-surface-elevated disabled:opacity-50"
-                    >
-                      <span class="font-medium text-text">
-                        {r.name}, {r.state}
-                        <Show when={r.county}>
-                          <span class="font-normal text-muted"> · {r.county}</span>
-                        </Show>
-                      </span>
-                    </button>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </Show>
+          <SearchResultsList
+            results={results()}
+            resolving={resolving()}
+            onPick={(r) =>
+              void resolveAndSelect(
+                r.lat,
+                r.lon,
+                props.onSelectLocation,
+                props.onClose,
+                r.name,
+                r.state
+              )
+            }
+          />
         </div>
 
-        <Show when={hasOtherFavorites()}>
-          <div class="space-y-2">
-            <div class="text-xs font-medium text-muted">Saved locations</div>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <For each={props.favorites}>
-                {(fav) => {
-                  const active = () => fav.id === props.activeLocation.id;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!active()) props.onSelectLocation(fav);
-                        props.onClose();
-                      }}
-                      class={`flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl px-3.5 py-2.5 text-left transition ${
-                        active()
-                          ? "bg-accent-soft text-accent-bright"
-                          : "bg-surface-calm text-text hover:bg-surface-elevated"
-                      }`}
-                    >
-                      <span class="text-sm font-medium">
-                        {fav.name}, {fav.state}
-                      </span>
-                    </button>
-                  );
-                }}
-              </For>
-            </div>
-          </div>
-        </Show>
+        <SavedLocationsGrid
+          favorites={props.favorites}
+          activeLocation={props.activeLocation}
+          onSelectLocation={props.onSelectLocation}
+          onClose={props.onClose}
+        />
       </div>
     </Sheet>
   );

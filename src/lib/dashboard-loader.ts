@@ -22,7 +22,7 @@ export interface DashboardLoadTargets {
   readonly setLoading: (value: boolean) => void;
 }
 
-export interface DashboardEndpointUrls {
+interface DashboardEndpointUrls {
   readonly observations: string;
   readonly forecast: string;
   readonly ensemble: string;
@@ -34,16 +34,13 @@ export interface DashboardEndpointUrls {
 
 export type DashboardFetcher = <T>(url: string, signal?: AbortSignal) => Promise<T>;
 
-export async function fetchDashboardEndpoint<T>(
-  url: string,
-  signal?: AbortSignal
-): Promise<T> {
+async function fetchDashboardEndpoint<T>(url: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, signal ? { signal } : undefined);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()) as T;
 }
 
-export function buildDashboardUrls(loc: LocationConfig): DashboardEndpointUrls {
+function buildDashboardUrls(loc: LocationConfig): DashboardEndpointUrls {
   const coordParams = new URLSearchParams({
     lat: String(loc.lat),
     lon: String(loc.lon),
@@ -99,16 +96,15 @@ export function createDashboardLoader(
     targets.setFailedAreas([]);
 
     const urls = buildDashboardUrls(loc);
-    const [obsRes, fcRes, ensRes, modRes, afdRes, convRes, climRes] =
-      await Promise.allSettled([
-        fetcher<ObservationsApiResponse>(urls.observations, controller.signal),
-        fetcher<ForecastApiResponse>(urls.forecast, controller.signal),
-        fetcher<EnsembleApiResponse>(urls.ensemble, controller.signal),
-        fetcher<ModelsApiResponse>(urls.models, controller.signal),
-        fetcher<AfdApiResponse>(urls.afd, controller.signal),
-        fetcher<ConvectiveApiResponse>(urls.convective, controller.signal),
-        fetcher<ClimateApiResponse>(urls.climate, controller.signal),
-      ]);
+    const [obsRes, fcRes, ensRes, modRes, afdRes, convRes, climRes] = await Promise.allSettled([
+      fetcher<ObservationsApiResponse>(urls.observations, controller.signal),
+      fetcher<ForecastApiResponse>(urls.forecast, controller.signal),
+      fetcher<EnsembleApiResponse>(urls.ensemble, controller.signal),
+      fetcher<ModelsApiResponse>(urls.models, controller.signal),
+      fetcher<AfdApiResponse>(urls.afd, controller.signal),
+      fetcher<ConvectiveApiResponse>(urls.convective, controller.signal),
+      fetcher<ClimateApiResponse>(urls.climate, controller.signal),
+    ]);
 
     if (seq !== loadSeq) return false;
     activeController = null;

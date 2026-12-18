@@ -16,10 +16,7 @@ export class ProviderError extends Error {
 }
 
 export function getNwsUserAgent(): string {
-  return (
-    process.env.NWS_USER_AGENT?.trim() ||
-    "(mpls-weather-dashboard, personal-use@localhost)"
-  );
+  return process.env.NWS_USER_AGENT?.trim() || "(mpls-weather-dashboard, personal-use@localhost)";
 }
 
 export async function fetchJson<T = unknown>(
@@ -44,11 +41,7 @@ export async function fetchJson<T = unknown>(
   }
 
   if (!res.ok) {
-    throw new ProviderError(
-      provider,
-      `HTTP ${res.status} ${res.statusText}`,
-      res.status
-    );
+    throw new ProviderError(provider, `HTTP ${res.status} ${res.statusText}`, res.status);
   }
 
   try {

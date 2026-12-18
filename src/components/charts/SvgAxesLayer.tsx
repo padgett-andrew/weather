@@ -1,15 +1,16 @@
 import { For, Show } from "solid-js";
-import {
-  type AxisBounds,
-  tickValueAtSlot,
-  Y_TICK_SLOTS,
-} from "./chart-bounds";
+import { type AxisBounds, tickValueAtSlot, Y_TICK_SLOTS } from "./chart-bounds";
+import type { ReferenceLineSpec } from "./chart-types";
 import { formatChartTick } from "./chart-utils";
-import type { ReferenceLineSpec } from "./SvgCharts";
 
 interface SvgAxesLayerProps {
   readonly width: number;
-  readonly pad: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
+  readonly pad: {
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+    readonly left: number;
+  };
   readonly bounds: AxisBounds;
   readonly rightBounds: AxisBounds;
   readonly hasRightAxis: boolean;

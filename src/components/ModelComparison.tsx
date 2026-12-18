@@ -1,7 +1,13 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { WeatherSvgChart, type ChartSeries } from "@/components/charts/SvgCharts";
+import { type ChartSeries, WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { GitCompare } from "@/components/ui/Icons";
-import { Badge, InfoHint, SegmentedControl, Skeleton, useChartTheme } from "@/components/ui/Primitives";
+import {
+  Badge,
+  InfoHint,
+  SegmentedControl,
+  Skeleton,
+  useChartTheme,
+} from "@/components/ui/Primitives";
 import { formatShortHour, type ModelsApiResponse } from "@/lib/types/dashboard";
 
 interface ModelComparisonProps {
@@ -31,12 +37,22 @@ export function buildModelComparisonChartData(
     strokeWidth: 1.9,
     unit: chartVar === "temp" ? "°" : '"',
     values: modelsData.times.map((_, idx) =>
-      chartVar === "temp"
-        ? (m.hourlyTempF[idx] ?? null)
-        : (m.hourlyPrecipIn[idx] ?? null)
+      chartVar === "temp" ? (m.hourlyTempF[idx] ?? null) : (m.hourlyPrecipIn[idx] ?? null)
     ),
   }));
   return { labels, series };
+}
+
+const MODEL_DOT_CLASS: Record<string, string> = {
+  ncep_nbm_conus: "bg-accent",
+  ncep_hrrr_conus: "bg-rose",
+  gfs_seamless: "bg-sage",
+  ecmwf_ifs025: "bg-amber",
+  icon_seamless: "bg-violet",
+};
+
+function modelDotClass(modelId: string): string {
+  return MODEL_DOT_CLASS[modelId] ?? "bg-muted";
 }
 
 export function ModelComparison(props: ModelComparisonProps) {
@@ -82,9 +98,7 @@ export function ModelComparison(props: ModelComparisonProps) {
             <Skeleton class="h-9 w-36 rounded-full" />
           </div>
           <div class="space-y-2">
-            <For each={[0, 1, 2, 3, 4]}>
-              {() => <Skeleton class="h-10 w-full rounded-xl" />}
-            </For>
+            <For each={[0, 1, 2, 3, 4]}>{() => <Skeleton class="h-10 w-full rounded-xl" />}</For>
           </div>
           <Skeleton class="h-56 w-full rounded-2xl" />
         </section>
@@ -130,8 +144,8 @@ export function ModelComparison(props: ModelComparisonProps) {
                   <div class="min-w-0">
                     <div class="flex items-center gap-2 font-semibold text-text">
                       <span
-                        class="h-2 w-2 shrink-0 rounded-full"
-                        style={{ "background-color": modelColor(m.modelId) }}
+                        class={["h-2 w-2 shrink-0 rounded-full", modelDotClass(m.modelId)]}
+                        aria-hidden="true"
                       />
                       <span class="truncate">{m.label}</span>
                       <Show when={m.status === "degraded"}>
@@ -188,8 +202,8 @@ export function ModelComparison(props: ModelComparisonProps) {
                       <td class="py-2.5 pr-3 font-medium text-text">
                         <span class="inline-flex items-center gap-2">
                           <span
-                            class="h-2 w-2 rounded-full"
-                            style={{ "background-color": modelColor(m.modelId) }}
+                            class={["h-2 w-2 rounded-full", modelDotClass(m.modelId)]}
+                            aria-hidden="true"
                           />
                           {m.label}
                           <Show when={m.status === "degraded"}>
@@ -199,9 +213,7 @@ export function ModelComparison(props: ModelComparisonProps) {
                           </Show>
                         </span>
                       </td>
-                      <td class="px-2 py-2.5 text-right text-text">
-                        {formatModelQpf(m.qpf24hIn)}
-                      </td>
+                      <td class="px-2 py-2.5 text-right text-text">{formatModelQpf(m.qpf24hIn)}</td>
                       <td class="px-2 py-2.5 text-right text-text-secondary">
                         {formatModelQpf(m.qpf48hIn)}
                       </td>

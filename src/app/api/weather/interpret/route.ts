@@ -1,18 +1,13 @@
+import type { AiBriefing } from "@/lib/types/weather";
 import {
   answerForecastQuestion,
   generateForecastBriefing,
   isGeminiConfigured,
 } from "@/providers/gemini/client";
 import { ProviderError } from "@/providers/http";
-import {
-  aiInterpretRequestSchema,
-  type AiBriefing,
-} from "@/services/ai-context";
-import {
-  getRequestWaitUntil,
-  withJsonRouteCache,
-} from "@/services/server-cache";
-import { assembleServerWeatherSnapshot } from "@/services/server-snapshot";
+import { getRequestWaitUntil, withJsonRouteCache } from "@/services/application/server-cache";
+import { assembleServerWeatherSnapshot } from "@/services/application/server-snapshot";
+import { aiInterpretRequestSchema } from "@/services/domain/ai-context";
 
 const BRIEFING_TTL_MS = 900_000;
 const BRIEFING_SWR_MS = 900_000;
@@ -101,8 +96,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { mode, lat, lon, office, timezone, stations, question, history } =
-    parsed.data;
+  const { mode, lat, lon, office, timezone, stations, question, history } = parsed.data;
 
   if (mode === "qa" && !question) {
     return Response.json(
@@ -122,41 +116,38 @@ export async function POST(request: Request) {
 
   try {
     if (mode === "briefing") {
-      const stationPart =
-        stations && stations.length > 0 ? stations.join(",") : "auto";
+      const stationPart = stations && stations.length > 0 ? stations.join(",") : "auto";
       const cacheKey = `interpret:briefing:${lat.toFixed(2)},${lon.toFixed(2)}:${office ?? "auto"}:${timezone ?? "auto"}:${stationPart}`;
 
-      const { value: payload, cacheStatus } =
-        await withJsonRouteCache<CachedBriefingPayload>(
-          cacheKey,
-          {
-            ttlMs: BRIEFING_TTL_MS,
-            swrMs: BRIEFING_SWR_MS,
+      const { value: payload, cacheStatus } = await withJsonRouteCache<CachedBriefingPayload>(
+        cacheKey,
+        {
+          ttlMs: BRIEFING_TTL_MS,
+          swrMs: BRIEFING_SWR_MS,
+          waitUntil,
+        },
+        async () => {
+          const { snapshotText } = await assembleServerWeatherSnapshot({
+            lat,
+            lon,
+            office,
+            timezone,
+            stations,
             waitUntil,
-          },
-          async () => {
-            const { snapshotText } = await assembleServerWeatherSnapshot({
-              lat,
-              lon,
-              office,
-              timezone,
-              stations,
-              waitUntil,
-            });
-            const { briefing, model } = await generateForecastBriefing(snapshotText);
-            return {
-              mode: "briefing",
-              briefing,
-              model,
-              fetchedAt: new Date().toISOString(),
-            };
-          }
-        );
+          });
+          const { briefing, model } = await generateForecastBriefing(snapshotText);
+          return {
+            mode: "briefing",
+            briefing,
+            model,
+            fetchedAt: new Date().toISOString(),
+          };
+        }
+      );
 
       return Response.json(payload, {
         headers: {
-          "Cache-Control":
-            "public, max-age=300, s-maxage=900, stale-while-revalidate=900",
+          "Cache-Control": "public, max-age=300, s-maxage=900, stale-while-revalidate=900",
           "X-Cache": cacheStatus,
         },
       });
@@ -184,11 +175,7 @@ export async function POST(request: Request) {
       stations,
       waitUntil,
     });
-    const { answer, model } = await answerForecastQuestion(
-      snapshotText,
-      question!,
-      history
-    );
+    const { answer, model } = await answerForecastQuestion(snapshotText, question!, history);
     return Response.json(
       { mode: "qa", answer, model, fetchedAt: new Date().toISOString() },
       { headers: { "Cache-Control": "no-store" } }

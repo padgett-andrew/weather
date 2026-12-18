@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { EnsembleMemberSeries } from "@/lib/types/weather";
 import { parseOpenMeteoEnsemblePayload } from "@/providers/open-meteo/ensemble";
 import {
   buildPercentileBand,
   computeHourlyEnsemble,
   computePercentile,
   summarizeEnsembleWindow,
-  type EnsembleMemberSeries,
-} from "@/services/ensemble-stats";
+} from "@/services/domain/ensemble-stats";
 
 describe("ensemble statistics", () => {
   it("computes linear-interpolated percentiles and returns null for empty input", () => {
@@ -53,8 +53,8 @@ describe("ensemble statistics", () => {
         },
       ]
     );
-    expect(hourly[0].agreementPct).toBeNull();
-    expect(hourly[0].cumulativePrecipIn.p50).toBeNull();
+    expect(hourly[0]?.agreementPct).toBeNull();
+    expect(hourly[0]?.cumulativePrecipIn.p50).toBeNull();
   });
 
   it("parses Open-Meteo ensemble fixture with control and numbered members", () => {
@@ -73,7 +73,7 @@ describe("ensemble statistics", () => {
 
     const parsed = parseOpenMeteoEnsemblePayload("ecmwf_ifs025", fixture);
     expect(parsed.members).toHaveLength(3);
-    expect(parsed.members[2].precipMm[0]).toBeNull();
-    expect(parsed.members[2].precipMm[1]).toBe(0);
+    expect(parsed.members[2]?.precipMm[0]).toBeNull();
+    expect(parsed.members[2]?.precipMm[1]).toBe(0);
   });
 });

@@ -1,7 +1,7 @@
 import { createSignal, For, Show } from "solid-js";
 import { AlertTriangle, ChevronDown, ChevronUp, ShieldAlert } from "@/components/ui/Icons";
 import { formatClockTime } from "@/lib/types/dashboard";
-import type { ActiveAlert } from "@/providers/nws/client";
+import type { ActiveAlert } from "@/lib/types/weather";
 
 interface AlertBannerProps {
   readonly alerts: readonly ActiveAlert[];
@@ -30,7 +30,7 @@ export function AlertBanner(props: AlertBannerProps) {
           {(alert) => {
             const isOpen = () => expandedId() === alert.id;
             return (
-              <div class={`rounded-2xl px-4 py-2.5 ${severityStyle(alert.severity)}`}>
+              <div class={["rounded-2xl px-4 py-2.5", severityStyle(alert.severity)]}>
                 <button
                   type="button"
                   aria-expanded={isOpen() ? "true" : "false"}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { GeocodedLocation } from "@/lib/types/weather";
 import { fetchJson } from "@/providers/http";
 
 const geocodingResponseSchema = z.object({
@@ -18,19 +19,7 @@ const geocodingResponseSchema = z.object({
     .optional(),
 });
 
-export interface GeocodedLocation {
-  readonly id: string;
-  readonly name: string;
-  readonly state: string;
-  readonly county: string | null;
-  readonly lat: number;
-  readonly lon: number;
-  readonly timezone: string;
-}
-
-export async function searchUsLocations(
-  query: string
-): Promise<GeocodedLocation[]> {
+export async function searchUsLocations(query: string): Promise<GeocodedLocation[]> {
   const params = new URLSearchParams({
     name: query.trim(),
     count: "6",
