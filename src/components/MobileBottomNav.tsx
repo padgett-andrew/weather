@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { For } from "solid-js";
 import { CloudSun, FileText, type IconProps, Layers, Radar } from "@/components/ui/Icons";
-import type { WeatherTab } from "./AppHeader";
+import type { WeatherTab } from "@/lib/types/dashboard";
 
 interface MobileBottomNavProps {
   readonly activeTab: WeatherTab;
@@ -36,7 +36,7 @@ export function MobileBottomNav(props: MobileBottomNavProps) {
                 aria-current={active() ? "page" : undefined}
                 onClick={() => props.onSelectTab(item.id)}
                 class={[
-                  "flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl py-2 text-[11px] font-medium transition-colors",
+                  "flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl py-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
                   active() ? "bg-accent-soft text-accent-bright" : "text-muted hover:text-text",
                 ]}
               >

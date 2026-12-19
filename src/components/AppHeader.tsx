@@ -2,8 +2,7 @@ import { ThemeToggleButton } from "@apadgett/design/solid";
 import { For } from "solid-js";
 import { ChevronDown, MapPin, RotateCcw } from "@/components/ui/Icons";
 import type { LocationConfig } from "@/lib/config/locations";
-
-export type WeatherTab = "today" | "radar" | "models" | "discussion";
+import type { WeatherTab } from "@/lib/types/dashboard";
 
 const WEATHER_TABS: readonly {
   readonly id: WeatherTab;
@@ -67,7 +66,7 @@ export function AppHeader(props: AppHeaderProps) {
                   aria-current={active() ? "page" : undefined}
                   onClick={() => props.onSelectTab(tab.id)}
                   class={[
-                    "cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors",
+                    "cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
                     active()
                       ? "bg-surface-elevated text-text shadow-xs"
                       : "text-text-secondary hover:text-text",

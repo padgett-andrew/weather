@@ -135,6 +135,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
   const scrub = createChartTouchScrub({
     container: chartBox.element,
     width,
+    count: () => props.labels.length,
     resolveIndex: (clientX, rect) =>
       resolveScrubIndex(clientX, rect, width(), pad().left, plotW(), props.labels.length),
   });
@@ -145,6 +146,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
         labels={props.labels}
         series={props.series}
         band={props.band}
+        readoutNotes={props.readoutNotes}
         yUnit={props.yUnit}
         yRightUnit={props.yRightUnit}
         activeIndex={scrub.hoverIdx()}
@@ -155,8 +157,10 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
 
       <svg
         viewBox={`0 0 ${width()} ${height()}`}
-        class="block h-auto w-full touch-pan-y overflow-visible"
+        tabindex={0}
+        class="block h-auto w-full touch-pan-y overflow-visible rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
         role="img"
+        aria-roledescription="interactive chart"
         aria-label={props.ariaLabel ?? "Weather chart"}
         {...scrub.handlers}
       >
@@ -169,7 +173,11 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
           yUnit={props.yUnit}
           yRightUnit={props.yRightUnit}
           yAt={yAt}
+          bottomY={pad().top + plotH()}
+          labelsCount={props.labels.length}
+          xAt={xAt}
           referenceLines={props.referenceLines}
+          verticalMarkers={props.verticalMarkers}
         />
 
         <Show when={props.band}>

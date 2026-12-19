@@ -4,20 +4,32 @@ import {
   locationConfigSchema,
   MINNEAPOLIS_LOCATION,
 } from "@/lib/config/locations";
+import { formatRelativeAge } from "@/lib/dashboard-cache";
 import { createDashboardLoader } from "@/lib/dashboard-loader";
+import { classifyDegradation } from "@/lib/degradation";
 import type { MeteorologyExplainer } from "@/lib/explainers";
 import type {
   AfdApiResponse,
+  AlertsApiResponse,
   ClimateApiResponse,
   ConvectiveApiResponse,
   EnsembleApiResponse,
   ForecastApiResponse,
   ModelsApiResponse,
   ObservationsApiResponse,
+  WeatherTab,
 } from "@/lib/types/dashboard";
+import {
+  findMatchingLocation,
+  parseWeatherUrlParams,
+  readValidatedFavorites,
+  readValidatedLocation,
+  syncWeatherUrl,
+  writeStoredJson,
+} from "@/lib/url-state";
 import { buildWeatherNuanceSnapshot } from "@/services/domain/nuance-synthesis";
 import { AlertBanner } from "./AlertBanner";
-import { AppHeader, type WeatherTab } from "./AppHeader";
+import { AppHeader } from "./AppHeader";
 import { DashboardTabContent } from "./DashboardTabContent";
 import { ExplainerSheet } from "./ExplainerSheet";
 import { LocationSheet } from "./LocationSheet";
@@ -26,120 +38,98 @@ import { MobileBottomNav } from "./MobileBottomNav";
 const FAVORITES_KEY = "msp-meteo:favorites:v1";
 const ACTIVE_LOC_KEY = "msp-meteo:active-location:v1";
 const STALE_TAB_REFRESH_MS = 5 * 60_000;
+const STALE_CACHE_NOTICE_MS = 30 * 60_000;
 
-function readStoredJson(key: string): unknown {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as unknown) : null;
-  } catch {
-    return null;
-  }
-}
-
-function readValidatedLocation(key: string, fallback: LocationConfig): LocationConfig {
-  const parsed = locationConfigSchema.safeParse(readStoredJson(key));
-  return parsed.success ? parsed.data : fallback;
-}
-
-function readValidatedFavorites(key: string, fallback: LocationConfig[]): LocationConfig[] {
-  const raw = readStoredJson(key);
-  if (!Array.isArray(raw)) return fallback;
-  const valid: LocationConfig[] = [];
-  const seen = new Set<string>();
-  for (const item of raw) {
-    const parsed = locationConfigSchema.safeParse(item);
-    if (parsed.success && !seen.has(parsed.data.id)) {
-      seen.add(parsed.data.id);
-      valid.push(parsed.data);
-    }
-  }
-  return valid.length > 0 ? valid : fallback;
-}
-
-function writeStored(key: string, value: unknown): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function useSavedLocations() {
+function useSavedLocations(urlCoords: { readonly lat: number; readonly lon: number } | null) {
   const initialFavs = readValidatedFavorites(FAVORITES_KEY, [MINNEAPOLIS_LOCATION]);
-  const initialLoc = readValidatedLocation(ACTIVE_LOC_KEY, MINNEAPOLIS_LOCATION);
-  const [activeLocation, setActiveLocation] = createSignal<LocationConfig>(initialLoc);
+  const storedLoc = readValidatedLocation(ACTIVE_LOC_KEY, MINNEAPOLIS_LOCATION);
+  const urlMatch = urlCoords
+    ? findMatchingLocation(urlCoords.lat, urlCoords.lon, [storedLoc, ...initialFavs])
+    : null;
+  const [activeLocation, setActiveLocation] = createSignal<LocationConfig>(urlMatch ?? storedLoc);
   const [favorites, setFavorites] = createSignal<LocationConfig[]>(initialFavs);
+  const [resolvingUrlCoords, setResolvingUrlCoords] = createSignal(Boolean(urlCoords && !urlMatch));
 
   const selectLocation = (loc: LocationConfig) => {
     setActiveLocation(loc);
-    writeStored(ACTIVE_LOC_KEY, loc);
+    writeStoredJson(ACTIVE_LOC_KEY, loc);
   };
   const toggleFavorite = (loc: LocationConfig) => {
     setFavorites((prev) => {
-      const exists = prev.some((f) => f.id === loc.id);
-      const next = exists ? prev.filter((f) => f.id !== loc.id) : [...prev, loc];
-      writeStored(FAVORITES_KEY, next);
+      const next = prev.some((f) => f.id === loc.id)
+        ? prev.filter((f) => f.id !== loc.id)
+        : [...prev, loc];
+      writeStoredJson(FAVORITES_KEY, next);
       return next;
     });
   };
-  return { activeLocation, favorites, selectLocation, toggleFavorite };
-}
 
-function collectDegradedAreas(
-  failedAreas: readonly string[],
-  data: {
-    observations: ObservationsApiResponse | null;
-    forecast: ForecastApiResponse | null;
-    ensemble: EnsembleApiResponse | null;
-    models: ModelsApiResponse | null;
-    convective: ConvectiveApiResponse | null;
-    afd: AfdApiResponse | null;
-    climate: ClimateApiResponse | null;
-  }
-): string[] {
-  const areas = new Set<string>(failedAreas);
-  if ((data.observations?.degradedSources.length ?? 0) > 0) areas.add("Observations");
-  if ((data.forecast?.degradedSources.length ?? 0) > 0) areas.add("Forecast");
-  if (
-    (data.ensemble?.degradedSources.length ?? 0) > 0 ||
-    (data.models?.degradedSources.length ?? 0) > 0
-  ) {
-    areas.add("Models");
-  }
-  if ((data.convective?.degradedSources.length ?? 0) > 0) areas.add("Radar");
-  if ((data.afd?.degradedSources.length ?? 0) > 0) areas.add("Discussion");
-  if ((data.climate?.degradedSources.length ?? 0) > 0) areas.add("Almanac");
-  return [...areas];
-}
-
-function useVisibilityRefresh(onVisible: (now: Date) => void): void {
   createEffect(
     () => true,
     () => {
-      if (typeof document === "undefined") return;
-      const handler = () => {
+      if (!urlCoords || urlMatch || typeof window === "undefined") return;
+      const controller = new AbortController();
+      const params = new URLSearchParams({
+        lat: String(urlCoords.lat),
+        lon: String(urlCoords.lon),
+      });
+      void fetch(`/api/location/resolve?${params.toString()}`, { signal: controller.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((raw: unknown) => {
+          const loc =
+            raw && typeof raw === "object" ? (raw as { location?: unknown }).location : undefined;
+          const parsed = locationConfigSchema.safeParse(loc);
+          if (parsed.success) selectLocation(parsed.data);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!controller.signal.aborted) setResolvingUrlCoords(false);
+        });
+      return () => controller.abort();
+    }
+  );
+
+  return { activeLocation, favorites, selectLocation, toggleFavorite, resolvingUrlCoords };
+}
+
+function useVisibilityAndOnline(
+  onVisible: (now: Date) => void,
+  onOnlineChange: (online: boolean) => void
+): void {
+  createEffect(
+    () => true,
+    () => {
+      if (typeof document === "undefined" || typeof window === "undefined") return;
+      const handleVisibility = () => {
         if (document.visibilityState === "visible") onVisible(new Date());
       };
-      document.addEventListener("visibilitychange", handler);
-      return () => document.removeEventListener("visibilitychange", handler);
+      const handleOnline = () => {
+        onOnlineChange(true);
+        onVisible(new Date());
+      };
+      const handleOffline = () => onOnlineChange(false);
+
+      document.addEventListener("visibilitychange", handleVisibility);
+      window.addEventListener("online", handleOnline);
+      window.addEventListener("offline", handleOffline);
+      return () => {
+        document.removeEventListener("visibilitychange", handleVisibility);
+        window.removeEventListener("online", handleOnline);
+        window.removeEventListener("offline", handleOffline);
+      };
     }
   );
 }
 
-export function DashboardClient() {
-  const [activeTab, setActiveTab] = createSignal<WeatherTab>("today");
-  const handleSelectTab = (tab: WeatherTab) => {
-    setActiveTab(tab);
-    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
-  };
-
-  const [locationSheetOpen, setLocationSheetOpen] = createSignal(false);
-  const [activeExplainer, setActiveExplainer] = createSignal<MeteorologyExplainer | null>(null);
-  const { activeLocation, favorites, selectLocation, toggleFavorite } = useSavedLocations();
-  const [now, setNow] = createSignal(new Date());
+function useWeatherData(
+  activeLocation: () => LocationConfig,
+  activeTab: () => WeatherTab,
+  now: () => Date,
+  setNow: (d: Date) => void,
+  online: () => boolean
+) {
   let lastLoadedAt = Date.now();
-
+  const [alertsData, setAlertsData] = createSignal<AlertsApiResponse | null>(null);
   const [observations, setObservations] = createSignal<ObservationsApiResponse | null>(null);
   const [forecast, setForecast] = createSignal<ForecastApiResponse | null>(null);
   const [ensemble, setEnsemble] = createSignal<EnsembleApiResponse | null>(null);
@@ -150,8 +140,11 @@ export function DashboardClient() {
   const [clientErrors, setClientErrors] = createSignal<string[]>([]);
   const [failedAreas, setFailedAreas] = createSignal<string[]>([]);
   const [loading, setLoading] = createSignal(true);
+  const [refreshing, setRefreshing] = createSignal(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = createSignal<number | null>(null);
 
   const dashboardLoader = createDashboardLoader({
+    setAlerts: setAlertsData,
     setObservations,
     setForecast,
     setEnsemble,
@@ -162,33 +155,43 @@ export function DashboardClient() {
     setClientErrors,
     setFailedAreas,
     setLoading,
+    setRefreshing,
+    setLastUpdatedAt,
   });
 
   createEffect(
     () => activeLocation(),
     (loc) => {
-      void dashboardLoader.loadAll(loc);
+      void dashboardLoader.loadAll(loc, { activeTab: activeTab() });
       lastLoadedAt = Date.now();
       setNow(new Date());
     }
   );
+  createEffect(
+    () => true,
+    () => () => dashboardLoader.abort()
+  );
 
-  const handleRefresh = () => {
+  const refresh = () => {
     lastLoadedAt = Date.now();
     setNow(new Date());
-    void dashboardLoader.loadAll(activeLocation());
+    void dashboardLoader.loadAll(activeLocation(), { preserveData: true, activeTab: activeTab() });
   };
-
-  useVisibilityRefresh((current) => {
+  const maybeRefreshStale = (current: Date) => {
     setNow(current);
     if (current.getTime() - lastLoadedAt >= STALE_TAB_REFRESH_MS) {
       lastLoadedAt = current.getTime();
-      void dashboardLoader.loadAll(activeLocation());
+      void dashboardLoader.loadAll(activeLocation(), {
+        preserveData: true,
+        activeTab: activeTab(),
+      });
     }
-  });
+  };
 
+  const activeAlerts = createMemo(() => alertsData()?.alerts ?? observations()?.alerts ?? []);
   const degradedSources = createMemo(() => [
     ...clientErrors(),
+    ...(alertsData()?.degradedSources ?? []),
     ...(observations()?.degradedSources ?? []),
     ...(forecast()?.degradedSources ?? []),
     ...(ensemble()?.degradedSources ?? []),
@@ -197,9 +200,9 @@ export function DashboardClient() {
     ...(convective()?.degradedSources ?? []),
     ...(climate()?.degradedSources ?? []),
   ]);
-
-  const degradedAreas = createMemo(() =>
-    collectDegradedAreas(failedAreas(), {
+  const degradation = createMemo(() =>
+    classifyDegradation(failedAreas(), {
+      alerts: alertsData(),
       observations: observations(),
       forecast: forecast(),
       ensemble: ensemble(),
@@ -209,12 +212,21 @@ export function DashboardClient() {
       climate: climate(),
     })
   );
-
-  const primaryObsTempF = createMemo(() => {
-    const primary = observations()?.observations.find((o) => o.role === "primary");
-    return primary?.tempF ?? null;
+  const statusNotice = createMemo(() => {
+    const updated = lastUpdatedAt();
+    if (!online()) {
+      return updated
+        ? `Offline · Updated ${formatRelativeAge(updated, now().getTime())}`
+        : "Offline · Showing saved forecast when available";
+    }
+    if (updated && !refreshing() && now().getTime() - updated > STALE_CACHE_NOTICE_MS) {
+      return `Updated ${formatRelativeAge(updated, now().getTime())}`;
+    }
+    return null;
   });
-
+  const primaryObsTempF = createMemo(
+    () => observations()?.observations.find((o) => o.role === "primary")?.tempF ?? null
+  );
   const nuance = createMemo(() =>
     buildWeatherNuanceSnapshot({
       observations: observations(),
@@ -226,38 +238,112 @@ export function DashboardClient() {
     })
   );
 
+  return {
+    observations,
+    forecast,
+    ensemble,
+    models,
+    afd,
+    convective,
+    climate,
+    loading,
+    refreshing,
+    activeAlerts,
+    degradedSources,
+    degradation,
+    statusNotice,
+    primaryObsTempF,
+    nuance,
+    refresh,
+    maybeRefreshStale,
+    ensureTabLoaded: dashboardLoader.ensureTabLoaded,
+  };
+}
+
+export function DashboardClient() {
+  const initialUrl =
+    typeof window !== "undefined"
+      ? parseWeatherUrlParams(window.location.search)
+      : { lat: null, lon: null, tab: null };
+  const initialUrlCoords =
+    initialUrl.lat !== null && initialUrl.lon !== null
+      ? { lat: initialUrl.lat, lon: initialUrl.lon }
+      : null;
+
+  const [activeTab, setActiveTab] = createSignal<WeatherTab>(initialUrl.tab ?? "today");
+  const [locationSheetOpen, setLocationSheetOpen] = createSignal(false);
+  const [activeExplainer, setActiveExplainer] = createSignal<MeteorologyExplainer | null>(null);
+  const { activeLocation, favorites, selectLocation, toggleFavorite, resolvingUrlCoords } =
+    useSavedLocations(initialUrlCoords);
+  const [now, setNow] = createSignal(new Date());
+  const [online, setOnline] = createSignal(
+    typeof navigator === "undefined" ? true : navigator.onLine
+  );
+
+  const weather = useWeatherData(activeLocation, activeTab, now, setNow, online);
+
+  const handleSelectTab = (tab: WeatherTab) => {
+    setActiveTab(tab);
+    weather.ensureTabLoaded(tab);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
+  createEffect(
+    () => ({ loc: activeLocation(), tab: activeTab(), resolving: resolvingUrlCoords() }),
+    ({ loc, tab, resolving }) => {
+      if (!resolving) syncWeatherUrl(loc, tab);
+    }
+  );
+
+  useVisibilityAndOnline(weather.maybeRefreshStale, setOnline);
+
   return (
     <div data-active-tab={activeTab()} class="relative min-h-screen bg-bg text-text">
+      <a
+        href="#main-content"
+        class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-on-accent focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-accent-bright"
+      >
+        Skip to main content
+      </a>
       <div class="ambient-glow" />
       <AppHeader
         activeTab={activeTab()}
         onSelectTab={handleSelectTab}
         activeLocation={activeLocation()}
         onOpenLocations={() => setLocationSheetOpen(true)}
-        onRefresh={handleRefresh}
-        loading={loading()}
+        onRefresh={weather.refresh}
+        loading={weather.refreshing()}
       />
-      <main class="relative z-10 mx-auto max-w-5xl space-y-8 px-4 pb-[calc(5.5rem+var(--safe-bottom))] pt-5 sm:space-y-10 sm:px-6 md:pb-12">
+      <main
+        id="main-content"
+        tabindex="-1"
+        class="relative z-10 mx-auto max-w-5xl space-y-8 px-4 pb-[calc(5.5rem+var(--safe-bottom))] pt-5 sm:space-y-10 sm:px-6 md:pb-12"
+      >
         <AlertBanner
-          alerts={observations()?.alerts ?? []}
-          degradedAreas={degradedAreas()}
+          alerts={weather.activeAlerts()}
+          degradedAreas={weather.degradation().primaryOutages}
+          minorNotes={weather.degradation().minorNotes}
+          statusNotice={weather.statusNotice()}
           timeZone={activeLocation().timezone}
+          onRetry={weather.refresh}
+          onViewRadar={() => handleSelectTab("radar")}
         />
         <DashboardTabContent
           activeTab={activeTab()}
           activeLocation={activeLocation()}
-          observations={observations()}
-          forecast={forecast()}
-          ensemble={ensemble()}
-          models={models()}
-          afd={afd()}
-          convective={convective()}
-          climate={climate()}
-          degradedSources={degradedSources()}
-          nuance={nuance()}
-          primaryObsTempF={primaryObsTempF()}
+          alerts={weather.activeAlerts()}
+          observations={weather.observations()}
+          forecast={weather.forecast()}
+          ensemble={weather.ensemble()}
+          models={weather.models()}
+          afd={weather.afd()}
+          convective={weather.convective()}
+          climate={weather.climate()}
+          degradedSources={weather.degradedSources()}
+          nuance={weather.nuance()}
+          primaryObsTempF={weather.primaryObsTempF()}
           now={now()}
-          loading={loading()}
+          loading={weather.loading()}
           onOpenExplainer={setActiveExplainer}
         />
       </main>

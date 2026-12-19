@@ -1,7 +1,8 @@
 import { icaoStationSchema } from "@/lib/config/locations";
 import { parseLocationQuery } from "@/lib/config/query-coords";
+import { loadCachedClimate } from "@/services/application/secondary-weather-loaders";
 import { getRequestWaitUntil } from "@/services/application/server-cache";
-import { loadCachedClimate, weatherCacheControl } from "@/services/application/weather-loaders";
+import { weatherCacheControl } from "@/services/application/weather-loaders";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
@@ -46,7 +47,8 @@ export async function GET(request: Request) {
     headers: {
       "Cache-Control": weatherCacheControl(
         cached.value.degradedSources,
-        "public, s-maxage=21600, stale-while-revalidate=43200"
+        "public, max-age=300, s-maxage=21600, stale-while-revalidate=43200",
+        cached.value.climate.normalHighF !== null || cached.value.climate.recordHighF !== null
       ),
       "X-Cache": cached.cacheStatus,
     },

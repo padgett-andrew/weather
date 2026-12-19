@@ -9,6 +9,7 @@ import {
   getRequestClientIp,
   getRequestWaitUntil,
   isTestEnvironment,
+  peekJsonRouteCache,
   withJsonRouteCache,
 } from "@/services/application/server-cache";
 import { assembleServerWeatherSnapshot } from "@/services/application/server-snapshot";
@@ -16,6 +17,7 @@ import { aiInterpretRequestSchema } from "@/services/domain/ai-context";
 
 const BRIEFING_TTL_MS = 900_000;
 const BRIEFING_SWR_MS = 900_000;
+const BRIEFING_CACHE_CONTROL = "public, max-age=300, s-maxage=900, stale-while-revalidate=900";
 const MAX_INTERPRET_BODY_BYTES = 16 * 1024;
 
 const QA_WINDOW_MS = 10 * 60_000;
@@ -61,7 +63,7 @@ export function getClientKey(request: Request): string {
 
 /**
  * Lightweight sliding-window isolate burst guard for AI interpretation requests
- * (briefings and interactive Q&A), complementing Cloudflare WAF / Edge Rate Limiting.
+ * (uncached briefings and interactive Q&A), complementing Cloudflare Edge Rate Limiting.
  */
 export function checkQaRateLimit(
   clientKey: string,
@@ -153,6 +155,127 @@ interface CachedBriefingEnvelope {
   readonly degraded: boolean;
 }
 
+export interface BriefingRequestTarget {
+  readonly lat: number;
+  readonly lon: number;
+  readonly office?: string;
+  readonly timezone?: string;
+  readonly stations?: readonly string[];
+}
+
+function buildBriefingResponse(envelope: CachedBriefingEnvelope, cacheStatus: string): Response {
+  return Response.json(envelope.payload, {
+    headers: {
+      "Cache-Control": envelope.degraded ? "no-store" : BRIEFING_CACHE_CONTROL,
+      "X-Cache": cacheStatus,
+    },
+  });
+}
+
+function rateLimitResponse(retryAfterSec: number): Response {
+  return Response.json(
+    { error: "Too many AI forecast requests. Please wait a few minutes and try again." },
+    {
+      status: 429,
+      headers: {
+        "Cache-Control": "no-store",
+        "Retry-After": String(retryAfterSec),
+      },
+    }
+  );
+}
+
+function errorResponse(err: unknown): Response {
+  if (err instanceof ProviderError) {
+    return Response.json(
+      { error: err.message },
+      { status: err.status ?? 502, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+  return Response.json(
+    { error: "Failed to generate AI interpretation" },
+    { status: 502, headers: { "Cache-Control": "no-store" } }
+  );
+}
+
+export async function handleBriefingRequest(
+  request: Request,
+  target: BriefingRequestTarget
+): Promise<Response> {
+  if (!isGeminiConfigured()) {
+    return Response.json(
+      { error: "GEMINI_API_KEY is not configured in the server environment." },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const { lat, lon, office, timezone, stations } = target;
+  const stationPart = stations && stations.length > 0 ? stations.join(",") : "auto";
+  const cacheKey = `interpret:briefing:${lat.toFixed(2)},${lon.toFixed(2)}:${office ?? "auto"}:${timezone ?? "auto"}:${stationPart}`;
+  const waitUntil = getRequestWaitUntil(request);
+
+  const computeBriefing = async (): Promise<CachedBriefingEnvelope> => {
+    const { snapshotText, degradedSources } = await assembleServerWeatherSnapshot({
+      lat,
+      lon,
+      office,
+      timezone,
+      stations,
+      waitUntil,
+    });
+    const { briefing, model } = await generateForecastBriefing(snapshotText);
+    return {
+      payload: {
+        mode: "briefing",
+        briefing,
+        model,
+        fetchedAt: new Date().toISOString(),
+      },
+      degraded: degradedSources.length > 0,
+    };
+  };
+
+  // Check cache BEFORE rate-limiting so warm briefing hits never burn quota
+  const cached = await peekJsonRouteCache<CachedBriefingEnvelope>(cacheKey);
+  if (cached) {
+    if (cached.cacheStatus === "STALE") {
+      const refresh = withJsonRouteCache<CachedBriefingEnvelope>(
+        cacheKey,
+        {
+          ttlMs: BRIEFING_TTL_MS,
+          swrMs: BRIEFING_SWR_MS,
+          shouldCache: (entry) => !entry.degraded,
+          waitUntil,
+        },
+        computeBriefing
+      ).catch(() => undefined);
+      waitUntil?.(refresh);
+    }
+    return buildBriefingResponse(cached.value, cached.cacheStatus);
+  }
+
+  const rateCheck = checkQaRateLimit(getClientKey(request));
+  if (!rateCheck.allowed) {
+    return rateLimitResponse(rateCheck.retryAfterSec);
+  }
+
+  try {
+    const { value: envelope, cacheStatus } = await withJsonRouteCache<CachedBriefingEnvelope>(
+      cacheKey,
+      {
+        ttlMs: BRIEFING_TTL_MS,
+        swrMs: BRIEFING_SWR_MS,
+        shouldCache: (entry) => !entry.degraded,
+        waitUntil,
+      },
+      computeBriefing
+    );
+    return buildBriefingResponse(envelope, cacheStatus);
+  } catch (err) {
+    return errorResponse(err);
+  }
+}
+
 export async function POST(request: Request) {
   let rawBody: unknown;
   try {
@@ -187,6 +310,10 @@ export async function POST(request: Request) {
     );
   }
 
+  if (mode === "briefing") {
+    return handleBriefingRequest(request, { lat, lon, office, timezone, stations });
+  }
+
   if (!isGeminiConfigured()) {
     return Response.json(
       { error: "GEMINI_API_KEY is not configured in the server environment." },
@@ -196,65 +323,12 @@ export async function POST(request: Request) {
 
   const rateCheck = checkQaRateLimit(getClientKey(request));
   if (!rateCheck.allowed) {
-    return Response.json(
-      { error: "Too many AI forecast requests. Please wait a few minutes and try again." },
-      {
-        status: 429,
-        headers: {
-          "Cache-Control": "no-store",
-          "Retry-After": String(rateCheck.retryAfterSec),
-        },
-      }
-    );
+    return rateLimitResponse(rateCheck.retryAfterSec);
   }
 
   const waitUntil = getRequestWaitUntil(request);
 
   try {
-    if (mode === "briefing") {
-      const stationPart = stations && stations.length > 0 ? stations.join(",") : "auto";
-      const cacheKey = `interpret:briefing:${lat.toFixed(2)},${lon.toFixed(2)}:${office ?? "auto"}:${timezone ?? "auto"}:${stationPart}`;
-
-      const { value: envelope, cacheStatus } = await withJsonRouteCache<CachedBriefingEnvelope>(
-        cacheKey,
-        {
-          ttlMs: BRIEFING_TTL_MS,
-          swrMs: BRIEFING_SWR_MS,
-          shouldCache: (entry) => !entry.degraded,
-          waitUntil,
-        },
-        async () => {
-          const { snapshotText, degradedSources } = await assembleServerWeatherSnapshot({
-            lat,
-            lon,
-            office,
-            timezone,
-            stations,
-            waitUntil,
-          });
-          const { briefing, model } = await generateForecastBriefing(snapshotText);
-          return {
-            payload: {
-              mode: "briefing",
-              briefing,
-              model,
-              fetchedAt: new Date().toISOString(),
-            },
-            degraded: degradedSources.length > 0,
-          };
-        }
-      );
-
-      return Response.json(envelope.payload, {
-        headers: {
-          "Cache-Control": envelope.degraded
-            ? "no-store"
-            : "public, max-age=300, s-maxage=900, stale-while-revalidate=900",
-          "X-Cache": cacheStatus,
-        },
-      });
-    }
-
     const { snapshotText } = await assembleServerWeatherSnapshot({
       lat,
       lon,
@@ -269,15 +343,6 @@ export async function POST(request: Request) {
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
-    if (err instanceof ProviderError) {
-      return Response.json(
-        { error: err.message },
-        { status: err.status ?? 502, headers: { "Cache-Control": "no-store" } }
-      );
-    }
-    return Response.json(
-      { error: "Failed to generate AI interpretation" },
-      { status: 502, headers: { "Cache-Control": "no-store" } }
-    );
+    return errorResponse(err);
   }
 }

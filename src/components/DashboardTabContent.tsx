@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import type { LocationConfig } from "@/lib/config/locations";
 import {
   buildAfdExplainer,
@@ -17,12 +17,13 @@ import type {
   ForecastApiResponse,
   ModelsApiResponse,
   ObservationsApiResponse,
+  WeatherTab,
 } from "@/lib/types/dashboard";
+import type { ActiveAlert } from "@/lib/types/weather";
 import type { WeatherNuanceSnapshot } from "@/services/domain/nuance-synthesis";
 import { shouldShowThermalProfile } from "@/services/domain/winter-metrics";
 import { AfdViewer } from "./AfdViewer";
 import { AiInterpreter } from "./AiInterpreter";
-import type { WeatherTab } from "./AppHeader";
 import { ClimateStrip } from "./ClimateStrip";
 import { EnsembleChart } from "./EnsembleChart";
 import { MetroStrip } from "./MetroStrip";
@@ -36,6 +37,7 @@ import { WinterRealityPanel } from "./WinterRealityPanel";
 export interface DashboardTabContentProps {
   readonly activeTab: WeatherTab;
   readonly activeLocation: LocationConfig;
+  readonly alerts: readonly ActiveAlert[];
   readonly observations: ObservationsApiResponse | null;
   readonly forecast: ForecastApiResponse | null;
   readonly ensemble: EnsembleApiResponse | null;
@@ -52,6 +54,17 @@ export interface DashboardTabContentProps {
 }
 
 export function DashboardTabContent(props: DashboardTabContentProps) {
+  const [radarMounted, setRadarMounted] = createSignal(false);
+  const [discussionMounted, setDiscussionMounted] = createSignal(false);
+
+  createEffect(
+    () => props.activeTab,
+    (tab) => {
+      if (tab === "radar") setRadarMounted(true);
+      if (tab === "discussion") setDiscussionMounted(true);
+    }
+  );
+
   const openPopExplainer = () => {
     const n = props.nuance;
     props.onOpenExplainer(
@@ -131,13 +144,17 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
         </div>
       </Show>
 
-      <Show when={props.activeTab === "radar"}>
-        <div class="space-y-8 sm:space-y-10">
+      <Show when={radarMounted()}>
+        <div
+          class={props.activeTab === "radar" ? "space-y-8 sm:space-y-10" : "hidden"}
+          aria-hidden={props.activeTab !== "radar" ? "true" : undefined}
+        >
           <PanelErrorBoundary title="Radar">
             <RadarMap
               location={props.activeLocation}
               convective={props.convective}
-              alerts={props.observations?.alerts ?? []}
+              alerts={props.alerts}
+              visible={props.activeTab === "radar"}
             />
           </PanelErrorBoundary>
           <PanelErrorBoundary title="Nearby Stations">
@@ -179,8 +196,11 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
         </div>
       </Show>
 
-      <Show when={props.activeTab === "discussion"}>
-        <div class="space-y-8 sm:space-y-10">
+      <Show when={discussionMounted()}>
+        <div
+          class={props.activeTab === "discussion" ? "space-y-8 sm:space-y-10" : "hidden"}
+          aria-hidden={props.activeTab !== "discussion" ? "true" : undefined}
+        >
           <PanelErrorBoundary title={`NWS ${props.activeLocation.nwsOffice} Discussion`}>
             <AfdViewer
               nwsOffice={props.activeLocation.nwsOffice}

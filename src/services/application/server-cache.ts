@@ -1,15 +1,26 @@
+import {
+  type CachedTile,
+  type EdgeCodec,
+  estimateJsonBytes,
+  jsonEdgeCodec,
+  tileEdgeCodec,
+} from "./cache-codecs";
+import { isTestEnvironment, type WaitUntilFn } from "./request-context";
+
+export {
+  attachRequestClientIp,
+  attachRequestWaitUntil,
+  getRequestClientIp,
+  getRequestWaitUntil,
+  isTestEnvironment,
+  type WaitUntilFn,
+} from "./request-context";
+
 type CacheStatus = "HIT" | "MISS" | "STALE" | "BYPASS";
-export type WaitUntilFn = (promise: Promise<unknown>) => void;
 
 export interface EdgeCacheLike {
   match(request: Request | string): Promise<Response | undefined>;
   put(request: Request | string, response: Response): Promise<void>;
-}
-
-export interface EdgeCodec<T> {
-  readonly namespace: string;
-  readonly serialize: (value: T) => { body: BodyInit; contentType: string };
-  readonly deserialize: (response: Response) => Promise<T>;
 }
 
 export interface ServerCacheOptions<T> {
@@ -21,10 +32,16 @@ export interface ServerCacheOptions<T> {
   readonly edgeCache?: EdgeCacheLike;
 }
 
+export interface CacheTtlSpec {
+  readonly ttlMs: number;
+  readonly swrMs?: number;
+}
+
 export interface GetOrFetchOptions<T> {
   readonly ttlMs: number;
   readonly swrMs?: number;
   readonly shouldCache?: (value: T) => boolean;
+  readonly resolveTtl?: (value: T) => CacheTtlSpec | null;
   readonly waitUntil?: WaitUntilFn;
 }
 
@@ -44,28 +61,6 @@ const EDGE_FRESH_HEADER = "X-Cache-Fresh-Until";
 const EDGE_STALE_HEADER = "X-Cache-Stale-Until";
 
 const registeredCaches = new Set<{ clear(): void }>();
-const requestWaitUntilMap = new WeakMap<Request, WaitUntilFn>();
-const requestClientIpMap = new WeakMap<Request, string>();
-
-export function attachRequestWaitUntil(request: Request, waitUntil: WaitUntilFn): void {
-  requestWaitUntilMap.set(request, waitUntil);
-}
-
-export function getRequestWaitUntil(request?: Request): WaitUntilFn | undefined {
-  return request ? requestWaitUntilMap.get(request) : undefined;
-}
-
-export function attachRequestClientIp(request: Request, ip: string): void {
-  if (ip) requestClientIpMap.set(request, ip);
-}
-
-export function getRequestClientIp(request?: Request): string | undefined {
-  return request ? requestClientIpMap.get(request) : undefined;
-}
-
-export function isTestEnvironment(): boolean {
-  return process.env.NODE_ENV === "test" || process.env.VITEST === "true";
-}
 
 function getDefaultEdgeCache(): EdgeCacheLike | null {
   const g = globalThis as unknown as { caches?: { default?: EdgeCacheLike } };
@@ -77,9 +72,12 @@ function getDefaultEdgeCache(): EdgeCacheLike | null {
 }
 
 function buildEdgeCacheRequest(namespace: string, key: string): Request {
-  return new Request(`https://cache.weather.internal/${namespace}/${encodeURIComponent(key)}`, {
-    method: "GET",
-  });
+  return new Request(
+    `https://weather.apadgett.com/__cache/${namespace}/${encodeURIComponent(key)}`,
+    {
+      method: "GET",
+    }
+  );
 }
 
 export class ServerCache<T = unknown> {
@@ -119,6 +117,30 @@ export class ServerCache<T = unknown> {
     this.totalBytes = 0;
   }
 
+  async peek(key: string): Promise<GetOrFetchResult<T> | null> {
+    if (this.bypassInTest && isTestEnvironment()) return null;
+
+    const now = Date.now();
+    const existing = this.entries.get(key);
+    if (existing) {
+      if (now < existing.freshUntil) {
+        this.touch(key, existing);
+        return { value: existing.value, cacheStatus: "HIT" };
+      }
+      if (now < existing.staleUntil) {
+        this.touch(key, existing);
+        return { value: existing.value, cacheStatus: "STALE" };
+      }
+      this.deleteEntry(key, existing);
+    }
+
+    const edge = this.resolveEdgeCache();
+    if (edge && this.edgeCodec) {
+      return this.matchEdgeEntry(edge, this.edgeCodec, key, now);
+    }
+    return null;
+  }
+
   async getOrFetch(
     key: string,
     options: GetOrFetchOptions<T>,
@@ -150,15 +172,13 @@ export class ServerCache<T = unknown> {
 
     const edge = this.resolveEdgeCache();
     if (edge && this.edgeCodec) {
-      const edgeHit = await this.readFromEdgeCache(
-        edge,
-        this.edgeCodec,
-        key,
-        now,
-        options,
-        fetcher
-      );
-      if (edgeHit) return edgeHit;
+      const edgeHit = await this.matchEdgeEntry(edge, this.edgeCodec, key, now);
+      if (edgeHit) {
+        if (edgeHit.cacheStatus === "STALE") {
+          this.triggerBackgroundRefresh(key, options, fetcher);
+        }
+        return edgeHit;
+      }
       const racedPending = this.inFlight.get(key);
       if (racedPending) {
         return { value: await racedPending, cacheStatus: "MISS" };
@@ -183,13 +203,11 @@ export class ServerCache<T = unknown> {
     options.waitUntil?.(refresh);
   }
 
-  private async readFromEdgeCache(
+  private async matchEdgeEntry(
     edge: EdgeCacheLike,
     codec: EdgeCodec<T>,
     key: string,
-    now: number,
-    options: GetOrFetchOptions<T>,
-    fetcher: () => Promise<T>
+    now: number
   ): Promise<GetOrFetchResult<T> | null> {
     try {
       const matched = await edge.match(buildEdgeCacheRequest(codec.namespace, key));
@@ -201,12 +219,7 @@ export class ServerCache<T = unknown> {
 
       const value = await codec.deserialize(matched);
       this.setEntry(key, value, freshUntil, staleUntil);
-
-      if (now < freshUntil) {
-        return { value, cacheStatus: "HIT" };
-      }
-      this.triggerBackgroundRefresh(key, options, fetcher);
-      return { value, cacheStatus: "STALE" };
+      return { value, cacheStatus: now < freshUntil ? "HIT" : "STALE" };
     } catch {
       return null;
     }
@@ -248,6 +261,12 @@ export class ServerCache<T = unknown> {
     }
   }
 
+  private resolveEntryTtl(value: T, options: GetOrFetchOptions<T>): CacheTtlSpec | null {
+    if (options.resolveTtl) return options.resolveTtl(value);
+    if (options.shouldCache && !options.shouldCache(value)) return null;
+    return { ttlMs: options.ttlMs, swrMs: options.swrMs };
+  }
+
   private startFetch(
     key: string,
     options: GetOrFetchOptions<T>,
@@ -257,11 +276,11 @@ export class ServerCache<T = unknown> {
     const promise = (async () => {
       const value = await fetcher();
       if (this.generation === gen) {
-        const allowCache = options.shouldCache ? options.shouldCache(value) : true;
-        if (allowCache && options.ttlMs > 0) {
+        const spec = this.resolveEntryTtl(value, options);
+        if (spec && spec.ttlMs > 0) {
           const now = Date.now();
-          const swrMs = Math.max(0, options.swrMs ?? 0);
-          const freshUntil = now + options.ttlMs;
+          const swrMs = Math.max(0, spec.swrMs ?? 0);
+          const freshUntil = now + spec.ttlMs;
           const staleUntil = freshUntil + swrMs;
           this.setEntry(key, value, freshUntil, staleUntil);
           this.writeToEdgeCache(key, value, freshUntil, staleUntil, options);
@@ -316,55 +335,24 @@ export class ServerCache<T = unknown> {
   }
 }
 
-export interface CachedTile {
-  readonly bytes: Uint8Array;
-  readonly contentType: string;
-}
-
-const jsonEdgeCodec: EdgeCodec<unknown> = {
-  namespace: "json",
-  serialize: (value) => ({
-    body: JSON.stringify(value),
-    contentType: "application/json; charset=utf-8",
-  }),
-  deserialize: (response) => response.json(),
-};
-
-const tileEdgeCodec: EdgeCodec<CachedTile> = {
-  namespace: "tile",
-  serialize: (tile) => ({
-    body: new Uint8Array(tile.bytes),
-    contentType: tile.contentType,
-  }),
-  deserialize: async (response) => ({
-    bytes: new Uint8Array(await response.arrayBuffer()),
-    contentType: response.headers.get("Content-Type") || "image/png",
-  }),
-};
-
-const utf8Encoder = new TextEncoder();
-
-function estimateJsonBytes(value: unknown): number {
-  try {
-    return utf8Encoder.encode(JSON.stringify(value)).byteLength;
-  } catch {
-    return Number.POSITIVE_INFINITY;
-  }
-}
-
 const jsonRouteCache = new ServerCache<unknown>({
-  maxEntries: 250,
-  maxBytes: 16 * 1024 * 1024,
+  maxEntries: 120,
+  maxBytes: 5 * 1024 * 1024,
   sizeOf: estimateJsonBytes,
   edgeCodec: jsonEdgeCodec,
 });
 
 export const tileCache = new ServerCache<CachedTile>({
-  maxEntries: 500,
-  maxBytes: 32 * 1024 * 1024,
+  maxEntries: 64,
+  maxBytes: 4 * 1024 * 1024,
   sizeOf: (tile) => tile.bytes.byteLength,
   edgeCodec: tileEdgeCodec,
 });
+
+export async function peekJsonRouteCache<T>(key: string): Promise<GetOrFetchResult<T> | null> {
+  const result = await jsonRouteCache.peek(key);
+  return result ? { value: result.value as T, cacheStatus: result.cacheStatus } : null;
+}
 
 export async function withJsonRouteCache<T>(
   key: string,
@@ -378,6 +366,7 @@ export async function withJsonRouteCache<T>(
       swrMs: options.swrMs,
       waitUntil: options.waitUntil,
       shouldCache: options.shouldCache ? (value) => options.shouldCache!(value as T) : undefined,
+      resolveTtl: options.resolveTtl ? (value) => options.resolveTtl!(value as T) : undefined,
     },
     fetcher
   );

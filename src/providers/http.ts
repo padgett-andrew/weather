@@ -28,6 +28,11 @@ function isTestEnv(): boolean {
   return process.env.NODE_ENV === "test" || process.env.VITEST === "true";
 }
 
+function computeBackoffDelayMs(attempt: number, baseDelayMs: number): number {
+  if (isTestEnv()) return 0;
+  return Math.min(MAX_RETRY_DELAY_MS, baseDelayMs * 2 ** attempt);
+}
+
 function computeRetryDelayMs(res: Response, attempt: number, baseDelayMs: number): number {
   if (isTestEnv()) return 0;
   const retryAfterRaw = res.headers.get("retry-after")?.trim();
@@ -37,7 +42,7 @@ function computeRetryDelayMs(res: Response, attempt: number, baseDelayMs: number
       return Math.min(MAX_RETRY_DELAY_MS, Math.round(secs * 1000));
     }
   }
-  return Math.min(MAX_RETRY_DELAY_MS, baseDelayMs * 2 ** attempt);
+  return computeBackoffDelayMs(attempt, baseDelayMs);
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -64,6 +69,10 @@ export async function fetchJson<T = unknown>(
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
+      if (attempt < maxAttempts - 1) {
+        await sleep(computeBackoffDelayMs(attempt, retryDelayMs));
+        continue;
+      }
       const msg = err instanceof Error ? err.message : "Network error";
       throw new ProviderError(provider, `Request failed: ${msg}`);
     }

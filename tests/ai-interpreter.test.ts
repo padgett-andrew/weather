@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET as getBriefing } from "@/app/api/weather/briefing/route";
 import {
   checkQaRateLimit,
   getClientKey,
@@ -8,6 +9,8 @@ import {
   resetQaRateLimits,
 } from "@/app/api/weather/interpret/route";
 import {
+  AI_RATE_LIMIT_ERROR,
+  AI_UNAVAILABLE_ERROR,
   type AiInterpreterFetch,
   type AiInterpreterTargets,
   createAiInterpreterController,
@@ -511,6 +514,12 @@ describe("AI meteorologist interpreter", () => {
 });
 
 describe("AI interpreter controller abort & cross-city race guards", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearAllServerCaches();
+    resetQaRateLimits();
+  });
+
   interface Deferred<T> {
     readonly promise: Promise<T>;
     readonly resolve: (value: T) => void;
@@ -802,5 +811,96 @@ describe("AI interpreter controller abort & cross-city race guards", () => {
       expect(blocked.status).toBe(429);
       expect(blocked.headers.get("Retry-After")).toBeTruthy();
     });
+  });
+
+  it("serves cacheable GET /api/weather/briefing, checks cache before rate-limit, and forbids Markdown in system prompt", async () => {
+    expect(METEOROLOGIST_SYSTEM_PROMPT).toContain("plain text only");
+    expect(METEOROLOGIST_SYSTEM_PROMPT).toContain("Never use Markdown");
+
+    await withProductionCaching(async () => {
+      process.env.GEMINI_API_KEY = "secret-gemini-key";
+      resetQaRateLimits();
+      let geminiCalls = 0;
+
+      mockWeatherAndGemini(() => {
+        geminiCalls += 1;
+        return Response.json({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      bottomLine: "Light snow tapering before midnight.",
+                      confidenceAndSpread: "Models aligned on 1 to 2 inches.",
+                      hazardsAndTiming: "Slick roads after sunset.",
+                      whatToWatch: "Band placement north of the metro.",
+                      suggestedQuestions: ["Will roads refreeze?"],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      });
+
+      const url =
+        "http://localhost/api/weather/briefing?lat=44.9778&lon=-93.265&office=MPX&tz=America/Chicago";
+      const first = await getBriefing(
+        new Request(url, { headers: { "cf-connecting-ip": "198.51.100.77" } })
+      );
+      expect(first.status).toBe(200);
+      expect(first.headers.get("X-Cache")).toBe("MISS");
+      expect(first.headers.get("Cache-Control")).toContain("max-age=300");
+      expect(first.headers.get("Cache-Control")).toContain("s-maxage=900");
+      expect(geminiCalls).toBe(1);
+
+      // Exhaust rate limit for this IP, then verify cached GET briefing STILL succeeds via cache HIT
+      for (let i = 0; i < 15; i++) {
+        checkQaRateLimit("198.51.100.77", Date.now(), false);
+      }
+      expect(checkQaRateLimit("198.51.100.77", Date.now(), false).allowed).toBe(false);
+
+      const cachedHit = await getBriefing(
+        new Request(url, { headers: { "cf-connecting-ip": "198.51.100.77" } })
+      );
+      expect(cachedHit.status).toBe(200);
+      expect(cachedHit.headers.get("X-Cache")).toBe("HIT");
+      expect(geminiCalls).toBe(1);
+    });
+  });
+
+  it("uses GET /api/weather/briefing and surfaces 429 and 503 cleanly in controller", async () => {
+    const { state, targets } = createMockAiState();
+    const seen: { url: string; method?: string }[] = [];
+    const target = { lat: 44.9778, lon: -93.265, office: "MPX", timezone: "America/Chicago" };
+
+    const c429 = createAiInterpreterController(targets, async (url, init) => {
+      seen.push({ url, method: init?.method });
+      return new Response(JSON.stringify({ error: "Rate limited" }), {
+        status: 429,
+        headers: { "Retry-After": "180" },
+      });
+    });
+    expect(await c429.generateBriefing(target)).toBe(false);
+    expect(seen[0]?.method).toBe("GET");
+    expect(seen[0]?.url).toContain("/api/weather/briefing?");
+    expect(state.error).toContain("3 minutes");
+
+    const c429NoHeader = createAiInterpreterController(
+      targets,
+      async () => new Response("", { status: 429 })
+    );
+    expect(await c429NoHeader.askQuestion("Wind?", target, [])).toBe(false);
+    expect(state.error).toBe(AI_RATE_LIMIT_ERROR);
+
+    const c503 = createAiInterpreterController(
+      targets,
+      async () => new Response(JSON.stringify({ error: "GEMINI_API_KEY missing" }), { status: 503 })
+    );
+    expect(await c503.generateBriefing(target)).toBe(false);
+    expect(state.error).toBe(AI_UNAVAILABLE_ERROR);
+    expect(state.error).not.toContain("GEMINI_API_KEY");
   });
 });

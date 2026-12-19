@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as getAfd } from "@/app/api/weather/afd/route";
+import { GET as getAlerts } from "@/app/api/weather/alerts/route";
 import { GET as getConvective } from "@/app/api/weather/convective/route";
 import { GET as getEnsemble } from "@/app/api/weather/ensemble/route";
 import { GET as getModels } from "@/app/api/weather/models/route";
 import { GET as getObservations } from "@/app/api/weather/observations/route";
 import type { LocationConfig } from "@/lib/config/locations";
-import type { ObservationsApiResponse } from "@/lib/types/dashboard";
+import type { AlertsApiResponse, ObservationsApiResponse } from "@/lib/types/dashboard";
 import { clearAllServerCaches } from "@/services/application/server-cache";
+import { DEGRADED_CACHE_CONTROL } from "@/services/application/weather-loaders";
 import { buildMeteorologicalSnapshot } from "@/services/domain/ai-context";
 
 const MIAMI_NO_STATIONS: LocationConfig = {
@@ -38,7 +40,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(body.error).toContain("Invalid coordinates");
   });
 
-  it("handles partial failure in /api/weather/observations cleanly", async () => {
+  it("handles partial failure in /api/weather/observations with short degraded TTL instead of no-store", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes("/stations/KMSP/")) {
@@ -67,7 +69,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
 
     const res = await getObservations(new Request("http://localhost/api/weather/observations"));
     expect(res.status).toBe(200);
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Cache-Control")).toBe(DEGRADED_CACHE_CONTROL);
 
     const data = (await res.json()) as {
       observations: { stationId: string; status: string; tempF: number | null }[];
@@ -80,6 +82,63 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(data.observations[0]?.stationId).toBe("KMSP");
     expect(data.observations[0]?.tempF).toBe(28.4);
     expect(data.degradedSources.length).toBe(3);
+  });
+
+  it("serves fast /api/weather/alerts with short 30-45s TTL and skips alerts on observations?includeAlerts=0", async () => {
+    const calledUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.includes("/alerts/active")) {
+        return Response.json({
+          features: [
+            {
+              id: "urn:oid:tor-warn-1",
+              geometry: null,
+              properties: {
+                event: "Tornado Warning",
+                severity: "Extreme",
+                headline: "Tornado Warning issued",
+                description: "Take shelter immediately.",
+                instruction: "Move to a basement or interior room.",
+                onset: "2026-06-15T21:00:00Z",
+                expires: "2026-06-15T21:45:00Z",
+                senderName: "NWS Twin Cities MN",
+              },
+            },
+          ],
+        });
+      }
+      return Response.json({
+        properties: {
+          timestamp: "2026-06-15T21:00:00Z",
+          textDescription: "Thunderstorm",
+          temperature: { value: 24.0 },
+          dewpoint: { value: 21.0 },
+          windSpeed: { value: 30.0, unitCode: "wmoUnit:km_h-1" },
+        },
+      });
+    });
+
+    const alertRes = await getAlerts(
+      new Request("http://localhost/api/weather/alerts?lat=44.9778&lon=-93.265")
+    );
+    expect(alertRes.status).toBe(200);
+    expect(alertRes.headers.get("Cache-Control")).toBe(
+      "public, max-age=30, s-maxage=45, stale-while-revalidate=60"
+    );
+    const alertBody = (await alertRes.json()) as AlertsApiResponse;
+    expect(alertBody.alerts).toHaveLength(1);
+    expect(alertBody.alerts[0]?.event).toBe("Tornado Warning");
+
+    calledUrls.length = 0;
+    const obsNoAlerts = await getObservations(
+      new Request("http://localhost/api/weather/observations?includeAlerts=0")
+    );
+    expect(obsNoAlerts.status).toBe(200);
+    expect(calledUrls.some((u) => u.includes("/alerts/active"))).toBe(false);
+    const obsBody = (await obsNoAlerts.json()) as ObservationsApiResponse;
+    expect(obsBody.alerts).toEqual([]);
   });
 
   it("skips Minneapolis stations for non-Minneapolis coords without stations while keeping NWS alerts live", async () => {
@@ -169,6 +228,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
 
     const res = await getObservations(new Request("http://localhost/api/weather/observations"));
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("max-age=60");
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=180");
     for (const mplsCode of ["KMSP", "KMIC", "KSTP", "KFCM"]) {
       expect(calledUrls.some((u) => u.includes(`/stations/${mplsCode}/observations/latest`))).toBe(
@@ -199,12 +259,12 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(data.degradedSources[0]).toContain("NWS MPX AFD");
   });
 
-  it("returns NEXRAD frames with no-store when IEM/SPC JSON endpoints fail", async () => {
+  it("returns NEXRAD frames with short degraded TTL when IEM/SPC JSON endpoints fail", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("timeout"));
 
     const res = await getConvective(new Request("http://localhost/api/weather/convective"));
     expect(res.status).toBe(200);
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Cache-Control")).toBe(DEGRADED_CACHE_CONTROL);
 
     const data = (await res.json()) as {
       nexradFrames: unknown[];
@@ -240,6 +300,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
 
     const res = await getModels(new Request("http://localhost/api/weather/models"));
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("max-age=300");
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=900");
 
     const data = (await res.json()) as {

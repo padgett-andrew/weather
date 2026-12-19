@@ -216,3 +216,21 @@ export function hasSpcOutlookPolygons(geoJson: unknown): boolean {
     return (formatSpcCategory(label) ?? formatSpcCategory(label2)) !== null;
   });
 }
+
+/**
+ * Selects which NEXRAD frame indices should be mounted on Leaflet:
+ * only the active frame while paused, plus the next 2 adjacent frames once
+ * playback or timeline scrubbing is engaged.
+ */
+export function computeFramesToMount(
+  activeIdx: number,
+  total: number,
+  preloadAdjacent: boolean
+): number[] {
+  if (total <= 0) return [];
+  const safe = Math.max(0, Math.min(total - 1, activeIdx));
+  if (!preloadAdjacent || total === 1) return [safe];
+  const indices = new Set<number>([safe, (safe + 1) % total]);
+  if (total > 2) indices.add((safe + 2) % total);
+  return [...indices];
+}

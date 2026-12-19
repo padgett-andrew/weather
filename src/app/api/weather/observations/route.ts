@@ -61,17 +61,21 @@ export async function GET(request: Request) {
     stations = customStations;
   }
 
+  const includeAlerts = searchParams.get("includeAlerts") !== "0";
+
   const { value: payload, cacheStatus } = await loadCachedObservations(
     { lat, lon, stations },
     Boolean(rawStations),
-    getRequestWaitUntil(request)
+    getRequestWaitUntil(request),
+    includeAlerts
   );
 
   return Response.json(payload, {
     headers: {
       "Cache-Control": weatherCacheControl(
         payload.degradedSources,
-        "public, s-maxage=180, stale-while-revalidate=300"
+        "public, max-age=60, s-maxage=180, stale-while-revalidate=300",
+        payload.spread.reportingStations > 0 || payload.alerts.length > 0
       ),
       "X-Cache": cacheStatus,
     },

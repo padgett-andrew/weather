@@ -64,6 +64,7 @@ export function AfdViewer(props: AfdViewerProps) {
   });
 
   const displayText = () => activeTab()?.text ?? "Discussion unavailable.";
+  const isTruncatable = () => displayText().length > 650 || displayText().split("\n").length > 14;
 
   return (
     <Show
@@ -117,7 +118,7 @@ export function AfdViewer(props: AfdViewerProps) {
                     setExpanded(false);
                   }}
                   class={[
-                    "min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[32px] sm:px-3 sm:py-1",
+                    "min-h-[44px] shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:min-h-[32px] sm:px-3 sm:py-1",
                     activeTab()?.id === t.id
                       ? "bg-sage-soft text-sage-bright"
                       : "bg-surface-calm text-muted hover:text-text",
@@ -130,24 +131,32 @@ export function AfdViewer(props: AfdViewerProps) {
           </div>
         </Show>
 
-        <div
-          class={[
-            "mt-3.5 text-[13px] leading-relaxed text-text-secondary",
-            !expanded() && "max-h-96 overflow-hidden",
-            activeTab()?.id === "raw"
-              ? "overflow-x-auto whitespace-pre-wrap font-mono text-xs"
-              : "whitespace-pre-line",
-          ]}
-        >
-          {displayText()}
+        <div class="relative mt-3.5">
+          <div
+            class={[
+              "text-[13px] leading-relaxed text-text-secondary",
+              !expanded() && isTruncatable() && "max-h-96 overflow-hidden",
+              activeTab()?.id === "raw"
+                ? "overflow-x-auto whitespace-pre-wrap font-mono text-xs"
+                : "whitespace-pre-line",
+            ]}
+          >
+            {displayText()}
+          </div>
+          <Show when={!expanded() && isTruncatable()}>
+            <div
+              aria-hidden="true"
+              class="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-bg to-transparent"
+            />
+          </Show>
         </div>
 
-        <Show when={displayText().length > 650}>
+        <Show when={isTruncatable()}>
           <div class="mt-3">
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
-              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-full bg-surface-calm px-3.5 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text sm:min-h-[32px]"
+              class="inline-flex min-h-[44px] cursor-pointer items-center rounded-full bg-surface-calm px-3.5 py-1.5 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:min-h-[32px]"
             >
               {expanded() ? "Show less" : "Read more"}
             </button>

@@ -37,7 +37,7 @@ app.get(
 const port = Number.parseInt(process.env.PORT ?? "3000", 10);
 const hostname = process.env.HOSTNAME ?? "0.0.0.0";
 
-serve(
+const server = serve(
   {
     fetch: (request, env) => {
       const remoteAddress = (env as NodeServerBindings | undefined)?.incoming?.socket
@@ -51,6 +51,36 @@ serve(
     hostname,
   },
   (info) => {
-    console.log(`[weather] Listening on http://${info.address}:${info.port}`);
+    console.log(
+      JSON.stringify({
+        level: "info",
+        event: "server_started",
+        url: `http://${info.address}:${info.port}`,
+        timestamp: new Date().toISOString(),
+      })
+    );
   }
 );
+
+let shuttingDown = false;
+function shutdown(signal: NodeJS.Signals): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(
+    JSON.stringify({
+      level: "info",
+      event: "server_shutdown",
+      signal,
+      timestamp: new Date().toISOString(),
+    })
+  );
+  const forceTimer = setTimeout(() => process.exit(1), 10_000);
+  forceTimer.unref();
+  server.close((err) => {
+    clearTimeout(forceTimer);
+    process.exit(err ? 1 : 0);
+  });
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

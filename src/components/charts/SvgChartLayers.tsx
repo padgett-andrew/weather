@@ -4,10 +4,49 @@ import { formatReadoutValue } from "./chart-bounds";
 import type { ChartBand, ChartSeries } from "./chart-types";
 import { buildChartAreaPath, buildChartLinePath } from "./chart-utils";
 
+function formatSeriesLiveValue(
+  series: ChartSeries,
+  index: number,
+  yUnit: string | undefined,
+  yRightUnit: string | undefined,
+  isCompact: boolean
+): string | null {
+  const v = series.values[index];
+  if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  const fallbackUnit = series.yAxis === "right" ? (yRightUnit ?? "") : (yUnit ?? "");
+  const formatted = series.formatValue
+    ? series.formatValue(v, index)
+    : formatReadoutValue(v, series.unit ?? fallbackUnit, isCompact);
+  return `${series.label} ${formatted}`;
+}
+
+function formatChartLiveAnnouncement(input: {
+  readonly labels: readonly string[];
+  readonly series: readonly ChartSeries[];
+  readonly readoutNotes?: readonly (string | null | undefined)[];
+  readonly yUnit?: string;
+  readonly yRightUnit?: string;
+  readonly activeIndex: number | null;
+  readonly isCompact: boolean;
+}): string {
+  const idx = input.activeIndex;
+  if (idx === null) return "";
+  const parts: string[] = [];
+  if (input.labels[idx]) parts.push(input.labels[idx]!);
+  const note = input.readoutNotes?.[idx];
+  if (note) parts.push(note);
+  for (const s of input.series) {
+    const entry = formatSeriesLiveValue(s, idx, input.yUnit, input.yRightUnit, input.isCompact);
+    if (entry) parts.push(entry);
+  }
+  return parts.join(", ");
+}
+
 export function ChartLegendReadout(props: {
   readonly labels: readonly string[];
   readonly series: readonly ChartSeries[];
   readonly band?: ChartBand;
+  readonly readoutNotes?: readonly (string | null | undefined)[];
   readonly yUnit?: string;
   readonly yRightUnit?: string;
   readonly activeIndex: number | null;
@@ -16,14 +55,17 @@ export function ChartLegendReadout(props: {
   readonly onClearPin: () => void;
 }) {
   return (
-    <div class="mb-2 flex min-h-[44px] items-center justify-between gap-2 text-xs sm:min-h-[28px]">
+    <div class="mb-2 flex h-[44px] min-h-[44px] items-center justify-between gap-2 text-xs sm:h-[28px] sm:min-h-[28px]">
+      <span class="sr-only" aria-live="polite" aria-atomic="true">
+        {formatChartLiveAnnouncement(props)}
+      </span>
       <Show
         when={props.activeIndex !== null ? { idx: props.activeIndex } : null}
         fallback={
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">
+          <div class="scroll-strip flex min-w-0 flex-1 flex-nowrap items-center gap-x-3 overflow-x-auto whitespace-nowrap text-muted">
             <For each={props.series}>
               {(s) => (
-                <span class="inline-flex items-center gap-1.5">
+                <span class="inline-flex shrink-0 items-center gap-1.5">
                   <svg class="h-2 w-2 shrink-0" viewBox="0 0 8 8" aria-hidden="true">
                     <circle cx="4" cy="4" r="4" fill={s.color} />
                   </svg>
@@ -33,7 +75,7 @@ export function ChartLegendReadout(props: {
             </For>
             <Show when={props.band && props.band.showInLegend !== false ? props.band : null}>
               {(b) => (
-                <span class="inline-flex items-center gap-1.5">
+                <span class="inline-flex shrink-0 items-center gap-1.5">
                   <svg class="h-2 w-3 shrink-0" viewBox="0 0 12 8" aria-hidden="true">
                     <rect width="12" height="8" rx="2" fill={b().color} opacity="0.45" />
                   </svg>
@@ -46,10 +88,12 @@ export function ChartLegendReadout(props: {
       >
         {(pt) => {
           const idx = () => pt().idx;
+          const note = () => props.readoutNotes?.[idx()] ?? null;
           return (
             <>
-              <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                <span class="font-semibold text-text">{props.labels[idx()]}</span>
+              <div class="scroll-strip flex min-w-0 flex-1 flex-nowrap items-center gap-x-2.5 overflow-x-auto whitespace-nowrap">
+                <span class="shrink-0 font-semibold text-text">{props.labels[idx()]}</span>
+                <Show when={note()}>{(n) => <span class="shrink-0 text-muted">{n()}</span>}</Show>
                 <For each={props.series}>
                   {(s) => {
                     const v = () => s.values[idx()];
@@ -57,11 +101,11 @@ export function ChartLegendReadout(props: {
                       s.yAxis === "right" ? (props.yRightUnit ?? "") : (props.yUnit ?? "");
                     return (
                       <Show when={typeof v() === "number" && Number.isFinite(v())}>
-                        <span class="num inline-flex items-center gap-1 text-text-secondary">
+                        <span class="num inline-flex shrink-0 items-center gap-1 text-text-secondary">
                           <svg class="h-2 w-2 shrink-0" viewBox="0 0 8 8" aria-hidden="true">
                             <circle cx="4" cy="4" r="4" fill={s.color} />
                           </svg>
-                          <span class="truncate">{s.label}</span>
+                          <span>{s.label}</span>
                           <strong class="font-semibold text-text">
                             {s.formatValue
                               ? s.formatValue(v()!, idx())

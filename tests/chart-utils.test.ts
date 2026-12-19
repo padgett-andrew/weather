@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { computeAxisBounds, computePrecipRateAxisMax } from "@/components/charts/chart-bounds";
+import {
+  computeAxisBounds,
+  computePrecipRateAxisMax,
+  formatReadoutValue,
+} from "@/components/charts/chart-bounds";
 import {
   classifyTouchScrubAxis,
   computeXTickIndices,
@@ -102,5 +106,14 @@ describe("chart utilities, dual-axis precip bounds & full-resolution model serie
     expect(computeAxisBounds([0, 0, 0], 0)).toEqual({ min: 0, max: 1 });
     expect(computeAxisBounds([5, 5], 0, 10)).toEqual({ min: 0, max: 10 });
     expect(computeAxisBounds([42, 42])).toEqual({ min: 41, max: 43 });
+  });
+
+  it("formats temperature, percentage, and wind readouts consistently as integers while keeping precip decimals", () => {
+    expect(formatReadoutValue(6.8, "°", false)).toBe("7°");
+    expect(formatReadoutValue(-3.4, "°", false)).toBe("-3°");
+    expect(formatReadoutValue(6.8, "°", true)).toBe("7°");
+    expect(formatReadoutValue(12.6, " mph", false)).toBe("13 mph");
+    expect(formatReadoutValue(44.6, "%", false)).toBe("45%");
+    expect(formatReadoutValue(0.15, '"', false)).toBe('0.15"');
   });
 });

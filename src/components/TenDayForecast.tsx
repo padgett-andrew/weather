@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { CalendarDays, Droplets } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/Primitives";
+import { Sheet } from "@/components/ui/Sheet";
 import type { ForecastApiResponse } from "@/lib/types/dashboard";
 import type { DailyForecastPoint } from "@/lib/types/weather";
 import {
@@ -33,6 +34,11 @@ function formatDayPrecipSuffix(day: DailyForecastPoint, hasSnow: boolean): strin
   return "";
 }
 
+function isMobileViewport(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(max-width: 1023px)").matches;
+}
+
 function ForecastDayRow(props: {
   readonly day: DailyForecastPoint;
   readonly index: number;
@@ -42,6 +48,8 @@ function ForecastDayRow(props: {
   readonly currentTempF: number | null;
   readonly currentDotPct: number | null;
   readonly onSelect: () => void;
+  readonly onKeyDown: (e: KeyboardEvent) => void;
+  readonly registerRef: (el: HTMLButtonElement) => void;
 }) {
   const gradId = createUniqueId();
   const label = () => formatDayLabel(props.day.date, props.index, props.todayIsoDate);
@@ -53,12 +61,15 @@ function ForecastDayRow(props: {
 
   return (
     <button
+      ref={(el) => props.registerRef(el)}
       type="button"
       role="option"
+      tabindex={props.selected ? 0 : -1}
       aria-selected={props.selected ? "true" : "false"}
       onClick={() => props.onSelect()}
+      onKeyDown={(e) => props.onKeyDown(e)}
       class={[
-        "group flex min-h-[48px] w-full cursor-pointer items-center gap-2.5 px-2.5 py-2.5 text-left transition-colors",
+        "group flex min-h-[48px] w-full cursor-pointer items-center gap-2.5 px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
         props.selected
           ? "rounded-xl bg-accent-soft/65"
           : "hover:rounded-xl hover:bg-surface-calm/70",
@@ -143,6 +154,8 @@ function ForecastDayRow(props: {
 
 export function TenDayForecast(props: TenDayForecastProps) {
   const [selectedIndex, setSelectedIndex] = createSignal(0);
+  const [mobileSheetDayIndex, setMobileSheetDayIndex] = createSignal<number | null>(null);
+  const optionRefs = new Map<number, HTMLButtonElement>();
 
   const daily = () => props.forecast?.daily ?? [];
   const hourly = () => props.forecast?.hourly ?? [];
@@ -159,6 +172,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
     () => ({ locId: props.locationId, today: todayIndex() }),
     ({ today }) => {
       setSelectedIndex(today);
+      setMobileSheetDayIndex(null);
     }
   );
 
@@ -167,6 +181,38 @@ export function TenDayForecast(props: TenDayForecastProps) {
 
   const safeIndex = () => (daily().length > 0 ? Math.min(selectedIndex(), daily().length - 1) : 0);
   const selectedDay = () => daily()[safeIndex()] ?? null;
+  const mobileSheetDay = () => {
+    const idx = mobileSheetDayIndex();
+    return idx !== null ? (daily()[idx] ?? null) : null;
+  };
+  const mobileSheetTitle = () => {
+    const idx = mobileSheetDayIndex();
+    const day = mobileSheetDay();
+    return idx !== null && day
+      ? formatDayLabel(day.date, idx, todayIsoDate()).fullDate
+      : "Day Forecast";
+  };
+
+  const handleRowSelect = (idx: number) => {
+    setSelectedIndex(idx);
+    if (isMobileViewport()) {
+      setMobileSheetDayIndex(idx);
+    }
+  };
+
+  const handleRowKeyDown = (idx: number, e: KeyboardEvent) => {
+    const total = daily().length;
+    if (total === 0) return;
+    let next: number | null = null;
+    if (e.key === "ArrowDown") next = Math.min(total - 1, idx + 1);
+    else if (e.key === "ArrowUp") next = Math.max(0, idx - 1);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = total - 1;
+    if (next === null) return;
+    e.preventDefault();
+    setSelectedIndex(next);
+    optionRefs.get(next)?.focus();
+  };
 
   return (
     <Show
@@ -213,8 +259,19 @@ export function TenDayForecast(props: TenDayForecastProps) {
           }
         >
           <div class="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
+            <div class="order-1 lg:order-2 lg:col-span-7">
+              <ForecastGraphs
+                selectedDay={selectedDay()}
+                selectedDayIndex={safeIndex()}
+                todayIsoDate={todayIsoDate()}
+                hourly={hourly()}
+                timezone={props.forecast?.timezone}
+                now={props.now}
+              />
+            </div>
+
             <div
-              class="divide-y divide-border/50 lg:col-span-5"
+              class="order-2 divide-y divide-border/50 lg:order-1 lg:col-span-5"
               role="listbox"
               aria-label="Daily forecast rows"
             >
@@ -228,23 +285,33 @@ export function TenDayForecast(props: TenDayForecastProps) {
                     bounds={bounds()}
                     currentTempF={props.currentTempF}
                     currentDotPct={currentDotPct()}
-                    onSelect={() => setSelectedIndex(idx())}
+                    onSelect={() => handleRowSelect(idx())}
+                    onKeyDown={(e) => handleRowKeyDown(idx(), e)}
+                    registerRef={(el) => optionRefs.set(idx(), el)}
                   />
                 )}
               </For>
             </div>
-
-            <div class="lg:col-span-7">
-              <ForecastGraphs
-                selectedDay={selectedDay()}
-                selectedDayIndex={safeIndex()}
-                todayIsoDate={todayIsoDate()}
-                hourly={hourly()}
-                timezone={props.forecast?.timezone}
-                now={props.now}
-              />
-            </div>
           </div>
+
+          <Sheet
+            open={mobileSheetDayIndex() !== null}
+            onClose={() => setMobileSheetDayIndex(null)}
+            title={mobileSheetTitle()}
+          >
+            <Show when={mobileSheetDay()}>
+              {(day) => (
+                <ForecastGraphs
+                  selectedDay={day()}
+                  selectedDayIndex={mobileSheetDayIndex() ?? safeIndex()}
+                  todayIsoDate={todayIsoDate()}
+                  hourly={hourly()}
+                  timezone={props.forecast?.timezone}
+                  now={props.now}
+                />
+              )}
+            </Show>
+          </Sheet>
         </Show>
       </section>
     </Show>

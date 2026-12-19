@@ -3,6 +3,7 @@ import { GET as getConvective } from "@/app/api/weather/convective/route";
 import { fetchIemConvectiveContext } from "@/providers/iem/client";
 import { clearAllServerCaches } from "@/services/application/server-cache";
 import {
+  computeFramesToMount,
   formatLsrLocation,
   formatLsrMagnitude,
   formatLsrType,
@@ -295,5 +296,12 @@ describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
       else env.VITEST = prevVitest;
       clearAllServerCaches();
     }
+  });
+
+  it("mounts only the active Live NEXRAD frame initially and preloads adjacent frames when playback starts", () => {
+    expect(computeFramesToMount(10, 11, false)).toEqual([10]);
+    expect(computeFramesToMount(10, 11, true)).toEqual([10, 0, 1]);
+    expect(computeFramesToMount(4, 11, true)).toEqual([4, 5, 6]);
+    expect(computeFramesToMount(0, 0, true)).toEqual([]);
   });
 });

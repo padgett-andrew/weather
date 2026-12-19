@@ -16,8 +16,17 @@ import type {
   WinterRealitySummary,
 } from "./weather";
 
+export type WeatherTab = "today" | "radar" | "models" | "discussion";
+
 export interface ClimateApiResponse {
   readonly climate: DailyClimateNormalsAndRecords;
+  readonly degradedSources: readonly string[];
+  readonly fetchedAt: string;
+}
+
+export interface AlertsApiResponse {
+  readonly location: string;
+  readonly alerts: readonly ActiveAlert[];
   readonly degradedSources: readonly string[];
   readonly fetchedAt: string;
 }
