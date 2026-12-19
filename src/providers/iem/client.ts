@@ -71,6 +71,9 @@ const spcPointSchema = z.object({
     .optional(),
 });
 
+export type SpcOutlookGeoJson = z.infer<typeof spcOutlookGeoJsonSchema>;
+export type NationwideLsrGeoJson = z.infer<typeof lsrGeoJsonSchema>;
+
 export interface ConvectiveContextResult {
   readonly spcDay1Category: string | null;
   readonly spcOutlooks: readonly SpcDayOutlookSummary[];
@@ -79,6 +82,37 @@ export interface ConvectiveContextResult {
   readonly nexradFrames: readonly NexradFrame[];
   readonly degradedSources: readonly string[];
   readonly fetchedAt: string;
+}
+
+export interface NationwideConvectiveFeeds {
+  readonly getSpcDay1GeoJson: () => Promise<SpcOutlookGeoJson>;
+  readonly getNationwideLsrGeoJson: () => Promise<NationwideLsrGeoJson>;
+}
+
+const SPC_RISK_RANK: Record<string, number> = {
+  NONE: 0,
+  "NO THUNDERSTORM": 0,
+  "NO THUNDERSTORMS": 0,
+  "NO TSTM": 0,
+  "NO SEVERE": 0,
+  TSTM: 1,
+  "GENERAL THUNDERSTORMS": 1,
+  "GENERAL THUNDERSTORMS RISK": 1,
+  MRGL: 2,
+  "MARGINAL RISK": 2,
+  SLGT: 3,
+  "SLIGHT RISK": 3,
+  ENH: 4,
+  "ENHANCED RISK": 4,
+  MDT: 5,
+  "MODERATE RISK": 5,
+  HIGH: 6,
+  "HIGH RISK": 6,
+};
+
+function spcRiskRank(category: string): number {
+  const upper = category.trim().toUpperCase();
+  return SPC_RISK_RANK[upper] ?? (upper ? 1 : 0);
 }
 
 function errorMessage(reason: unknown): string {
@@ -97,6 +131,7 @@ function parseSpcPointResult(
 
   const parsed = spcPointSchema.safeParse(result.value);
   if (!parsed.success || !parsed.data.outlooks) {
+    degradedSources.push("IEM SPC Point Outlook (invalid payload)");
     return { spcDay1Category: null, spcOutlooks };
   }
   for (const o of parsed.data.outlooks) {
@@ -108,36 +143,43 @@ function parseSpcPointResult(
       expiresAt: o.utc_expire ?? null,
     });
   }
-  return { spcDay1Category: spcOutlooks[0]?.category ?? "NONE", spcOutlooks };
+
+  let bestCategory: string | null = null;
+  let bestRank = -1;
+  for (const o of spcOutlooks) {
+    if (o.day !== 1) continue;
+    const rank = spcRiskRank(o.category);
+    if (rank > bestRank) {
+      bestRank = rank;
+      bestCategory = o.category;
+    }
+  }
+  return { spcDay1Category: bestCategory ?? "NONE", spcOutlooks };
 }
 
 function parseSpcGeoJsonResult(
   result: PromiseSettledResult<unknown>,
   degradedSources: string[]
-): unknown | null {
+): SpcOutlookGeoJson | null {
   if (result.status !== "fulfilled") {
     degradedSources.push(`SPC Day 1 Polygons (${errorMessage(result.reason)})`);
     return null;
   }
   const parsed = spcOutlookGeoJsonSchema.safeParse(result.value);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) {
+    degradedSources.push("SPC Day 1 Polygons (invalid payload)");
+    return null;
+  }
+  return parsed.data;
 }
 
-function parseNearbyLsrs(
-  result: PromiseSettledResult<unknown>,
+function filterNearbyLsrs(
+  data: NationwideLsrGeoJson,
   lat: number,
-  lon: number,
-  degradedSources: string[]
+  lon: number
 ): LocalStormReport[] {
-  if (result.status !== "fulfilled") {
-    degradedSources.push(`IEM Local Storm Reports (${errorMessage(result.reason)})`);
-    return [];
-  }
-  const parsed = lsrGeoJsonSchema.safeParse(result.value);
-  if (!parsed.success) return [];
-
   const nearby: LocalStormReport[] = [];
-  for (const f of parsed.data.features) {
+  for (const f of data.features) {
     const featureLat = f.geometry?.coordinates[1];
     const featureLon = f.geometry?.coordinates[0];
     if (featureLat === undefined || featureLon === undefined) continue;
@@ -168,9 +210,50 @@ function parseNearbyLsrs(
   return nearby.slice(0, 25);
 }
 
+function parseNearbyLsrs(
+  result: PromiseSettledResult<unknown>,
+  lat: number,
+  lon: number,
+  degradedSources: string[]
+): LocalStormReport[] {
+  if (result.status !== "fulfilled") {
+    degradedSources.push(`IEM Local Storm Reports (${errorMessage(result.reason)})`);
+    return [];
+  }
+  const parsed = lsrGeoJsonSchema.safeParse(result.value);
+  if (!parsed.success) {
+    degradedSources.push("IEM Local Storm Reports (invalid payload)");
+    return [];
+  }
+  return filterNearbyLsrs(parsed.data, lat, lon);
+}
+
+export async function fetchSpcDay1GeoJson(): Promise<SpcOutlookGeoJson> {
+  const raw = await fetchJson(
+    "spc:day1-geojson",
+    "https://www.spc.noaa.gov/products/outlook/day1otlk_cat.nolyr.geojson",
+    { timeoutMs: 7000 }
+  );
+  const parsed = spcOutlookGeoJsonSchema.safeParse(raw);
+  if (!parsed.success) throw new Error("invalid payload");
+  return parsed.data;
+}
+
+export async function fetchNationwideLsrGeoJson(): Promise<NationwideLsrGeoJson> {
+  const raw = await fetchJson(
+    "iem:lsr",
+    "https://mesonet.agron.iastate.edu/geojson/lsr.geojson?hours=24",
+    { timeoutMs: 7000 }
+  );
+  const parsed = lsrGeoJsonSchema.safeParse(raw);
+  if (!parsed.success) throw new Error("invalid payload");
+  return parsed.data;
+}
+
 export async function fetchIemConvectiveContext(
   lat: number,
-  lon: number
+  lon: number,
+  nationwideFeeds?: NationwideConvectiveFeeds
 ): Promise<ConvectiveContextResult> {
   const fetchedAt = new Date().toISOString();
   const degradedSources: string[] = [];
@@ -181,14 +264,8 @@ export async function fetchIemConvectiveContext(
       `https://mesonet.agron.iastate.edu/json/spcoutlook.py?lon=${lon.toFixed(4)}&lat=${lat.toFixed(4)}&last=1&day=1&cat=categorical`,
       { timeoutMs: 7000 }
     ),
-    fetchJson(
-      "spc:day1-geojson",
-      "https://www.spc.noaa.gov/products/outlook/day1otlk_cat.nolyr.geojson",
-      { timeoutMs: 7000 }
-    ),
-    fetchJson("iem:lsr", "https://mesonet.agron.iastate.edu/geojson/lsr.geojson?hours=24", {
-      timeoutMs: 7000,
-    }),
+    nationwideFeeds ? nationwideFeeds.getSpcDay1GeoJson() : fetchSpcDay1GeoJson(),
+    nationwideFeeds ? nationwideFeeds.getNationwideLsrGeoJson() : fetchNationwideLsrGeoJson(),
   ]);
 
   const { spcDay1Category, spcOutlooks } = parseSpcPointResult(pointRes, degradedSources);

@@ -1,51 +1,54 @@
 import { icaoStationSchema } from "@/lib/config/locations";
 import { parseLocationQuery } from "@/lib/config/query-coords";
-import { fetchDailyClimateForLocation, getLocalDateForTimezone } from "@/providers/acis/client";
-import { getRequestWaitUntil, withJsonRouteCache } from "@/services/application/server-cache";
+import { getRequestWaitUntil } from "@/services/application/server-cache";
+import { loadCachedClimate, weatherCacheControl } from "@/services/application/weather-loaders";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
   if (!coords.ok) {
-    return Response.json({ error: coords.error }, { status: 400 });
+    return Response.json(
+      { error: coords.error },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const { searchParams } = new URL(request.url);
   const rawStation = searchParams.get("station");
   let stationId: string | undefined;
-  if (rawStation) {
+  if (rawStation !== null && rawStation.trim() !== "") {
     const parsed = icaoStationSchema.safeParse(rawStation.trim().toUpperCase());
-    if (parsed.success) stationId = parsed.data;
+    if (!parsed.success) {
+      return Response.json(
+        { error: "Invalid station ID parameter." },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    stationId = parsed.data;
   }
 
-  let localIsoDate: string;
-  try {
-    localIsoDate = getLocalDateForTimezone(coords.timezone).isoDate;
-  } catch {
-    return Response.json({ error: "Invalid timezone identifier." }, { status: 400 });
-  }
-
-  const cacheKey = `climate:${coords.lat.toFixed(4)},${coords.lon.toFixed(4)}:${coords.timezone}:${localIsoDate}:${stationId ?? "auto"}`;
-  const { value: result, cacheStatus } = await withJsonRouteCache(
-    cacheKey,
+  const cached = await loadCachedClimate(
     {
-      ttlMs: 21_600_000,
-      swrMs: 43_200_000,
-      shouldCache: (v) => v.degradedSources.length === 0,
-      waitUntil: getRequestWaitUntil(request),
+      lat: coords.lat,
+      lon: coords.lon,
+      timezone: coords.timezone,
+      stationId,
     },
-    () =>
-      fetchDailyClimateForLocation({
-        lat: coords.lat,
-        lon: coords.lon,
-        timezone: coords.timezone,
-        stationId,
-      })
+    getRequestWaitUntil(request)
   );
+  if (!cached) {
+    return Response.json(
+      { error: "Invalid timezone identifier." },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
-  return Response.json(result, {
+  return Response.json(cached.value, {
     headers: {
-      "Cache-Control": "public, s-maxage=21600, stale-while-revalidate=43200",
-      "X-Cache": cacheStatus,
+      "Cache-Control": weatherCacheControl(
+        cached.value.degradedSources,
+        "public, s-maxage=21600, stale-while-revalidate=43200"
+      ),
+      "X-Cache": cached.cacheStatus,
     },
   });
 }

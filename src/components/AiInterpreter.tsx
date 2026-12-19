@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { AlertCircle, Loader2, Send, Sparkles } from "@/components/ui/Icons";
 import {
   type AiLocationTarget,
@@ -59,7 +59,10 @@ export function AiInterpreter(props: AiInterpreterProps) {
     }
   );
 
-  onCleanup(() => controller.abortAll());
+  createEffect(
+    () => true,
+    () => () => controller.abortAll()
+  );
 
   const hasAnyData = () =>
     Boolean(props.observations || props.ensemble || props.models || props.afd);

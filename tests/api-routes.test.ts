@@ -67,7 +67,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
 
     const res = await getObservations(new Request("http://localhost/api/weather/observations"));
     expect(res.status).toBe(200);
-    expect(res.headers.get("Cache-Control")).toContain("s-maxage=180");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
 
     const data = (await res.json()) as {
       observations: { stationId: string; status: string; tempF: number | null }[];
@@ -169,6 +169,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
 
     const res = await getObservations(new Request("http://localhost/api/weather/observations"));
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("s-maxage=180");
     for (const mplsCode of ["KMSP", "KMIC", "KSTP", "KFCM"]) {
       expect(calledUrls.some((u) => u.includes(`/stations/${mplsCode}/observations/latest`))).toBe(
         true
@@ -189,6 +190,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
 
     const res = await getAfd(new Request("http://localhost/api/weather/afd"));
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     const data = (await res.json()) as {
       afd: unknown;
       degradedSources: string[];
@@ -197,12 +199,12 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(data.degradedSources[0]).toContain("NWS MPX AFD");
   });
 
-  it("returns NEXRAD frames even when IEM/SPC JSON endpoints fail", async () => {
+  it("returns NEXRAD frames with no-store when IEM/SPC JSON endpoints fail", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("timeout"));
 
     const res = await getConvective(new Request("http://localhost/api/weather/convective"));
     expect(res.status).toBe(200);
-    expect(res.headers.get("Cache-Control")).toContain("s-maxage=300");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
 
     const data = (await res.json()) as {
       nexradFrames: unknown[];
@@ -247,5 +249,67 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(data.models.every((m) => m.status === "ok")).toBe(true);
     expect(data.winter?.dominantPType).toBe("all-snow");
     expect(data.winter?.estimatedSlr).toBeGreaterThan(10);
+  });
+
+  it("marks all-null CONUS-only models degraded outside CONUS and falls back to ICON for primarySeries", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("ncep_nbm_conus") || url.includes("ncep_hrrr_conus")) {
+        return Response.json({
+          timezone: "Pacific/Honolulu",
+          hourly: {
+            time: ["2026-11-20T00:00", "2026-11-20T01:00"],
+            temperature_2m: [null, null],
+            precipitation: [null, null],
+            rain: [null, null],
+            showers: [null, null],
+            snowfall: [null, null],
+            pressure_msl: [null, null],
+            wind_gusts_10m: [null, null],
+            cape: [null, null],
+            temperature_850hPa: [null, null],
+            freezing_level_height: [null, null],
+          },
+        });
+      }
+      if (url.includes("gfs_seamless") || url.includes("ecmwf_ifs025")) {
+        return new Response("Unavailable", { status: 503 });
+      }
+      return Response.json({
+        timezone: "Pacific/Honolulu",
+        hourly: {
+          time: ["2026-11-20T00:00", "2026-11-20T01:00"],
+          temperature_2m: [25.0, 26.0],
+          precipitation: [0, 0],
+          rain: [0, 0],
+          showers: [0, 0],
+          snowfall: [0, 0],
+          pressure_msl: [1016, 1016],
+          wind_gusts_10m: [20, 22],
+          cape: [100, 120],
+          temperature_850hPa: [14, 14],
+          freezing_level_height: [4500, 4500],
+        },
+      });
+    });
+
+    const res = await getModels(
+      new Request(
+        "http://localhost/api/weather/models?lat=21.3069&lon=-157.8583&tz=Pacific/Honolulu"
+      )
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      models: { modelId: string; status: string }[];
+      primarySeries: { sourceModel: string } | null;
+      degradedSources: string[];
+    };
+    const byId = new Map(data.models.map((m) => [m.modelId, m.status]));
+    expect(byId.get("ncep_nbm_conus")).toBe("degraded");
+    expect(byId.get("ncep_hrrr_conus")).toBe("degraded");
+    expect(byId.get("icon_seamless")).toBe("ok");
+    expect(data.primarySeries?.sourceModel).toBe("ICON");
+    // Out-of-domain CONUS models shouldn't spam degradedSources
+    expect(data.degradedSources.some((s) => s.includes("NBM") || s.includes("HRRR"))).toBe(false);
   });
 });

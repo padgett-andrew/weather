@@ -1,9 +1,11 @@
 import { createMemo, For, Show } from "solid-js";
 import { WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { AlertOctagon, Snowflake, Thermometer } from "@/components/ui/Icons";
-import { Badge, InfoHint, Skeleton, useChartTheme } from "@/components/ui/Primitives";
-import { formatShortHour } from "@/lib/types/dashboard";
-import type { SemanticTone, WinterRealitySummary } from "@/lib/types/weather";
+import { Badge, InfoHint, MetricTile, Skeleton, useChartTheme } from "@/components/ui/Primitives";
+import { PTYPE_META } from "@/lib/explainers";
+import type { WinterRealitySummary } from "@/lib/types/weather";
+import { formatHourTick } from "@/services/domain/forecast-utils";
+import { cToF } from "@/services/domain/units";
 
 interface WinterRealityPanelProps {
   readonly winter: WinterRealitySummary | null;
@@ -11,16 +13,7 @@ interface WinterRealityPanelProps {
   readonly onExplain?: () => void;
 }
 
-const PTYPE_META: Record<string, { label: string; tone: SemanticTone }> = {
-  "all-snow": { label: "All Snow", tone: "teal" },
-  "mixed-rain-snow": { label: "Rain / Snow Mix", tone: "amber" },
-  "freezing-rain-risk": { label: "Freezing Rain", tone: "rose" },
-  "all-rain": { label: "All Rain", tone: "accent" },
-};
-
-function cToRoundedF(c: number): number {
-  return Math.round((c * 9) / 5 + 32);
-}
+const ACTIVE_PTYPES = new Set(["all-snow", "mixed-rain-snow", "freezing-rain-risk", "all-rain"]);
 
 function slrCharacter(slr: number | null | undefined): string | null {
   if (slr === null || slr === undefined) return null;
@@ -37,9 +30,9 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
     return props.winter.hourly
       .filter((_, idx) => idx % 2 === 0)
       .map((h) => ({
-        label: formatShortHour(h.validTime),
+        label: formatHourTick(h.validTime, true),
         temp2mF: h.temp2mF,
-        temp850F: h.temp850C !== null ? Number(((h.temp850C * 9) / 5 + 32).toFixed(1)) : null,
+        temp850F: cToF(h.temp850C),
       }));
   });
 
@@ -55,7 +48,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
 
   const activePType = () => {
     const code = props.winter?.dominantPType;
-    return code ? (PTYPE_META[code] ?? null) : null;
+    return code && ACTIVE_PTYPES.has(code) ? (PTYPE_META[code] ?? null) : null;
   };
 
   const showSnowRatio = () =>
@@ -69,6 +62,12 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
       return "grid grid-cols-2 gap-2.5 sm:grid-cols-3 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1";
     }
     return "grid grid-cols-2 gap-2.5 sm:grid-cols-4";
+  };
+
+  const aloftRangeLabel = () => {
+    const minF = cToF(props.winter?.minTemp850C);
+    const maxF = cToF(props.winter?.maxTemp850C);
+    return minF !== null && maxF !== null ? `${Math.round(minF)}°–${Math.round(maxF)}°` : "—";
   };
 
   return (
@@ -112,24 +111,14 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
 
         <div class={tileGridClass()}>
           <Show when={showSnowRatio()}>
-            <StatBox
+            <MetricTile
               label="Snow Ratio"
               value={`${props.winter!.estimatedSlr}:1`}
               sub={slrCharacter(props.winter?.estimatedSlr)}
             />
           </Show>
-          <StatBox
-            label="Aloft (850 hPa)"
-            value={
-              props.winter?.minTemp850C !== null &&
-              props.winter?.minTemp850C !== undefined &&
-              props.winter?.maxTemp850C !== null &&
-              props.winter?.maxTemp850C !== undefined
-                ? `${cToRoundedF(props.winter.minTemp850C)}°–${cToRoundedF(props.winter.maxTemp850C)}°`
-                : "—"
-            }
-          />
-          <StatBox
+          <MetricTile label="Aloft (850 hPa)" value={aloftRangeLabel()} />
+          <MetricTile
             label="Freezing Level"
             value={
               props.winter?.minFreezingLevelFt !== null &&
@@ -139,7 +128,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
             }
           />
           <Show when={showRefreeze()}>
-            <StatBox
+            <MetricTile
               label="Refreeze Risk"
               value={props.winter?.refreezeRisk === "high" ? "High" : "Watch"}
               sub={props.winter?.rainSnowLineRisk ? "Rain/snow line" : null}
@@ -210,24 +199,5 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
         </div>
       </section>
     </Show>
-  );
-}
-
-function StatBox(props: {
-  readonly label: string;
-  readonly value: string;
-  readonly sub?: string | null;
-  readonly accent?: string;
-}) {
-  return (
-    <div class="tonal-tile px-3.5 py-3">
-      <div class="text-[11px] text-muted">{props.label}</div>
-      <div class={["num mt-1 text-sm font-semibold", props.accent ?? "text-text"]}>
-        {props.value}
-      </div>
-      <Show when={props.sub}>
-        {(s) => <div class="num mt-0.5 truncate text-[11px] text-muted">{s()}</div>}
-      </Show>
-    </div>
   );
 }

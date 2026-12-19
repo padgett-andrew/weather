@@ -65,8 +65,12 @@ describe("PoP deconstruction", () => {
     expect(result.convectiveSharePct).toBeGreaterThan(90);
   });
 
-  it("classifies steady and unknown pressure trends safely", () => {
+  it("classifies steady and unknown pressure trends safely (including single-point series)", () => {
     expect(classifyPressureTrend([null, null]).label).toBe("unknown");
+    expect(classifyPressureTrend([1012, null, null, null, null, null, null])).toEqual({
+      label: "unknown",
+      delta6hHpa: null,
+    });
     expect(
       classifyPressureTrend([1018, 1018.2, 1018.1, 1018.3, 1018.2, 1018.4, 1018.5]).label
     ).toBe("steady");

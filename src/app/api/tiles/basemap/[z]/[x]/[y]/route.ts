@@ -2,6 +2,8 @@ import { z } from "zod";
 import { getRequestWaitUntil, tileCache } from "@/services/application/server-cache";
 
 const SUBDOMAINS = ["a", "b", "c", "d"] as const;
+const MAX_TILE_BYTES = 2 * 1024 * 1024;
+const ALLOWED_IMAGE_MIME_RE = /^image\/(?:png|jpeg|webp|avif)$/i;
 
 const tileParamsSchema = z.object({
   z: z.coerce.number().int().min(0).max(15),
@@ -20,10 +22,52 @@ const CARTO_STYLES: Record<z.infer<typeof styleSchema>, string> = {
 class UpstreamTileStatusError extends Error {
   readonly status: number;
 
-  constructor(status: number) {
-    super(`Basemap upstream HTTP ${status}`);
+  constructor(status: number, message?: string) {
+    super(message ?? `Basemap upstream HTTP ${status}`);
     this.status = status;
   }
+}
+
+async function readBoundedTileBytes(res: Response): Promise<Uint8Array> {
+  const declared = res.headers.get("content-length");
+  if (declared !== null) {
+    const parsed = Number(declared);
+    if (Number.isFinite(parsed) && parsed > MAX_TILE_BYTES) {
+      throw new UpstreamTileStatusError(502, "Basemap tile exceeds size limit");
+    }
+  }
+
+  if (!res.body) {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength > MAX_TILE_BYTES) {
+      throw new UpstreamTileStatusError(502, "Basemap tile exceeds size limit");
+    }
+    return buf;
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > MAX_TILE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new UpstreamTileStatusError(502, "Basemap tile exceeds size limit");
+    }
+    chunks.push(value);
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
 }
 
 export async function GET(
@@ -33,24 +77,36 @@ export async function GET(
   const rawParams = await context.params;
   const parsed = tileParamsSchema.safeParse(rawParams);
   if (!parsed.success) {
-    return Response.json({ error: "Invalid tile coordinates" }, { status: 400 });
+    return Response.json(
+      { error: "Invalid tile coordinates" },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const { z: zoom, x, y } = parsed.data;
   const maxIndex = (1 << zoom) - 1;
   if (x > maxIndex || y > maxIndex) {
-    return Response.json({ error: "Tile coordinate out of bounds" }, { status: 400 });
+    return Response.json(
+      { error: "Tile coordinate out of bounds" },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const { searchParams } = new URL(request.url);
   const retinaParsed = retinaSchema.safeParse(searchParams.get("r") ?? "");
   if (!retinaParsed.success) {
-    return Response.json({ error: "Invalid retina parameter" }, { status: 400 });
+    return Response.json(
+      { error: "Invalid retina parameter" },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const styleParsed = styleSchema.safeParse(searchParams.get("style") ?? "dark");
   if (!styleParsed.success) {
-    return Response.json({ error: "Invalid style parameter" }, { status: 400 });
+    return Response.json(
+      { error: "Invalid style parameter" },
+      { status: 400, headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   const style = styleParsed.data;
@@ -66,12 +122,6 @@ export async function GET(
     upstreamUrl.searchParams.set("key", apiKey);
   }
 
-  const upstreamHeaders: Record<string, string> = { Accept: "image/png" };
-  const referer = request.headers.get("referer");
-  if (referer) {
-    upstreamHeaders.Referer = referer;
-  }
-
   const cacheKey = `${style}/${zoom}/${x}/${y}/${retinaParsed.data}/${hasKey ? "1" : "0"}`;
 
   try {
@@ -85,17 +135,23 @@ export async function GET(
       async () => {
         const upstreamRes = await fetch(upstreamUrl.toString(), {
           signal: AbortSignal.timeout(7000),
-          headers: upstreamHeaders,
+          headers: { Accept: "image/png" },
         });
 
         if (!upstreamRes.ok) {
           throw new UpstreamTileStatusError(upstreamRes.status);
         }
 
-        const bytes = new Uint8Array(await upstreamRes.arrayBuffer());
+        const rawContentType = upstreamRes.headers.get("Content-Type") || "image/png";
+        const mimeType = rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
+        if (!ALLOWED_IMAGE_MIME_RE.test(mimeType)) {
+          throw new UpstreamTileStatusError(502, "Unexpected basemap tile content type");
+        }
+
+        const bytes = await readBoundedTileBytes(upstreamRes);
         return {
           bytes,
-          contentType: upstreamRes.headers.get("Content-Type") || "image/png",
+          contentType: mimeType,
         };
       }
     );
@@ -112,8 +168,14 @@ export async function GET(
     });
   } catch (err) {
     if (err instanceof UpstreamTileStatusError) {
-      return Response.json({ error: err.message }, { status: 502 });
+      return Response.json(
+        { error: err.message },
+        { status: 502, headers: { "Cache-Control": "no-store" } }
+      );
     }
-    return Response.json({ error: "Basemap tile upstream unavailable" }, { status: 502 });
+    return Response.json(
+      { error: "Basemap tile upstream unavailable" },
+      { status: 502, headers: { "Cache-Control": "no-store" } }
+    );
   }
 }

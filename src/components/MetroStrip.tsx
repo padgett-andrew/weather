@@ -4,31 +4,13 @@ import { Badge, Skeleton } from "@/components/ui/Primitives";
 import type { MetroStation } from "@/lib/config/locations";
 import { formatClockTime, isTimestampStale } from "@/lib/types/dashboard";
 import type { StationObservation } from "@/lib/types/weather";
+import { formatStationWind } from "@/services/domain/forecast-utils";
 
 interface MetroStripProps {
   readonly observations: readonly StationObservation[];
   readonly stations?: readonly MetroStation[];
   readonly timeZone?: string;
   readonly loading: boolean;
-}
-
-function degToCompass(deg: number | null): string | null {
-  if (deg === null || Number.isNaN(deg)) return null;
-  const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-  const norm = ((deg % 360) + 360) % 360;
-  return dirs[Math.round(norm / 45) % 8] ?? null;
-}
-
-function formatStationWind(obs: StationObservation): string {
-  if (obs.windMph === null) return "—";
-  const speed = Math.round(obs.windMph);
-  if (speed === 0) return "Calm";
-  const gust =
-    obs.windGustMph !== null && obs.windGustMph > obs.windMph + 3
-      ? ` · G${Math.round(obs.windGustMph)}`
-      : "";
-  const dir = degToCompass(obs.windDirDeg);
-  return dir ? `${dir} ${speed} mph${gust}` : `${speed} mph${gust}`;
 }
 
 export function MetroStrip(props: MetroStripProps) {
@@ -137,7 +119,7 @@ export function MetroStrip(props: MetroStripProps) {
                       <div class="num mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-[11px] text-text-secondary">
                         <span class="inline-flex items-center gap-1">
                           <Wind class="h-3 w-3 text-accent-bright" />
-                          {formatStationWind(obs)}
+                          {formatStationWind(obs.windMph, obs.windGustMph, obs.windDirDeg)}
                         </span>
                       </div>
                     </Show>

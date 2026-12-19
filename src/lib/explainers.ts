@@ -152,20 +152,20 @@ export function buildModelConsensusExplainer(params: {
   };
 }
 
-const PTYPE_DISPLAY: Record<string, string> = {
-  "all-snow": "All Snow",
-  "mixed-rain-snow": "Rain / Snow Mix",
-  "freezing-rain-risk": "Freezing Rain",
-  "all-rain": "All Rain",
-  dry: "Dry",
-  unknown: "Unavailable",
+export const PTYPE_META: Record<string, { readonly label: string; readonly tone: SemanticTone }> = {
+  "all-snow": { label: "All Snow", tone: "teal" },
+  "mixed-rain-snow": { label: "Rain / Snow Mix", tone: "amber" },
+  "freezing-rain-risk": { label: "Freezing Rain", tone: "rose" },
+  "all-rain": { label: "All Rain", tone: "accent" },
+  dry: { label: "Dry", tone: "neutral" },
+  unknown: { label: "Unavailable", tone: "neutral" },
 };
 
 export function buildThermalSlrExplainer(params: {
   readonly pTypeLabel: string;
   readonly slr: number | null;
 }): MeteorologyExplainer {
-  const displayLabel = PTYPE_DISPLAY[params.pTypeLabel] ?? params.pTypeLabel;
+  const displayLabel = PTYPE_META[params.pTypeLabel]?.label ?? params.pTypeLabel;
   return {
     id: "thermal-slr",
     title: "Thermal Profile",

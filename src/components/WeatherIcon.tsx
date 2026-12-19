@@ -19,7 +19,6 @@ interface WeatherIconProps {
   readonly code: number | null | undefined;
   readonly isDay?: boolean;
   readonly class?: string;
-  readonly className?: string;
 }
 
 const CATEGORY_COLORS: Record<WeatherCategory, string> = {
@@ -42,7 +41,7 @@ export function WeatherIcon(props: WeatherIconProps) {
     !isDay() && info().category === "sunny"
       ? "text-violet-bright"
       : CATEGORY_COLORS[info().category];
-  const combined = () => `${props.class ?? props.className ?? "h-4 w-4"} ${color()} shrink-0`;
+  const combined = () => `${props.class ?? "h-4 w-4"} ${color()} shrink-0`;
 
   return (
     <Switch fallback={<HelpCircle class={combined()} />}>

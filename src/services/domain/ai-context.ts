@@ -10,12 +10,14 @@ import type {
   ClimateApiResponse,
   ConvectiveApiResponse,
   EnsembleApiResponse,
+  ForecastApiResponse,
   ModelsApiResponse,
   ObservationsApiResponse,
 } from "@/lib/types/dashboard";
 import type { AiBriefing } from "@/lib/types/weather";
 import { compareWithClimatology } from "./climate-context";
 import { deconstructPop } from "./pop-deconstruct";
+import { cToF } from "./units";
 
 export const MAX_QA_QUESTION_CHARS = 400;
 const MAX_QA_HISTORY_TURNS = 6;
@@ -57,49 +59,68 @@ export const aiBriefingSchema: z.ZodType<AiBriefing, z.ZodTypeDef, unknown> = z.
   suggestedQuestions: z.array(z.string()).max(4).default([]),
 });
 
-export interface SnapshotIntegrityReport {
-  readonly ok: boolean;
-  readonly issues: readonly string[];
-}
+export { auditSnapshotIntegrity } from "./snapshot-audit";
 
 export interface MeteorologicalSnapshotInput {
   readonly location?: LocationConfig;
   readonly observations: ObservationsApiResponse | null;
+  readonly forecast?: ForecastApiResponse | null;
   readonly ensemble: EnsembleApiResponse | null;
   readonly models: ModelsApiResponse | null;
   readonly afd: AfdApiResponse | null;
   readonly convective: ConvectiveApiResponse | null;
   readonly climate?: ClimateApiResponse | null;
   readonly degradedSources: readonly string[];
-}
-
-const INVALID_VALUE_TOKENS_RE = /\b(?:NaN|undefined|Infinity)\b|:\s*null\b/;
-
-/**
- * Deterministic numeric and null-safety guardrail for server-assembled
- * meteorological snapshots prior to LLM invocation.
- */
-export function auditSnapshotIntegrity(snapshotText: string): SnapshotIntegrityReport {
-  const issues: string[] = [];
-  if (!snapshotText.startsWith("LOCATION: ")) {
-    issues.push("Snapshot missing canonical LOCATION header");
-  }
-  if (!snapshotText.includes("SNAPSHOT_GENERATED_UTC: ")) {
-    issues.push("Snapshot missing SNAPSHOT_GENERATED_UTC timestamp");
-  }
-  if (snapshotText.length > 11500) {
-    issues.push("Snapshot exceeds 11500 character budget");
-  }
-  if (INVALID_VALUE_TOKENS_RE.test(snapshotText)) {
-    issues.push("Snapshot leaked raw null, NaN, Infinity, or undefined value");
-  }
-  return { ok: issues.length === 0, issues };
+  readonly now?: Date;
 }
 
 function fmt(val: number | string | null | undefined, suffix = ""): string {
   if (val === null || val === undefined || val === "") return "unavailable";
   if (typeof val === "number" && !Number.isFinite(val)) return "unavailable";
   return `${val}${suffix}`;
+}
+
+function collectTodayModelTemps(modelsData: ModelsApiResponse | null, isoDate: string): number[] {
+  const nbm =
+    modelsData?.models.find((m) => m.modelId === "ncep_nbm_conus" && m.status === "ok") ??
+    modelsData?.models.find((m) => m.status === "ok");
+  if (!nbm) return [];
+
+  const modelTimes = modelsData?.times ?? [];
+  const todayTemps: number[] = [];
+  for (let i = 0; i < modelTimes.length; i++) {
+    const temp = nbm.hourlyTempF[i];
+    if (modelTimes[i]?.startsWith(isoDate) && typeof temp === "number" && Number.isFinite(temp)) {
+      todayTemps.push(temp);
+    }
+  }
+  if (todayTemps.length > 0) return todayTemps;
+  return [nbm.maxTemp24hF, nbm.minTemp24hF].filter((v): v is number => v !== null);
+}
+
+function collectTodayTempRange(
+  input: MeteorologicalSnapshotInput,
+  isoDate: string,
+  primaryTemp: number | null
+): { high: number | null; low: number | null } {
+  const todayDaily = input.forecast?.daily.find((d) => d.date === isoDate);
+  if (todayDaily && (todayDaily.tempMaxF !== null || todayDaily.tempMinF !== null)) {
+    const highs = [primaryTemp, todayDaily.tempMaxF].filter((v): v is number => v !== null);
+    const lows = [primaryTemp, todayDaily.tempMinF].filter((v): v is number => v !== null);
+    return {
+      high: highs.length > 0 ? Math.max(...highs) : null,
+      low: lows.length > 0 ? Math.min(...lows) : null,
+    };
+  }
+
+  const candidates = [
+    ...(primaryTemp !== null ? [primaryTemp] : []),
+    ...collectTodayModelTemps(input.models, isoDate),
+  ];
+  return {
+    high: candidates.length > 0 ? Math.max(...candidates) : null,
+    low: candidates.length > 0 ? Math.min(...candidates) : null,
+  };
 }
 
 function appendClimateSection(
@@ -122,20 +143,8 @@ function appendClimateSection(
     input.observations?.observations.find((o) => o.stationId === primaryStation)?.tempF ??
     input.observations?.observations[0]?.tempF ??
     null;
-  const nbm =
-    input.models?.models.find((m) => m.modelId === "ncep_nbm_conus" && m.status === "ok") ??
-    input.models?.models.find((m) => m.status === "ok");
-  const highCandidates = [primaryTemp, nbm?.maxTemp24hF ?? null].filter(
-    (v): v is number => v !== null
-  );
-  const lowCandidates = [primaryTemp, nbm?.minTemp24hF ?? null].filter(
-    (v): v is number => v !== null
-  );
-  const cmp = compareWithClimatology(
-    c,
-    highCandidates.length > 0 ? Math.max(...highCandidates) : null,
-    lowCandidates.length > 0 ? Math.min(...lowCandidates) : null
-  );
+  const { high, low } = collectTodayTempRange(input, c.isoDate, primaryTemp);
+  const cmp = compareWithClimatology(c, high, low);
 
   const stationLabel = c.stationId || "unavailable";
   const periodLabel = c.periodStartYear ? `${c.periodStartYear}–present` : "historical";
@@ -145,12 +154,28 @@ function appendClimateSection(
       : "unavailable";
   lines.push(`\n[DAILY CLIMATOLOGY & RECORDS (${c.dateLabel}, ${stationLabel}, ${periodLabel})]`);
   lines.push(
-    `- Normal High/Low (1991-2020): ${fmt(c.normalHighF, "°F")} / ${fmt(c.normalLowF, "°F")} | High Departure: ${highDep}`
+    `- Normal High/Low (1991-2020): ${fmt(c.normalHighF, "°F")} / ${fmt(c.normalLowF, "°F")} | Today High Departure: ${highDep}`
   );
   lines.push(
     `- Record High: ${fmt(c.recordHighF, "°F")} (${c.recordHighYear ?? "unknown"}) [status: ${cmp.recordHighStatus}] | Record Low: ${fmt(c.recordLowF, "°F")} (${c.recordLowYear ?? "unknown"}) [status: ${cmp.recordLowStatus}]`
   );
   if (cmp.headline) lines.push(`- RECORD CALLOUT: ${cmp.headline}`);
+}
+
+function appendForecastSection(lines: string[], forecastData?: ForecastApiResponse | null): void {
+  const daily = forecastData?.daily ?? [];
+  if (daily.length === 0) return;
+  lines.push(
+    `\n[EXTENDED DAILY OUTLOOK] (${daily.length}d, ${forecastData?.sourceModel ?? "NWP"})`
+  );
+  for (const d of daily.slice(0, 7)) {
+    const precip = d.precipProbMaxPct !== null ? `PoP ${d.precipProbMaxPct}%` : "PoP unavailable";
+    const snow =
+      d.snowfallSumIn !== null && d.snowfallSumIn >= 0.1 ? `, Snow ${d.snowfallSumIn}"` : "";
+    lines.push(
+      `- ${d.date}: High ${fmt(d.tempMaxF, "°F")} / Low ${fmt(d.tempMinF, "°F")} | ${precip}, QPF ${fmt(d.precipSumIn, '"')}${snow}`
+    );
+  }
 }
 
 function appendObservationsSection(
@@ -191,6 +216,7 @@ function appendEnsembleSection(lines: string[], input: MeteorologicalSnapshotInp
     window24h: windows.h24,
     times: ps?.times,
     timezone: input.location?.timezone ?? input.models?.timezone ?? input.ensemble.timezone,
+    now: input.now,
     rainMm: ps?.rainMm ?? [],
     showersMm: ps?.showersMm ?? [],
     capeJKg: ps?.capeJKg ?? [],
@@ -219,11 +245,17 @@ function appendModelsSection(lines: string[], modelsData: ModelsApiResponse | nu
   if (!modelsData) return;
   const w = modelsData.winter;
   if (w) {
+    const min850F = cToF(w.minTemp850C);
+    const max850F = cToF(w.maxTemp850C);
+    const range850 =
+      min850F !== null && max850F !== null
+        ? `${min850F}°F (${w.minTemp850C}°C) to ${max850F}°F (${w.maxTemp850C}°C)`
+        : "unavailable";
     lines.push(
       `\n[THERMAL / WINTER PROFILE] (source: ${modelsData.primarySeries?.sourceModel ?? "NWP"})`
     );
     lines.push(
-      `- Dominant P-Type: ${w.dominantPType} | Rain/Snow Line Risk: ${w.rainSnowLineRisk ? "YES" : "no"} | Implied SLR: ${fmt(w.estimatedSlr, ":1")} (${w.slrSource}) | 850 hPa Range: ${fmt(w.minTemp850C, "°C")} to ${fmt(w.maxTemp850C, "°C")} | Min Freezing Level: ${fmt(w.minFreezingLevelFt, " ft")} | Refreeze Risk: ${w.refreezeRisk}${w.refreezeReason ? ` (${w.refreezeReason})` : ""}`
+      `- Dominant P-Type: ${w.dominantPType} | Rain/Snow Line Risk: ${w.rainSnowLineRisk ? "YES" : "no"} | Implied SLR: ${fmt(w.estimatedSlr, ":1")} (${w.slrSource}) | 850 hPa Range: ${range850} | Min Freezing Level: ${fmt(w.minFreezingLevelFt, " ft")} | Refreeze Risk: ${w.refreezeRisk}${w.refreezeReason ? ` (${w.refreezeReason})` : ""}`
     );
   }
 
@@ -271,6 +303,20 @@ function appendAfdSection(
   }
 }
 
+function resolveSnapshotTimestamp(input: MeteorologicalSnapshotInput): string {
+  if (input.now) return input.now.toISOString();
+  return (
+    input.observations?.fetchedAt ??
+    input.forecast?.fetchedAt ??
+    input.models?.fetchedAt ??
+    input.ensemble?.fetchedAt ??
+    input.afd?.fetchedAt ??
+    input.convective?.fetchedAt ??
+    input.climate?.fetchedAt ??
+    "unavailable"
+  );
+}
+
 /**
  * Serializes the live dashboard state into a compact, deterministic
  * meteorological briefing snapshot for LLM interpretation. Strictly distinguishes
@@ -288,7 +334,7 @@ export function buildMeteorologicalSnapshot(input: MeteorologicalSnapshotInput):
 
   const lines: string[] = [
     `LOCATION: ${locName} (NWS ${office} | NEXRAD ${radar} | Primary: ${primaryStation})`,
-    `SNAPSHOT_GENERATED_UTC: ${new Date().toISOString()}`,
+    `SNAPSHOT_GENERATED_UTC: ${resolveSnapshotTimestamp(input)}`,
   ];
 
   if (input.degradedSources.length > 0) {
@@ -297,6 +343,7 @@ export function buildMeteorologicalSnapshot(input: MeteorologicalSnapshotInput):
 
   appendClimateSection(lines, input, primaryStation);
   appendObservationsSection(lines, input.observations);
+  appendForecastSection(lines, input.forecast);
   appendEnsembleSection(lines, input);
   appendModelsSection(lines, input.models);
   appendConvectiveSection(lines, input.convective);
@@ -312,7 +359,7 @@ Rules:
 - If a field says "unavailable" or a source is listed under DEGRADED_SOURCES, acknowledge the gap briefly rather than guessing.
 - Translate meteorological jargon into practical human meaning: explain WHY the forecast looks the way it does (e.g., separate % ensemble agreement from conditional intensity, explain rain/snow line sensitivity via 850 hPa temp & SLR, highlight model disagreements between HRRR/NBM/GFS/ECMWF/ICON, and connect with the local NWS office's AFD forecaster reasoning).
 - If [DAILY CLIMATOLOGY & RECORDS] shows a RECORD CALLOUT (near, tied, or broken daily record high/low) or a major temperature departure from normal (±15°F+), prominently mention it in the bottom line!
-- Be concise, direct, and avoid consumer-app fluff. Use US units (°F, inches, mph) plus °C for 850 hPa temps.`;
+- Be concise, direct, and avoid consumer-app fluff. Use US units (°F, inches, mph), optionally noting °C alongside °F for 850 hPa aloft.`;
 
 export function buildBriefingPrompt(snapshotText: string): string {
   return `Analyze the following live meteorological snapshot (for the city listed on its LOCATION line) and return a JSON object with EXACTLY these keys:

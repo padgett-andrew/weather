@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EnsembleMemberSeries } from "@/lib/types/weather";
-import { parseOpenMeteoEnsemblePayload } from "@/providers/open-meteo/ensemble";
+import {
+  fetchOpenMeteoEnsembles,
+  parseOpenMeteoEnsemblePayload,
+} from "@/providers/open-meteo/ensemble";
 import {
   buildPercentileBand,
   computeHourlyEnsemble,
@@ -9,6 +12,10 @@ import {
 } from "@/services/domain/ensemble-stats";
 
 describe("ensemble statistics", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("computes linear-interpolated percentiles and returns null for empty input", () => {
     expect(computePercentile([], 50)).toBeNull();
     expect(computePercentile([4.2], 90)).toBe(4.2);
@@ -37,7 +44,7 @@ describe("ensemble statistics", () => {
     expect(summary.conditionalSnowIn.p50).toBe(6);
   });
 
-  it("does not coerce null members into 0 in percentile bands or hourly trajectories", () => {
+  it("does not coerce null members into 0 or carry frozen cumulative totals past early-ending member horizons", () => {
     const band = buildPercentileBand([null, null]);
     expect(band.p50).toBeNull();
     expect(band.validMembers).toBe(0);
@@ -55,9 +62,31 @@ describe("ensemble statistics", () => {
     );
     expect(hourly[0]?.agreementPct).toBeNull();
     expect(hourly[0]?.cumulativePrecipIn.p50).toBeNull();
+
+    // Early-ending member (only hour 0 valid) must not stay in validMembers at hour 2
+    const mixedHorizon = computeHourlyEnsemble(
+      ["2026-11-20T00:00", "2026-11-20T01:00", "2026-11-20T02:00"],
+      [
+        {
+          memberId: "short",
+          model: "icon_seamless",
+          precipMm: [0, null, null],
+          snowfallCm: [0, null, null],
+        },
+        {
+          memberId: "long",
+          model: "gfs_seamless",
+          precipMm: [12.7, 12.7, 12.7],
+          snowfallCm: [0, 0, 0],
+        },
+      ]
+    );
+    expect(mixedHorizon[0]?.cumulativePrecipIn.validMembers).toBe(2);
+    expect(mixedHorizon[2]?.cumulativePrecipIn.validMembers).toBe(1);
+    expect(mixedHorizon[2]?.cumulativePrecipIn.p50).toBe(1.5);
   });
 
-  it("parses Open-Meteo ensemble fixture with control and numbered members", () => {
+  it("parses Open-Meteo ensemble fixture and aligns shifted timestamps across models", async () => {
     const fixture = {
       timezone: "America/Chicago",
       hourly: {
@@ -75,5 +104,33 @@ describe("ensemble statistics", () => {
     expect(parsed.members).toHaveLength(3);
     expect(parsed.members[2]?.precipMm[0]).toBeNull();
     expect(parsed.members[2]?.precipMm[1]).toBe(0);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("gfs_seamless")) {
+        return Response.json({
+          timezone: "America/Chicago",
+          hourly: {
+            time: ["2026-11-20T00:00", "2026-11-20T01:00", "2026-11-20T02:00"],
+            precipitation: [0, 2.54, 0],
+            snowfall: [0, 0, 0],
+          },
+        });
+      }
+      // Shifted start time by 1 hour
+      return Response.json({
+        timezone: "America/Chicago",
+        hourly: {
+          time: ["2026-11-20T01:00", "2026-11-20T02:00"],
+          precipitation: [5.08, 0],
+          snowfall: [0, 0],
+        },
+      });
+    });
+
+    const fetched = await fetchOpenMeteoEnsembles(44.9778, -93.265, "America/Chicago", 1);
+    const ecmwf = fetched.members.find((m) => m.model === "ecmwf_ifs025");
+    expect(fetched.times).toEqual(["2026-11-20T00:00", "2026-11-20T01:00", "2026-11-20T02:00"]);
+    expect(ecmwf?.precipMm).toEqual([null, 5.08, 0]);
   });
 });

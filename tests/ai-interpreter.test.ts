@@ -1,7 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkQaRateLimit, POST, resetQaRateLimits } from "@/app/api/weather/interpret/route";
+import {
+  checkQaRateLimit,
+  getClientKey,
+  POST,
+  resetQaRateLimits,
+} from "@/app/api/weather/interpret/route";
 import {
   type AiInterpreterFetch,
   type AiInterpreterTargets,
@@ -167,6 +172,16 @@ describe("AI meteorologist interpreter", () => {
         "LOCATION: Minneapolis, MN\nSNAPSHOT_GENERATED_UTC: 2026-12-17T00:00:00Z\n- KMSP: Temp 0°F, DP unavailable"
       ).ok
     ).toBe(true);
+    expect(
+      auditSnapshotIntegrity(
+        "LOCATION: Minneapolis, MN\nSNAPSHOT_GENERATED_UTC: 2026-12-17T00:00:00Z\n\n[NWS MPX AFD] (Issued 2026-12-17, Forecaster BPH)\nShort Term Excerpt:\nAn undefined frontal boundary stalls across southern Minnesota."
+      ).ok
+    ).toBe(true);
+    expect(
+      auditSnapshotIntegrity(
+        "LOCATION: Minneapolis, MN\nSNAPSHOT_GENERATED_UTC: 2026-12-17T00:00:00Z\n- KMSP: Temp undefined°F"
+      ).ok
+    ).toBe(false);
   });
 
   it("keeps system prompt, briefing prompt, and non-Minneapolis snapshots location-agnostic", () => {
@@ -683,6 +698,109 @@ describe("AI interpreter controller abort & cross-city race guards", () => {
     expect(aiSrc).toMatch(
       /createEffect\(\s*\(\) => props\.location\.id,\s*\(\) => \{\s*controller\.resetForLocation\(\);/
     );
-    expect(aiSrc).toMatch(/onCleanup\(\(\) => controller\.abortAll\(\)\)/);
+    expect(aiSrc).not.toContain("onCleanup");
+    expect(aiSrc).toMatch(
+      /createEffect\(\s*\(\) => true,\s*\(\) => \(\) => controller\.abortAll\(\)\s*\)/
+    );
+  });
+
+  it("enforces 413 body cap, ignores spoofed X-Forwarded-For without TRUST_PROXY, and skips caching degraded briefings", async () => {
+    process.env.GEMINI_API_KEY = "test-key";
+    delete process.env.TRUST_PROXY;
+
+    const spoofReq = new Request("http://localhost/api/weather/interpret", {
+      headers: { "x-forwarded-for": "1.2.3.4, 5.6.7.8" },
+    });
+    expect(getClientKey(spoofReq)).toBe("anonymous");
+
+    const cfReq = new Request("http://localhost/api/weather/interpret", {
+      headers: { "cf-connecting-ip": "198.51.100.9", "x-forwarded-for": "1.2.3.4" },
+    });
+    expect(getClientKey(cfReq)).toBe("198.51.100.9");
+
+    process.env.TRUST_PROXY = "true";
+    expect(getClientKey(spoofReq)).toBe("5.6.7.8");
+    delete process.env.TRUST_PROXY;
+
+    const oversizedRes = await POST(
+      new Request("http://localhost/api/weather/interpret", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "qa",
+          lat: 44.9778,
+          lon: -93.265,
+          question: "x".repeat(20_000),
+        }),
+      })
+    );
+    expect(oversizedRes.status).toBe(413);
+    expect(oversizedRes.headers.get("Cache-Control")).toBe("no-store");
+
+    await withProductionCaching(async () => {
+      resetQaRateLimits();
+      let geminiCalls = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes("generativelanguage.googleapis.com")) {
+          geminiCalls += 1;
+          return Response.json({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        bottomLine: "Partial data briefing.",
+                        confidenceAndSpread: "Limited model data.",
+                        hazardsAndTiming: "Monitor updates.",
+                        whatToWatch: "Upstream recovery.",
+                        suggestedQuestions: ["Is radar online?"],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+        }
+        return new Response("Down", { status: 503 });
+      });
+
+      const makeReq = () =>
+        new Request("http://localhost/api/weather/interpret", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "cf-connecting-ip": "198.51.100.44",
+          },
+          body: JSON.stringify({
+            mode: "briefing",
+            lat: 44.9778,
+            lon: -93.265,
+            office: "MPX",
+          }),
+        });
+
+      const first = await POST(makeReq());
+      expect(first.status).toBe(200);
+      expect(first.headers.get("Cache-Control")).toBe("no-store");
+      expect(first.headers.get("X-Cache")).toBe("MISS");
+
+      // Degraded briefing must NOT be cached, so second call misses again
+      const second = await POST(makeReq());
+      expect(second.status).toBe(200);
+      expect(second.headers.get("X-Cache")).toBe("MISS");
+      expect(geminiCalls).toBe(2);
+
+      // Briefing mode must also be rate-limited after 15 requests per 10m window
+      for (let i = 2; i < 15; i++) {
+        const r = await POST(makeReq());
+        expect(r.status).toBe(200);
+      }
+      const blocked = await POST(makeReq());
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers.get("Retry-After")).toBeTruthy();
+    });
   });
 });

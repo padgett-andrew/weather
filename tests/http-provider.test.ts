@@ -78,4 +78,20 @@ describe("providers/http helpers", () => {
       message: "Invalid JSON payload",
     });
   });
+
+  it("retries once on transient 429/503 responses and succeeds when upstream recovers", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("Rate limited", { status: 429 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ recovered: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+
+    const data = await fetchJson<{ recovered: boolean }>("nws", "https://api.weather.gov/retry");
+    expect(data).toEqual({ recovered: true });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
 });

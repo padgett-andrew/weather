@@ -1,5 +1,5 @@
 import { attachRequestWaitUntil } from "@/services/application/server-cache";
-import { createWeatherApiApp } from "./app";
+import { applySecurityHeaders, createWeatherApiApp } from "./app";
 
 interface WorkerEnv {
   ASSETS?: {
@@ -32,12 +32,10 @@ export default {
     if (env?.ASSETS) {
       const assetResponse = await env.ASSETS.fetch(request);
       const headers = new Headers(assetResponse.headers);
-      headers.set("X-Content-Type-Options", "nosniff");
-      headers.set("X-Frame-Options", "DENY");
-      headers.set("Referrer-Policy", "same-origin");
-      if (url.pathname === "/" || url.pathname === "/index.html") {
-        headers.set("Cache-Control", "public, max-age=0, must-revalidate");
-      }
+      const contentType = headers.get("Content-Type")?.toLowerCase() ?? "";
+      const isHtml =
+        contentType.includes("text/html") || url.pathname === "/" || url.pathname === "/index.html";
+      applySecurityHeaders(headers, isHtml);
       return new Response(assetResponse.body, {
         status: assetResponse.status,
         statusText: assetResponse.statusText,

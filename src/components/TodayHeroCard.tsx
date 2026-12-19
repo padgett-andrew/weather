@@ -1,7 +1,6 @@
-import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 import { Clock, Droplets, GitCompare, Sunset, Wind } from "@/components/ui/Icons";
-import { InfoHint, Skeleton } from "@/components/ui/Primitives";
+import { MetricTile, Skeleton } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import {
   type ForecastApiResponse,
@@ -10,12 +9,16 @@ import {
   type ObservationsApiResponse,
 } from "@/lib/types/dashboard";
 import type { SemanticTone } from "@/lib/types/weather";
-import { degToCompass16, formatLocalTimeHm } from "@/services/domain/forecast-utils";
+import {
+  formatLocalTimeHm,
+  formatWindDisplay,
+  formatWindGustSub,
+} from "@/services/domain/forecast-utils";
 import type {
   ModelConsensusSummary,
   WeatherNuanceSnapshot,
 } from "@/services/domain/nuance-synthesis";
-import { selectCurrentHourlyPoint } from "@/services/domain/time-window";
+import { selectCurrentHourlyPoint, selectTodayForecast } from "@/services/domain/time-window";
 import { describeWmoCode } from "@/services/domain/wmo-codes";
 import { WeatherIcon } from "./WeatherIcon";
 
@@ -24,6 +27,7 @@ interface TodayHeroCardProps {
   readonly observations: ObservationsApiResponse | null;
   readonly forecast: ForecastApiResponse | null;
   readonly nuance: WeatherNuanceSnapshot;
+  readonly now?: Date;
   readonly loading: boolean;
   readonly onExplainPop: () => void;
   readonly onExplainDewPoint: () => void;
@@ -60,20 +64,6 @@ function inferWmoFromDescription(text: string | null | undefined): number | null
     return 0;
   }
   return null;
-}
-
-function formatWindDisplay(windMph: number | null, windDirDeg: number | null): string {
-  if (windMph === null) return "—";
-  const speed = Math.round(windMph);
-  if (speed === 0) return "Calm";
-  const dir = windDirDeg !== null ? degToCompass16(windDirDeg) : null;
-  return dir && dir !== "—" ? `${dir} ${speed} mph` : `${speed} mph`;
-}
-
-function formatWindSub(windMph: number | null, gustMph: number | null): string | null {
-  if (gustMph === null) return null;
-  if (windMph !== null && gustMph <= windMph + 3) return null;
-  return `Gusts ${Math.round(gustMph)} mph`;
 }
 
 function formatConfidenceValue(mc: ModelConsensusSummary, loading: boolean): string {
@@ -191,24 +181,25 @@ function PrecipAgreementPanel(props: {
 }
 
 export function TodayHeroCard(props: TodayHeroCardProps) {
+  const timeWindow = () => ({
+    timezone: props.forecast?.timezone ?? props.location.timezone,
+    now: props.now ?? new Date(),
+  });
   const primaryObs = () =>
     props.observations?.observations.find((o) => o.role === "primary") ??
     props.observations?.observations[0] ??
     null;
-  const todayDaily = () => props.forecast?.daily[0] ?? null;
-  const nowHourly = () =>
-    selectCurrentHourlyPoint(props.forecast?.hourly ?? [], {
-      timezone: props.forecast?.timezone ?? props.location.timezone,
-    });
+  const todayDaily = () => selectTodayForecast(props.forecast?.daily ?? [], timeWindow());
+  const nowHourly = () => selectCurrentHourlyPoint(props.forecast?.hourly ?? [], timeWindow());
 
   const tempF = () => primaryObs()?.tempF ?? nowHourly()?.tempF ?? null;
   const feelsF = () => nowHourly()?.feelsLikeF ?? null;
-  const windMph = () => primaryObs()?.windMph ?? nowHourly()?.windMph ?? null;
+  const liveWindMph = () => primaryObs()?.windMph ?? null;
+  const windMph = () => liveWindMph() ?? nowHourly()?.windMph ?? null;
   const gustMph = () =>
     primaryObs()?.windGustMph ??
     props.observations?.spread.maxGustMph ??
-    nowHourly()?.windGustMph ??
-    null;
+    (liveWindMph() === null ? (nowHourly()?.windGustMph ?? null) : null);
   const windDirDeg = () => primaryObs()?.windDirDeg ?? nowHourly()?.windDirDeg ?? null;
   const wmoCode = () =>
     nowHourly()?.weatherCode ??
@@ -306,7 +297,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
           ]}
         >
           <Show when={hasWetTiming()}>
-            <NuanceTile
+            <MetricTile
               icon={<Clock class="h-3.5 w-3.5 text-accent-bright" />}
               label="Precip Timing"
               value={props.nuance.precipTiming.windowLabel ?? "—"}
@@ -314,7 +305,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
             />
           </Show>
           <Show when={showSunsetTile()}>
-            <NuanceTile
+            <MetricTile
               icon={<Sunset class="h-3.5 w-3.5 text-amber-bright" />}
               label="Sunset"
               value={formatLocalTimeHm(todayDaily()?.sunset)}
@@ -323,7 +314,7 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
               }
             />
           </Show>
-          <NuanceTile
+          <MetricTile
             icon={<Droplets class="h-3.5 w-3.5 text-teal-bright" />}
             label="Dew Point"
             value={
@@ -335,13 +326,13 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
             onExplain={props.onExplainDewPoint}
             explainLabel="Why dew point beats relative humidity"
           />
-          <NuanceTile
+          <MetricTile
             icon={<Wind class="h-3.5 w-3.5 text-sage-bright" />}
             label="Wind"
             value={formatWindDisplay(windMph(), windDirDeg())}
-            sub={formatWindSub(windMph(), gustMph())}
+            sub={formatWindGustSub(windMph(), gustMph())}
           />
-          <NuanceTile
+          <MetricTile
             icon={<GitCompare class="h-3.5 w-3.5 text-violet-bright" />}
             label="Confidence"
             value={formatConfidenceValue(props.nuance.modelConsensus, props.loading)}
@@ -352,32 +343,5 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
         </div>
       </section>
     </Show>
-  );
-}
-
-function NuanceTile(props: {
-  readonly icon: JSX.Element;
-  readonly label: string;
-  readonly value: string;
-  readonly sub?: string | null;
-  readonly onExplain?: () => void;
-  readonly explainLabel?: string;
-}) {
-  return (
-    <div class="tonal-tile px-3.5 py-3">
-      <div class="flex items-center justify-between gap-1">
-        <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted">
-          {props.icon}
-          {props.label}
-        </span>
-        <Show when={props.onExplain && props.explainLabel}>
-          <InfoHint label={props.explainLabel!} onClick={() => props.onExplain!()} />
-        </Show>
-      </div>
-      <div class="num mt-1 truncate text-sm font-semibold text-text">{props.value}</div>
-      <Show when={props.sub}>
-        {(s) => <div class="num mt-0.5 truncate text-[11px] text-muted">{s()}</div>}
-      </Show>
-    </div>
   );
 }

@@ -1,4 +1,5 @@
 import {
+  isNearMinneapolis,
   type LocationConfig,
   type MetroStation,
   MINNEAPOLIS_LOCATION,
@@ -11,6 +12,7 @@ import {
   loadCachedClimate,
   loadCachedConvective,
   loadCachedEnsemble,
+  loadCachedForecast,
   loadCachedModels,
   loadCachedObservations,
 } from "./weather-loaders";
@@ -28,13 +30,6 @@ export interface ServerSnapshotResult {
   readonly snapshotText: string;
   readonly location: LocationConfig;
   readonly degradedSources: readonly string[];
-}
-
-function isNearMinneapolis(lat: number, lon: number): boolean {
-  return (
-    Math.abs(lat - MINNEAPOLIS_LOCATION.lat) < 0.05 &&
-    Math.abs(lon - MINNEAPOLIS_LOCATION.lon) < 0.05
-  );
 }
 
 function buildFallbackLocation(input: ServerSnapshotInput): LocationConfig {
@@ -120,24 +115,35 @@ export async function assembleServerWeatherSnapshot(
   const customStations =
     !isNearMinneapolis(input.lat, input.lon) && Boolean(input.stations?.length);
 
-  const [obsRes, ensRes, modRes, afdRes, convRes, climRes] = await Promise.allSettled([
+  const [obsRes, fcRes, ensRes, modRes, afdRes, convRes, climRes] = await Promise.allSettled([
     loadCachedObservations(location, customStations, input.waitUntil),
+    loadCachedForecast(location, 10, input.waitUntil),
     loadCachedEnsemble(location, input.waitUntil),
     loadCachedModels(location, input.waitUntil),
     loadCachedAfd(location.nwsOffice, input.waitUntil),
     loadCachedConvective(location, input.waitUntil),
-    loadCachedClimate(location, input.waitUntil),
+    loadCachedClimate(
+      {
+        lat: location.lat,
+        lon: location.lon,
+        timezone: location.timezone,
+        stationId: location.stations[0]?.id,
+      },
+      input.waitUntil
+    ),
   ]);
 
-  const observations = obsRes.status === "fulfilled" ? obsRes.value : null;
-  const ensemble = ensRes.status === "fulfilled" ? ensRes.value : null;
-  const models = modRes.status === "fulfilled" ? modRes.value : null;
-  const afd = afdRes.status === "fulfilled" ? afdRes.value : null;
-  const convective = convRes.status === "fulfilled" ? convRes.value : null;
-  const climate = climRes.status === "fulfilled" ? climRes.value : null;
+  const observations = obsRes.status === "fulfilled" ? obsRes.value.value : null;
+  const forecast = fcRes.status === "fulfilled" ? fcRes.value.value : null;
+  const ensemble = ensRes.status === "fulfilled" ? ensRes.value.value : null;
+  const models = modRes.status === "fulfilled" ? modRes.value.value : null;
+  const afd = afdRes.status === "fulfilled" ? afdRes.value.value : null;
+  const convective = convRes.status === "fulfilled" ? convRes.value.value : null;
+  const climate = climRes.status === "fulfilled" ? (climRes.value?.value ?? null) : null;
 
   const degradedSources = [
     ...(observations?.degradedSources ?? ["NWS Observations (unavailable)"]),
+    ...(forecast?.degradedSources ?? []),
     ...(ensemble?.degradedSources ?? ["Ensemble Guidance (unavailable)"]),
     ...(models?.degradedSources ?? ["Multi-Model Guidance (unavailable)"]),
     ...(afd?.degradedSources ?? [`NWS ${location.nwsOffice} AFD (unavailable)`]),
@@ -148,12 +154,14 @@ export async function assembleServerWeatherSnapshot(
   const snapshotText = buildMeteorologicalSnapshot({
     location,
     observations,
+    forecast,
     ensemble,
     models,
     afd,
     convective,
     climate,
     degradedSources,
+    now: new Date(),
   });
 
   const audit = auditSnapshotIntegrity(snapshotText);

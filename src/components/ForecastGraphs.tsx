@@ -18,8 +18,10 @@ type ForecastChartScope = "day" | "48h" | "10d";
 interface ForecastGraphsProps {
   readonly selectedDay: DailyForecastPoint | null;
   readonly selectedDayIndex: number;
+  readonly todayIsoDate?: string;
   readonly hourly: readonly HourlyForecastPoint[];
   readonly timezone?: string;
+  readonly now?: Date;
 }
 
 interface ForecastChartDatum {
@@ -210,7 +212,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
   const getChartTheme = useChartTheme();
 
   createEffect(
-    () => props.selectedDayIndex,
+    () => `${props.selectedDayIndex}:${props.selectedDay?.date ?? ""}`,
     () => {
       setScope("day");
     }
@@ -219,6 +221,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
   const chartData = createMemo<ForecastChartDatum[]>(() => {
     const slice = sliceForecastHourlyScope(props.hourly, scope(), props.selectedDay, {
       timezone: props.timezone,
+      now: props.now ?? new Date(),
     });
     if (slice.length === 0) return [];
 
@@ -256,7 +259,13 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
   return (
     <div class="flex h-full flex-col justify-between gap-4">
       <Show when={scope() === "day" && props.selectedDay}>
-        {(day) => <ForecastDaySummary day={day()} dayIndex={props.selectedDayIndex} />}
+        {(day) => (
+          <ForecastDaySummary
+            day={day()}
+            dayIndex={props.selectedDayIndex}
+            todayIsoDate={props.todayIsoDate}
+          />
+        )}
       </Show>
 
       <div class="flex flex-wrap items-center justify-between gap-2.5">

@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
+import { isNearMinneapolis, MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
 import type { DailyClimateNormalsAndRecords } from "@/lib/types/weather";
 import { ProviderError } from "@/providers/http";
 import { extractDailyRecords, parseAcisNumber } from "@/services/domain/climate-context";
+import { haversineMiles } from "@/services/domain/convective-format";
 
 const ACIS_STNDATA_URL = "https://data.rcc-acis.org/StnData";
 const ACIS_STNMETA_URL = "https://data.rcc-acis.org/StnMeta";
@@ -24,6 +25,7 @@ const acisMetaResponseSchema = z.object({
       z.object({
         name: z.string().optional(),
         sids: z.array(z.string()).optional(),
+        ll: z.tuple([z.number(), z.number()]).optional(),
       })
     )
     .optional(),
@@ -54,7 +56,37 @@ async function postAcis<T>(
     throw new ProviderError("acis", `ACIS HTTP ${res.status}`, res.status);
   }
 
-  return schema.parse(await res.json());
+  let raw: unknown;
+  try {
+    raw = await res.json();
+  } catch {
+    throw new ProviderError("acis", "Invalid ACIS JSON payload", res.status);
+  }
+
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw new ProviderError("acis", "Invalid ACIS response schema", res.status);
+  }
+  return parsed.data;
+}
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/**
+ * Computes the last valid prior-year calendar date for ACIS same-day record queries.
+ * On Feb 29 (leap day), steps back to the most recent prior leap year (e.g. 2028 -> 2024-02-29)
+ * so ACIS never receives an invalid non-leap date like 2027-02-29.
+ */
+export function resolveAcisRecordEndDate(year: number, monthDay: string): string {
+  let endYear = year - 1;
+  if (monthDay === "02-29") {
+    while (endYear >= 1872 && !isLeapYear(endYear)) {
+      endYear -= 1;
+    }
+  }
+  return `${endYear}-${monthDay}`;
 }
 
 export function getLocalDateForTimezone(
@@ -96,22 +128,23 @@ async function resolveAcisStationId(
   lon: number,
   primaryStationId?: string
 ): Promise<{ sid: string; fallbackName: string } | null> {
-  const isMpls =
-    Math.abs(lat - MINNEAPOLIS_LOCATION.lat) < 0.05 &&
-    Math.abs(lon - MINNEAPOLIS_LOCATION.lon) < 0.05;
-  if (isMpls) {
+  if (isNearMinneapolis(lat, lon)) {
     return { sid: MSP_THREADEX_SID, fallbackName: "Minneapolis–St. Paul (ThreadEx)" };
   }
 
-  // Try finding a nearby ThreadEx station first (longest climate record), else fallback to primary ICAO
+  // Try finding the nearest ThreadEx station first (longest climate record), else fallback to primary ICAO
   try {
     const bbox = `${(lon - 0.5).toFixed(2)},${(lat - 0.5).toFixed(2)},${(lon + 0.5).toFixed(2)},${(lat + 0.5).toFixed(2)}`;
     const metaRes = await postAcis(
       ACIS_STNMETA_URL,
-      { bbox, elems: "maxt,mint", meta: "name,sids" },
+      { bbox, elems: "maxt,mint", meta: "name,sids,ll" },
       acisMetaResponseSchema
     );
-    const list = metaRes.meta ?? [];
+    const list = [...(metaRes.meta ?? [])].sort((a, b) => {
+      const distA = a.ll ? haversineMiles(lat, lon, a.ll[1], a.ll[0]) : Number.POSITIVE_INFINITY;
+      const distB = b.ll ? haversineMiles(lat, lon, b.ll[1], b.ll[0]) : Number.POSITIVE_INFINITY;
+      return distA - distB;
+    });
     for (const st of list) {
       const thr = st.sids?.find((s) => s.endsWith(" 9") || s.includes("thr"));
       const sid = thr?.split(" ")[0];
@@ -192,7 +225,7 @@ export async function fetchDailyClimateForLocation(
       {
         sid,
         sdate: `1872-${monthDay}`,
-        edate: `${year - 1}-${monthDay}`,
+        edate: resolveAcisRecordEndDate(year, monthDay),
         elems: [
           { name: "maxt", interval: [1, 0, 0], duration: 1 },
           { name: "mint", interval: [1, 0, 0], duration: 1 },

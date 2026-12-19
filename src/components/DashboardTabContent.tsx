@@ -46,6 +46,7 @@ export interface DashboardTabContentProps {
   readonly degradedSources: readonly string[];
   readonly nuance: WeatherNuanceSnapshot;
   readonly primaryObsTempF: number | null;
+  readonly now: Date;
   readonly loading: boolean;
   readonly onOpenExplainer: (explainer: MeteorologyExplainer) => void;
 }
@@ -111,6 +112,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             observations={props.observations}
             forecast={props.forecast}
             nuance={props.nuance}
+            now={props.now}
             loading={props.loading}
             onExplainPop={openPopExplainer}
             onExplainDewPoint={openDewPointExplainer}
@@ -118,8 +120,10 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
           />
           <PanelErrorBoundary title="10-Day Forecast">
             <TenDayForecast
+              locationId={props.activeLocation.id}
               forecast={props.forecast}
               currentTempF={props.primaryObsTempF}
+              now={props.now}
               loading={props.loading}
             />
           </PanelErrorBoundary>

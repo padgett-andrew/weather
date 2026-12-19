@@ -3,7 +3,7 @@ import type { MetroStation } from "@/lib/config/locations";
 import type { ActiveAlert, ParsedAfd, StationObservation } from "@/lib/types/weather";
 import { fetchJson, getNwsUserAgent } from "@/providers/http";
 import { parseAfd } from "@/services/domain/afd-parser";
-import { cToF, kmhToMph, msToMph, paToHpa, round } from "@/services/domain/units";
+import { cToF, kmhToMph, ktToMph, msToMph, paToHpa, round } from "@/services/domain/units";
 
 const quantitySchema = z
   .object({
@@ -65,10 +65,15 @@ const nwsProductDetailSchema = z.object({
   productText: z.string(),
 });
 
-function nwsWindToMph(q: { value?: number | null; unitCode?: string } | undefined): number | null {
+export function nwsWindToMph(
+  q: { value?: number | null; unitCode?: string } | undefined
+): number | null {
   const val = q?.value;
-  if (val === null || val === undefined || Number.isNaN(val)) return null;
-  if (q?.unitCode?.includes("m_s-1")) return msToMph(val);
+  if (val === null || val === undefined || !Number.isFinite(val)) return null;
+  const unit = q?.unitCode?.toLowerCase() ?? "";
+  if (unit.includes("m_s-1")) return msToMph(val);
+  if (unit.endsWith(":kt") || unit.endsWith(":kn") || unit.includes("knot")) return ktToMph(val);
+  if (unit.includes("mi_h-1") || unit.includes("mph")) return round(val, 1);
   return kmhToMph(val);
 }
 
@@ -87,7 +92,7 @@ export async function fetchMetroObservations(stations: readonly MetroStation[]):
 
   const settled = await Promise.allSettled(
     stations.map(async (station) => {
-      const url = `https://api.weather.gov/stations/${station.id}/observations/latest`;
+      const url = `https://api.weather.gov/stations/${encodeURIComponent(station.id)}/observations/latest`;
       const raw = await fetchJson(`nws:${station.id}`, url, {
         timeoutMs: 7000,
         headers: nwsHeaders(),
@@ -107,9 +112,12 @@ export async function fetchMetroObservations(stations: readonly MetroStation[]):
         windMph: nwsWindToMph(p.windSpeed),
         windGustMph: nwsWindToMph(p.windGust),
         windDirDeg:
-          typeof p.windDirection?.value === "number" ? Math.round(p.windDirection.value) : null,
+          typeof p.windDirection?.value === "number" && Number.isFinite(p.windDirection.value)
+            ? Math.round(p.windDirection.value)
+            : null,
         pressureHpa: paToHpa(pressurePa),
-        visibilityMi: typeof visM === "number" ? round(visM / 1609.344, 1) : null,
+        visibilityMi:
+          typeof visM === "number" && Number.isFinite(visM) ? round(visM / 1609.344, 1) : null,
         textDescription: p.textDescription?.trim() || null,
         status: "ok",
       };
@@ -166,7 +174,7 @@ export async function fetchActiveAlerts(lat: number, lon: number): Promise<Activ
 }
 
 export async function fetchLatestAfd(office: string): Promise<ParsedAfd> {
-  const listUrl = `https://api.weather.gov/products/types/AFD/locations/${office}`;
+  const listUrl = `https://api.weather.gov/products/types/AFD/locations/${encodeURIComponent(office)}`;
   const listRaw = await fetchJson(`nws:afd-list:${office}`, listUrl, {
     timeoutMs: 7000,
     headers: nwsHeaders(),
@@ -177,7 +185,7 @@ export async function fetchLatestAfd(office: string): Promise<ParsedAfd> {
     throw new Error(`No AFD products found for NWS office ${office}`);
   }
 
-  const detailUrl = `https://api.weather.gov/products/${latest.id}`;
+  const detailUrl = `https://api.weather.gov/products/${encodeURIComponent(latest.id)}`;
   const detailRaw = await fetchJson(`nws:afd:${latest.id}`, detailUrl, {
     timeoutMs: 7000,
     headers: nwsHeaders(),

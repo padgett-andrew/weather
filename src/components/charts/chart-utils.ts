@@ -3,6 +3,7 @@ export {
   buildChartBandPath,
   buildChartLinePath,
   classifyTouchScrubAxis,
+  computeChartLeftPad,
   computeXTickIndices,
   createChartTouchScrub,
   createChartWidth,

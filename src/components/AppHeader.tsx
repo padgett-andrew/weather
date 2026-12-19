@@ -1,6 +1,6 @@
-import { For, Show } from "solid-js";
-import { ChevronDown, MapPin, Moon, Sun } from "@/components/ui/Icons";
-import { useTheme } from "@/components/ui/ThemeProvider";
+import { ThemeToggleButton } from "@apadgett/design/solid";
+import { For } from "solid-js";
+import { ChevronDown, MapPin, RotateCcw } from "@/components/ui/Icons";
 import type { LocationConfig } from "@/lib/config/locations";
 
 export type WeatherTab = "today" | "radar" | "models" | "discussion";
@@ -27,11 +27,11 @@ interface AppHeaderProps {
   readonly onSelectTab: (tab: WeatherTab) => void;
   readonly activeLocation: LocationConfig;
   readonly onOpenLocations: () => void;
+  readonly onRefresh: () => void;
+  readonly loading: boolean;
 }
 
 export function AppHeader(props: AppHeaderProps) {
-  const theme = useTheme();
-
   return (
     <header class="safe-pt sticky top-0 z-30 border-b border-border bg-surface-glass backdrop-blur-xl">
       <div class="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6 sm:py-3">
@@ -84,7 +84,7 @@ export function AppHeader(props: AppHeaderProps) {
           <button
             type="button"
             onClick={() => props.onOpenLocations()}
-            class="inline-flex h-11 max-w-[190px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3 text-xs font-medium text-text transition hover:bg-surface-elevated sm:h-9 sm:max-w-[220px]"
+            class="inline-flex h-11 max-w-[165px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3 text-xs font-medium text-text transition hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:h-9 sm:max-w-[220px]"
             aria-label="Change location"
           >
             <MapPin class="h-3.5 w-3.5 shrink-0 text-accent-bright" />
@@ -96,15 +96,18 @@ export function AppHeader(props: AppHeaderProps) {
 
           <button
             type="button"
-            onClick={() => theme.toggle()}
-            aria-label="Toggle theme"
-            title="Toggle theme"
-            class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-surface-calm text-text-secondary transition hover:bg-surface-elevated hover:text-text sm:h-9 sm:w-9"
+            onClick={() => props.onRefresh()}
+            disabled={props.loading}
+            aria-label="Refresh weather"
+            title="Refresh weather"
+            class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-surface-calm text-text-secondary transition hover:bg-surface-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-60 sm:h-9 sm:w-9"
           >
-            <Show when={theme.resolved() === "dark"} fallback={<Moon class="h-4 w-4" />}>
-              <Sun class="h-4 w-4" />
-            </Show>
+            <RotateCcw
+              class={["h-4 w-4", props.loading && "animate-spin motion-reduce:animate-none"]}
+            />
           </button>
+
+          <ThemeToggleButton class="rounded-full border-0 bg-surface-calm hover:bg-surface-elevated sm:h-9 sm:w-9" />
         </div>
       </div>
     </header>

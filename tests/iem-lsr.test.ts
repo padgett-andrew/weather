@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET as getConvective } from "@/app/api/weather/convective/route";
 import { fetchIemConvectiveContext } from "@/providers/iem/client";
+import { clearAllServerCaches } from "@/services/application/server-cache";
 import {
   formatLsrLocation,
   formatLsrMagnitude,
@@ -221,5 +223,77 @@ describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
         fc({ type: "Polygon", coordinates: ring }, { LABEL2: "General Thunderstorms" })
       )
     ).toBe(true);
+  });
+
+  it("picks highest Day 1 SPC risk category, records Zod parse failures, and caches nationwide SPC/LSR feeds across cities", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("spcoutlook.py")) {
+        return Response.json({
+          outlooks: [
+            { day: 1, threshold: "TSTM" },
+            { day: 1, threshold: "ENH" },
+            { day: 1, threshold: "MRGL" },
+          ],
+        });
+      }
+      if (url.includes("day1otlk_cat.nolyr.geojson")) {
+        return Response.json({ notAFeatureCollection: true });
+      }
+      if (url.includes("lsr.geojson")) {
+        return Response.json({ badLsr: true });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const parsed = await fetchIemConvectiveContext(44.9778, -93.265);
+    expect(parsed.spcDay1Category).toBe("ENH");
+    expect(parsed.degradedSources).toContain("SPC Day 1 Polygons (invalid payload)");
+    expect(parsed.degradedSources).toContain("IEM Local Storm Reports (invalid payload)");
+
+    vi.restoreAllMocks();
+    clearAllServerCaches();
+
+    const env = process.env as Record<string, string | undefined>;
+    const prevNodeEnv = env.NODE_ENV;
+    const prevVitest = env.VITEST;
+    env.NODE_ENV = "production";
+    delete env.VITEST;
+    try {
+      let spcGeoCalls = 0;
+      let lsrCalls = 0;
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes("spcoutlook.py")) {
+          return Response.json({ outlooks: [{ day: 1, threshold: "NONE" }] });
+        }
+        if (url.includes("day1otlk_cat.nolyr.geojson")) {
+          spcGeoCalls += 1;
+          return Response.json({ type: "FeatureCollection", features: [] });
+        }
+        if (url.includes("lsr.geojson")) {
+          lsrCalls += 1;
+          return Response.json({ type: "FeatureCollection", features: [] });
+        }
+        return new Response("Not found", { status: 404 });
+      });
+
+      const mplsRes = await getConvective(
+        new Request("http://localhost/api/weather/convective?lat=44.9778&lon=-93.265")
+      );
+      const denverRes = await getConvective(
+        new Request("http://localhost/api/weather/convective?lat=39.7392&lon=-104.9903")
+      );
+      expect(mplsRes.status).toBe(200);
+      expect(denverRes.status).toBe(200);
+      expect(spcGeoCalls).toBe(1);
+      expect(lsrCalls).toBe(1);
+    } finally {
+      if (prevNodeEnv === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = prevNodeEnv;
+      if (prevVitest === undefined) delete env.VITEST;
+      else env.VITEST = prevVitest;
+      clearAllServerCaches();
+    }
   });
 });

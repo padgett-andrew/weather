@@ -6,40 +6,60 @@
  *
  * Optional attributes on the `<script>` tag:
  *   data-storage-key="my-app-theme"   (default: "pd-theme")
- *   data-default-theme="system"       ("dark" | "light" | "system", default: "system")
+ *   data-default-theme="system"       ("dark" | "light" | "system" | "auto", default: "system")
  *   data-fallback-theme="dark"        ("dark" | "light", default: "dark")
  */
-(function () {
-  var script = document.currentScript;
-  var storageKey = (script && script.getAttribute("data-storage-key")) || "pd-theme";
-  var defaultPref = (script && script.getAttribute("data-default-theme")) || "system";
-  var fallbackTheme = (script && script.getAttribute("data-fallback-theme")) || "dark";
+(() => {
+  function normalizePref(raw, fallback) {
+    if (raw === "light" || raw === "dark" || raw === "system") return raw;
+    if (raw === "auto") return "system";
+    return fallback;
+  }
 
-  var pref = defaultPref;
-  try {
-    var saved = localStorage.getItem(storageKey);
-    if (saved === "light" || saved === "dark" || saved === "system" || saved === "auto") {
-      pref = saved === "auto" ? "system" : saved;
+  function resolveTheme(pref, fallbackTheme) {
+    if (pref === "light" || pref === "dark") return pref;
+    if (typeof window.matchMedia !== "function") return fallbackTheme;
+    if (window.matchMedia("(prefers-color-scheme: light)").matches) return "light";
+    if (window.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
+    return fallbackTheme;
+  }
+
+  function readStoredPref(storageKey, defaultPref) {
+    try {
+      return normalizePref(localStorage.getItem(storageKey), defaultPref);
+    } catch {
+      return defaultPref;
     }
-  } catch (_) {
-    pref = defaultPref;
   }
 
-  var resolved = fallbackTheme;
-  if (pref === "light" || pref === "dark") {
-    resolved = pref;
-  } else if (typeof window.matchMedia === "function") {
-    resolved = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  }
+  const script = document.currentScript;
+  const storageKey = script?.getAttribute("data-storage-key") || "pd-theme";
+  const defaultPref = normalizePref(script?.getAttribute("data-default-theme"), "system");
+  const fallbackTheme = script?.getAttribute("data-fallback-theme") === "light" ? "light" : "dark";
+  const pref = readStoredPref(storageKey, defaultPref);
+  const resolved = resolveTheme(pref, fallbackTheme);
 
-  var root = document.documentElement;
+  const root = document.documentElement;
   root.classList.remove("light", "dark");
   root.classList.add(resolved);
   root.setAttribute("data-theme", resolved);
   root.setAttribute("data-theme-preference", pref);
 
-  var metaTheme = document.querySelector('meta[name="theme-color"]');
+  try {
+    if (window.navigator?.standalone) {
+      root.classList.add("is-ios-standalone");
+    }
+  } catch {
+    // Ignore restricted navigator environments
+  }
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
     metaTheme.setAttribute("content", resolved === "light" ? "#f6f4ef" : "#0d1016");
+  }
+
+  const statusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (statusMeta) {
+    statusMeta.setAttribute("content", resolved === "light" ? "default" : "black-translucent");
   }
 })();

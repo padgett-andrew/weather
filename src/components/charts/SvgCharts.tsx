@@ -8,6 +8,7 @@ import type {
 } from "./chart-types";
 import {
   buildChartBandPath,
+  computeChartLeftPad,
   computeXTickIndices,
   createChartTouchScrub,
   createChartWidth,
@@ -57,15 +58,10 @@ function computeAxisLabelWidth(
   unit: string | undefined,
   minPx: number
 ): number {
-  const maxChars = Math.max(
-    3,
-    ...Y_TICK_SLOTS.map(
-      (slot) =>
-        formatChartTick(tickValueAtSlot(axisBounds, slot), axisBounds.min, axisBounds.max, unit)
-          .length
-    )
+  const labels = Y_TICK_SLOTS.map((slot) =>
+    formatChartTick(tickValueAtSlot(axisBounds, slot), axisBounds.min, axisBounds.max, unit)
   );
-  return Math.max(minPx, Math.min(58, Math.round(maxChars * 7.2 + 12)));
+  return Math.min(64, computeChartLeftPad(labels, minPx));
 }
 
 function resolveScrubIndex(

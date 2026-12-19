@@ -115,7 +115,12 @@ async function callGemini(
     );
   }
 
-  const raw = await res.json();
+  let raw: unknown;
+  try {
+    raw = await res.json();
+  } catch {
+    throw new ProviderError("gemini", "Gemini returned invalid JSON", 502);
+  }
   const parsed = geminiResponseSchema.safeParse(raw);
   const text = parsed.success
     ? parsed.data.candidates?.[0]?.content?.parts

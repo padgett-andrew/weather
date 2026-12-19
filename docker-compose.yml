@@ -4,13 +4,19 @@ services:
     build: .
     restart: unless-stopped
     init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    mem_limit: 512m
+    pids_limit: 128
     ports:
-      - "${PORT:-3000}:3000"
+      - "127.0.0.1:${PORT:-3000}:3000"
     environment:
       NWS_USER_AGENT: ${NWS_USER_AGENT:-(mpls-weather-dashboard, personal-use@localhost)}
       CARTO_API_KEY: ${CARTO_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       TZ: ${TZ:-America/Chicago}
     logging:
       driver: json-file

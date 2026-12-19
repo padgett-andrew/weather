@@ -1,4 +1,4 @@
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { CalendarDays, Droplets } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/Primitives";
 import type { ForecastApiResponse } from "@/lib/types/dashboard";
@@ -10,13 +10,16 @@ import {
   formatDayLabel,
   type ThermalBounds,
 } from "@/services/domain/forecast-utils";
+import { findTodayDailyIndex } from "@/services/domain/time-window";
 import { describeWmoCode } from "@/services/domain/wmo-codes";
 import { ForecastGraphs } from "./ForecastGraphs";
 import { WeatherIcon } from "./WeatherIcon";
 
 interface TenDayForecastProps {
+  readonly locationId?: string;
   readonly forecast: ForecastApiResponse | null;
   readonly currentTempF: number | null;
+  readonly now?: Date;
   readonly loading: boolean;
 }
 
@@ -33,6 +36,7 @@ function formatDayPrecipSuffix(day: DailyForecastPoint, hasSnow: boolean): strin
 function ForecastDayRow(props: {
   readonly day: DailyForecastPoint;
   readonly index: number;
+  readonly todayIsoDate?: string;
   readonly selected: boolean;
   readonly bounds: ThermalBounds;
   readonly currentTempF: number | null;
@@ -40,7 +44,7 @@ function ForecastDayRow(props: {
   readonly onSelect: () => void;
 }) {
   const gradId = createUniqueId();
-  const label = () => formatDayLabel(props.day.date, props.index);
+  const label = () => formatDayLabel(props.day.date, props.index, props.todayIsoDate);
   const cond = () => describeWmoCode(props.day.weatherCode, true);
   const bar = () => computeThermalBarGeometry(props.day.tempMinF, props.day.tempMaxF, props.bounds);
   const showPrecipBadge = () =>
@@ -62,7 +66,7 @@ function ForecastDayRow(props: {
     >
       <div class="w-14 shrink-0">
         <div
-          class={["text-xs font-semibold", props.index === 0 ? "text-accent-bright" : "text-text"]}
+          class={["text-xs font-semibold", label().isToday ? "text-accent-bright" : "text-text"]}
         >
           {label().weekday}
         </div>
@@ -116,7 +120,7 @@ function ForecastDayRow(props: {
               </>
             )}
           </Show>
-          <Show when={props.index === 0 && props.currentDotPct !== null}>
+          <Show when={label().isToday && props.currentDotPct !== null}>
             <circle
               cx={props.currentDotPct!}
               cy="6"
@@ -142,6 +146,21 @@ export function TenDayForecast(props: TenDayForecastProps) {
 
   const daily = () => props.forecast?.daily ?? [];
   const hourly = () => props.forecast?.hourly ?? [];
+
+  const todayIndex = createMemo(() =>
+    findTodayDailyIndex(daily(), {
+      timezone: props.forecast?.timezone,
+      now: props.now ?? new Date(),
+    })
+  );
+  const todayIsoDate = () => daily()[todayIndex()]?.date;
+
+  createEffect(
+    () => ({ locId: props.locationId, today: todayIndex() }),
+    ({ today }) => {
+      setSelectedIndex(today);
+    }
+  );
 
   const bounds = createMemo(() => computeThermalBounds(daily()));
   const currentDotPct = createMemo(() => computeCurrentTempDotPct(props.currentTempF, bounds()));
@@ -204,6 +223,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
                   <ForecastDayRow
                     day={day}
                     index={idx()}
+                    todayIsoDate={todayIsoDate()}
                     selected={idx() === safeIndex()}
                     bounds={bounds()}
                     currentTempF={props.currentTempF}
@@ -218,8 +238,10 @@ export function TenDayForecast(props: TenDayForecastProps) {
               <ForecastGraphs
                 selectedDay={selectedDay()}
                 selectedDayIndex={safeIndex()}
+                todayIsoDate={todayIsoDate()}
                 hourly={hourly()}
                 timezone={props.forecast?.timezone}
+                now={props.now}
               />
             </div>
           </div>

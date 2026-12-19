@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { computePrecipRateAxisMax } from "@/components/charts/chart-bounds";
+import { computeAxisBounds, computePrecipRateAxisMax } from "@/components/charts/chart-bounds";
 import {
   classifyTouchScrubAxis,
   computeXTickIndices,
@@ -96,5 +96,11 @@ describe("chart utilities, dual-axis precip bounds & full-resolution model serie
 
     const mcSrc = read("src/components/ModelComparison.tsx");
     expect(mcSrc).not.toContain("idx % 2 === 0");
+  });
+
+  it("keeps computeAxisBounds non-negative when explicitMin=0 on all-zero flat series", () => {
+    expect(computeAxisBounds([0, 0, 0], 0)).toEqual({ min: 0, max: 1 });
+    expect(computeAxisBounds([5, 5], 0, 10)).toEqual({ min: 0, max: 10 });
+    expect(computeAxisBounds([42, 42])).toEqual({ min: 41, max: 43 });
   });
 });

@@ -6,7 +6,11 @@ import { fetchOpenMeteoModels } from "@/providers/open-meteo/models";
 import { buildPercentileBand } from "@/services/domain/ensemble-stats";
 import { buildWeatherNuanceSnapshot, findPrecipWindows } from "@/services/domain/nuance-synthesis";
 import { classifyPressureTrend, deconstructPop } from "@/services/domain/pop-deconstruct";
-import { findCurrentHourIndex, selectCurrentHourlyPoint } from "@/services/domain/time-window";
+import {
+  findCurrentHourIndex,
+  findTodayDailyIndex,
+  selectCurrentHourlyPoint,
+} from "@/services/domain/time-window";
 
 /**
  * Generates `count` local hourly ISO timestamps starting at 2026-12-17T00:00
@@ -272,5 +276,43 @@ describe("rolling current-hour time-slicing regressions (15:00 local on 00:00-an
     expect(body.windows.h24.qpfIn.p50).toBe(0);
     expect(body.windows.h48.agreementPct).toBe(100);
     expect(body.windows.h48.qpfIn.p50).toBe(0.5);
+  });
+
+  it("distinguishes first vs second 1:00 AM on DST fall-back, clamps slightly stale series to end, and resolves today after midnight rollover", () => {
+    const dstTimes = [
+      "2026-11-01T00:00",
+      "2026-11-01T01:00", // 1st 1:00 AM (CDT, 06:00Z)
+      "2026-11-01T01:00", // 2nd 1:00 AM (CST, 07:00Z)
+      "2026-11-01T02:00",
+    ];
+    expect(
+      findCurrentHourIndex(dstTimes, {
+        timezone: "America/Chicago",
+        now: new Date("2026-11-01T06:15:00Z"),
+      })
+    ).toBe(1);
+    expect(
+      findCurrentHourIndex(dstTimes, {
+        timezone: "America/Chicago",
+        now: new Date("2026-11-01T07:15:00Z"),
+      })
+    ).toBe(2);
+
+    // Slightly stale series (2h past lastKey) clamps to final index rather than jumping back to 0
+    expect(
+      findCurrentHourIndex(dstTimes, {
+        timezone: "America/Chicago",
+        now: new Date("2026-11-01T10:15:00Z"), // 04:15 CST
+      })
+    ).toBe(3);
+
+    // Midnight SWR rollover: daily[0] is yesterday, daily[1] is today
+    const daily = [{ date: "2026-12-17" }, { date: "2026-12-18" }, { date: "2026-12-19" }];
+    expect(
+      findTodayDailyIndex(daily, {
+        timezone: "America/Chicago",
+        now: new Date("2026-12-18T06:10:00Z"), // 00:10 CST on Dec 18
+      })
+    ).toBe(1);
   });
 });

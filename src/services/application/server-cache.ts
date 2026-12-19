@@ -45,6 +45,7 @@ const EDGE_STALE_HEADER = "X-Cache-Stale-Until";
 
 const registeredCaches = new Set<{ clear(): void }>();
 const requestWaitUntilMap = new WeakMap<Request, WaitUntilFn>();
+const requestClientIpMap = new WeakMap<Request, string>();
 
 export function attachRequestWaitUntil(request: Request, waitUntil: WaitUntilFn): void {
   requestWaitUntilMap.set(request, waitUntil);
@@ -54,7 +55,15 @@ export function getRequestWaitUntil(request?: Request): WaitUntilFn | undefined 
   return request ? requestWaitUntilMap.get(request) : undefined;
 }
 
-function isTestEnvironment(): boolean {
+export function attachRequestClientIp(request: Request, ip: string): void {
+  if (ip) requestClientIpMap.set(request, ip);
+}
+
+export function getRequestClientIp(request?: Request): string | undefined {
+  return request ? requestClientIpMap.get(request) : undefined;
+}
+
+export function isTestEnvironment(): boolean {
   return process.env.NODE_ENV === "test" || process.env.VITEST === "true";
 }
 
@@ -333,8 +342,20 @@ const tileEdgeCodec: EdgeCodec<CachedTile> = {
   }),
 };
 
+const utf8Encoder = new TextEncoder();
+
+function estimateJsonBytes(value: unknown): number {
+  try {
+    return utf8Encoder.encode(JSON.stringify(value)).byteLength;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
 const jsonRouteCache = new ServerCache<unknown>({
   maxEntries: 250,
+  maxBytes: 16 * 1024 * 1024,
+  sizeOf: estimateJsonBytes,
   edgeCodec: jsonEdgeCodec,
 });
 

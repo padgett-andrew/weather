@@ -26,7 +26,7 @@ src/main.tsx ──▶ src/components/ ──▶ src/services/domain/ & src/lib/
 
 ## Key Subsystems
 - **Leaf Types (`src/lib/types/`):** `weather.ts` defines all domain value types with zero upward imports; `dashboard.ts` composes API response contracts and pure timestamp helpers.
-- **Pure Domain (`src/services/domain/`):** Unit conversions (`units.ts`), local-timezone rolling windows (`time-window.ts`), ensemble percentiles (`ensemble-stats.ts`), PoP deconstruction (`pop-deconstruct.ts`), winter thermal/SLR/refreeze modeling (`winter-metrics.ts`), nuance synthesis (`nuance-synthesis.ts`), AFD/ACIS/convective parsers, and server-side AI snapshot formatting (`ai-context.ts`). Zero network I/O or `process.env`.
+- **Pure Domain (`src/services/domain/`):** Unit conversions (`units.ts`), local-timezone rolling windows (`time-window.ts`), ensemble percentiles (`ensemble-stats.ts`), PoP deconstruction (`pop-deconstruct.ts`), winter thermal/SLR/refreeze modeling (`winter-metrics.ts`), nuance synthesis (`nuance-synthesis.ts`), AFD/ACIS/convective parsers, and server-side AI snapshot formatting (`ai-context.ts`). Zero network I/O, `process.env`, or wall-clock `new Date()`.
 - **External Providers (`src/providers/`):** Isolated adapters (`http.ts`, `nws/`, `open-meteo/`, `iem/`, `acis/`, `gemini/`) with explicit `AbortSignal.timeout(...)`, defensive `zod` parsing, and NWS `User-Agent` identification.
 - **Application Orchestration (`src/services/application/`):**
   - `server-cache.ts`: Two-tier LRU + Cloudflare Edge Cache API with stale-while-revalidate (`waitUntil`), single-flight coalescing, and automatic bypass in tests.

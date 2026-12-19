@@ -83,9 +83,38 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
     const calledInit = fetchSpy.mock.calls[0]?.[1] as RequestInit;
     expect(calledUrl).toContain("basemaps.cartocdn.com/dark_all/8/61/91@2x.png");
     expect(calledUrl).toContain("key=test-secret-key");
-    expect((calledInit.headers as Record<string, string>).Referer).toBe(
-      "https://weather.apadgett.com/"
+    expect((calledInit.headers as Record<string, string>).Referer).toBeUndefined();
+  });
+
+  it("rejects non-image MIME types and oversized upstream tiles with 502 no-store", async () => {
+    delete process.env.CARTO_API_KEY;
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response("<html>error</html>", {
+        status: 200,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      })
     );
+
+    const htmlRes = await GET(new Request("http://localhost/api/tiles/basemap/8/61/91"), {
+      params: Promise.resolve({ z: "8", x: "61", y: "91" }),
+    });
+    expect(htmlRes.status).toBe(502);
+    expect(htmlRes.headers.get("Cache-Control")).toBe("no-store");
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(new Uint8Array(10), {
+        status: 200,
+        headers: {
+          "Content-Type": "image/png",
+          "Content-Length": String(5 * 1024 * 1024),
+        },
+      })
+    );
+    const hugeRes = await GET(new Request("http://localhost/api/tiles/basemap/8/61/91"), {
+      params: Promise.resolve({ z: "8", x: "61", y: "91" }),
+    });
+    expect(hugeRes.status).toBe(502);
+    expect(hugeRes.headers.get("Cache-Control")).toBe("no-store");
   });
 
   it("works in keyless mode when CARTO_API_KEY is unset and sends public 24h Cache-Control", async () => {

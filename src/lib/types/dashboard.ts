@@ -88,17 +88,6 @@ export interface ForecastApiResponse {
   readonly fetchedAt: string;
 }
 
-export function formatShortHour(iso: string): string {
-  // Open-Meteo local timestamps arrive as "YYYY-MM-DDTHH:MM"
-  const match = iso.match(/(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
-  if (!match) return iso;
-  const [, , month, day, hourStr] = match;
-  const hour = Number(hourStr);
-  const ampm = hour >= 12 ? "p" : "a";
-  const h12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${Number(month)}/${Number(day)} ${h12}${ampm}`;
-}
-
 export function formatClockTime(
   iso: string | null | undefined,
   timeZone = "America/Chicago"

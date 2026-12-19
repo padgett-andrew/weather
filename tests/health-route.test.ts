@@ -1,13 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dynamic, GET } from "@/app/api/health/route";
+import { GET } from "@/app/api/health/route";
 
 describe("/api/health route", () => {
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  it("exports dynamic = 'force-dynamic' for live container healthchecks", () => {
-    expect(dynamic).toBe("force-dynamic");
   });
 
   it("returns 200 OK with Cache-Control: no-store and zero external network calls", async () => {

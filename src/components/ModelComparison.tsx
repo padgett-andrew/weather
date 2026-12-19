@@ -8,7 +8,8 @@ import {
   Skeleton,
   useChartTheme,
 } from "@/components/ui/Primitives";
-import { formatShortHour, type ModelsApiResponse } from "@/lib/types/dashboard";
+import type { ModelsApiResponse } from "@/lib/types/dashboard";
+import { formatHourTick } from "@/services/domain/forecast-utils";
 
 interface ModelComparisonProps {
   readonly modelsData: ModelsApiResponse | null;
@@ -28,7 +29,7 @@ export function buildModelComparisonChartData(
   getColor: (modelId: string) => string
 ): { labels: string[]; series: ChartSeries[] } {
   if (!modelsData) return { labels: [], series: [] };
-  const labels = modelsData.times.map((t) => formatShortHour(t));
+  const labels = modelsData.times.map((t) => formatHourTick(t, true));
   const okModels = modelsData.models.filter((m) => m.status === "ok");
   const series: ChartSeries[] = okModels.map((m) => ({
     id: m.modelId,
