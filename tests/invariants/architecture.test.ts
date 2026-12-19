@@ -58,7 +58,7 @@ describe("architecture & runtime invariants", () => {
     }
   });
 
-  it("keeps pure domain modules under src/services/domain/ free of network I/O and process.env", () => {
+  it("keeps pure domain modules under src/services/domain/ free of network I/O, process.env, and wall-clock new Date()", () => {
     const domainFiles = walkTsFiles(path.join(srcDir, "services", "domain"));
     expect(domainFiles.length).toBeGreaterThanOrEqual(12);
 
@@ -70,6 +70,9 @@ describe("architecture & runtime invariants", () => {
       }
       if (/\bprocess\.env\b/.test(source)) {
         violations.push(`${path.relative(rootDir, file)}: reads process.env`);
+      }
+      if (/\bnew\s+Date\s*\(\s*\)/.test(source)) {
+        violations.push(`${path.relative(rootDir, file)}: calls wall-clock new Date()`);
       }
     }
     expect(violations).toEqual([]);

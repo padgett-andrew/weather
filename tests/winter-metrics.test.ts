@@ -153,4 +153,33 @@ describe("winter thermal profile & SLR analysis", () => {
     expect(lightSnowThermal.estimatedSlr).toBe(15);
     expect(lightSnowThermal.slrSource).toBe("thermal-estimate");
   });
+
+  it("keeps 52°F warm rain with +0.5°C 850 hPa as all-rain and computes rain-to-snow SLR strictly on snow hours", () => {
+    expect(classifyPType(52, 0.5, 0.2, 0)).toBe("all-rain");
+
+    const warmRainCoolAloft = analyzeWinterReality({
+      times: ["2026-04-20T12:00", "2026-04-20T13:00"],
+      temp2mC: [11.1, 11.5], // ~52°F
+      temp850C: [0.5, 0.4],
+      freezingLevelM: [1500, 1500],
+      precipMm: [4.0, 3.0],
+      snowfallCm: [0, 0],
+    });
+    expect(warmRainCoolAloft.dominantPType).toBe("all-rain");
+    expect(warmRainCoolAloft.rainSnowLineRisk).toBe(false);
+    expect(warmRainCoolAloft.estimatedSlr).toBeNull();
+    expect(shouldShowThermalProfile(warmRainCoolAloft)).toBe(false);
+
+    // 4h heavy warm rain (40mm, 0 snow) followed by 4h 12:1 snow (10.16mm = 0.40" liquid, 12.192cm = 4.8" snow)
+    const transition = analyzeWinterReality({
+      times: Array.from({ length: 8 }, (_, i) => `2026-11-20T0${i}:00`),
+      temp2mC: [7, 7, 6, 5, -3, -4, -5, -6],
+      temp850C: [4, 4, 3, 3, -6, -7, -8, -8],
+      freezingLevelM: [1800, 1800, 1600, 1500, 0, 0, 0, 0],
+      precipMm: [10, 10, 10, 10, 2.54, 2.54, 2.54, 2.54],
+      snowfallCm: [0, 0, 0, 0, 3.048, 3.048, 3.048, 3.048],
+    });
+    expect(transition.slrSource).toBe("model-ratio");
+    expect(transition.estimatedSlr).toBe(12);
+  });
 });

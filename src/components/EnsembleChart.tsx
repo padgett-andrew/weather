@@ -2,7 +2,8 @@ import { createMemo, createSignal, Show } from "solid-js";
 import { WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { Layers } from "@/components/ui/Icons";
 import { InfoHint, SegmentedControl, Skeleton, useChartTheme } from "@/components/ui/Primitives";
-import { type EnsembleApiResponse, formatShortHour } from "@/lib/types/dashboard";
+import type { EnsembleApiResponse } from "@/lib/types/dashboard";
+import { formatHourTick } from "@/services/domain/forecast-utils";
 
 interface EnsembleChartProps {
   readonly ensemble: EnsembleApiResponse | null;
@@ -29,12 +30,13 @@ export function EnsembleChart(props: EnsembleChartProps) {
 
   const sampled = createMemo(() => {
     if (!props.ensemble) return [];
-    return props.ensemble.hourly
-      .filter((_, idx) => idx % 2 === 0)
+    const hourly = props.ensemble.hourly;
+    return hourly
+      .filter((_, idx) => idx % 2 === 0 || idx === hourly.length - 1)
       .map((pt) => {
         const band = activeMode() === "snow" ? pt.cumulativeSnowIn : pt.cumulativePrecipIn;
         return {
-          label: formatShortHour(pt.validTime),
+          label: formatHourTick(pt.validTime, true),
           p10: band.p10,
           p50: band.p50,
           p90: band.p90,

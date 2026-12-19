@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { Loader2, MapPin, Navigation, Search, Star } from "@/components/ui/Icons";
 import { Sheet } from "@/components/ui/Sheet";
 import type { LocationConfig } from "@/lib/config/locations";
@@ -89,10 +89,11 @@ function SavedLocationsGrid(props: {
 }
 
 async function fetchLocationSearch(
-  query: string
-): Promise<{ results: GeocodedLocation[]; error: string | null }> {
+  query: string,
+  signal: AbortSignal
+): Promise<{ results: GeocodedLocation[]; error: string | null; aborted?: boolean }> {
   try {
-    const res = await fetch(`/api/location/search?q=${encodeURIComponent(query)}`);
+    const res = await fetch(`/api/location/search?q=${encodeURIComponent(query)}`, { signal });
     const data = (await res.json()) as {
       results?: GeocodedLocation[];
       error?: string;
@@ -104,6 +105,7 @@ async function fetchLocationSearch(
       error: results.length === 0 ? "No matching US cities." : null,
     };
   } catch {
+    if (signal.aborted) return { results: [], error: null, aborted: true };
     return { results: [], error: "Couldn’t search right now." };
   }
 }
@@ -111,15 +113,16 @@ async function fetchLocationSearch(
 async function fetchResolvedLocation(
   lat: number,
   lon: number,
+  signal: AbortSignal,
   name?: string,
   state?: string
-): Promise<{ location: LocationConfig | null; error: string | null }> {
+): Promise<{ location: LocationConfig | null; error: string | null; aborted?: boolean }> {
   try {
     const params = new URLSearchParams({ lat: String(lat), lon: String(lon) });
     if (name) params.set("name", name);
     if (state) params.set("state", state);
 
-    const res = await fetch(`/api/location/resolve?${params.toString()}`);
+    const res = await fetch(`/api/location/resolve?${params.toString()}`, { signal });
     const data = (await res.json()) as {
       location?: LocationConfig;
       error?: string;
@@ -129,26 +132,53 @@ async function fetchResolvedLocation(
     }
     return { location: data.location, error: null };
   } catch {
+    if (signal.aborted) return { location: null, error: null, aborted: true };
     return { location: null, error: "Couldn’t load that location." };
   }
 }
 
-export function LocationSheet(props: LocationSheetProps) {
+function useLocationLookup(open: () => boolean) {
   const [query, setQuery] = createSignal("");
   const [results, setResults] = createSignal<GeocodedLocation[]>([]);
   const [searching, setSearching] = createSignal(false);
   const [resolving, setResolving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
-  const isFavorite = () => props.favorites.some((f) => f.id === props.activeLocation.id);
+  let searchSeq = 0;
+  let resolveSeq = 0;
+  let searchController: AbortController | null = null;
+  let resolveController: AbortController | null = null;
 
-  async function handleSearch(e: SubmitEvent) {
+  const cancelPending = () => {
+    searchSeq += 1;
+    resolveSeq += 1;
+    searchController?.abort();
+    searchController = null;
+    resolveController?.abort();
+    resolveController = null;
+    setSearching(false);
+    setResolving(false);
+  };
+
+  createEffect(open, (isOpen) => {
+    if (!isOpen) cancelPending();
+    return () => cancelPending();
+  });
+
+  async function runSearch(e: SubmitEvent) {
     e.preventDefault();
     const trimmed = query().trim();
     if (trimmed.length < 2) return;
+    const seq = ++searchSeq;
+    searchController?.abort();
+    const controller = new AbortController();
+    searchController = controller;
+
     setSearching(true);
     setError(null);
-    const out = await fetchLocationSearch(trimmed);
+    const out = await fetchLocationSearch(trimmed, controller.signal);
+    if (seq !== searchSeq || out.aborted) return;
+    searchController = null;
     setResults(out.results);
     setError(out.error);
     setSearching(false);
@@ -162,9 +192,16 @@ export function LocationSheet(props: LocationSheetProps) {
     name?: string,
     state?: string
   ) {
+    const seq = ++resolveSeq;
+    resolveController?.abort();
+    const controller = new AbortController();
+    resolveController = controller;
+
     setResolving(true);
     setError(null);
-    const out = await fetchResolvedLocation(lat, lon, name, state);
+    const out = await fetchResolvedLocation(lat, lon, controller.signal, name, state);
+    if (seq !== resolveSeq || out.aborted) return;
+    resolveController = null;
     if (out.location) {
       onSelect(out.location);
       setQuery("");
@@ -176,7 +213,7 @@ export function LocationSheet(props: LocationSheetProps) {
     setResolving(false);
   }
 
-  function handleGeolocate() {
+  function geolocate(onSelect: (location: LocationConfig) => void, onClose: () => void) {
     if (typeof window !== "undefined" && !window.isSecureContext) {
       setError("Location access requires HTTPS. Search for a city above.");
       return;
@@ -185,15 +222,18 @@ export function LocationSheet(props: LocationSheetProps) {
       setError("Location isn’t supported in this browser.");
       return;
     }
-    const onSelect = props.onSelectLocation;
-    const onClose = props.onClose;
+    const seq = ++resolveSeq;
+    resolveController?.abort();
+    resolveController = null;
     setResolving(true);
     setError(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (seq !== resolveSeq) return;
         void resolveAndSelect(pos.coords.latitude, pos.coords.longitude, onSelect, onClose);
       },
       (geoErr) => {
+        if (seq !== resolveSeq) return;
         setResolving(false);
         setError(
           geoErr.code === geoErr.PERMISSION_DENIED
@@ -204,6 +244,23 @@ export function LocationSheet(props: LocationSheetProps) {
       { enableHighAccuracy: false, timeout: 10000 }
     );
   }
+
+  return {
+    query,
+    setQuery,
+    results,
+    searching,
+    resolving,
+    error,
+    runSearch,
+    resolveAndSelect,
+    geolocate,
+  };
+}
+
+export function LocationSheet(props: LocationSheetProps) {
+  const lookup = useLocationLookup(() => props.open);
+  const isFavorite = () => props.favorites.some((f) => f.id === props.activeLocation.id);
 
   return (
     <Sheet open={props.open} onClose={props.onClose} title="Locations">
@@ -232,13 +289,13 @@ export function LocationSheet(props: LocationSheetProps) {
         </div>
 
         <div class="space-y-2.5">
-          <form onSubmit={(e) => void handleSearch(e)} class="flex gap-2">
+          <form onSubmit={(e) => void lookup.runSearch(e)} class="flex gap-2">
             <div class="relative min-w-0 flex-1">
               <Search class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
               <input
                 type="text"
-                value={query()}
-                onInput={(e) => setQuery(e.currentTarget.value)}
+                value={lookup.query()}
+                onInput={(e) => lookup.setQuery(e.currentTarget.value)}
                 aria-label="Search US cities"
                 placeholder="Search US cities…"
                 class="min-h-[44px] w-full rounded-full bg-surface-calm py-2.5 pl-10 pr-4 text-base text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/40 sm:text-sm"
@@ -246,36 +303,39 @@ export function LocationSheet(props: LocationSheetProps) {
             </div>
             <button
               type="submit"
-              disabled={searching() || query().trim().length < 2}
+              disabled={lookup.searching() || lookup.query().trim().length < 2}
               class="min-h-[44px] shrink-0 cursor-pointer rounded-full bg-accent px-4 py-2 text-xs font-semibold text-on-accent transition hover:bg-accent-bright disabled:opacity-50"
             >
-              {searching() ? "…" : "Search"}
+              {lookup.searching() ? "…" : "Search"}
             </button>
           </form>
 
           <button
             type="button"
-            onClick={handleGeolocate}
-            disabled={resolving()}
+            onClick={() => lookup.geolocate(props.onSelectLocation, props.onClose)}
+            disabled={lookup.resolving()}
             class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3.5 py-2 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text disabled:opacity-50 sm:min-h-[36px] sm:py-1.5"
           >
-            <Show when={resolving()} fallback={<Navigation class="h-3.5 w-3.5 text-sage-bright" />}>
+            <Show
+              when={lookup.resolving()}
+              fallback={<Navigation class="h-3.5 w-3.5 text-sage-bright" />}
+            >
               <Loader2 class="h-3.5 w-3.5 animate-spin motion-reduce:animate-none text-accent-bright" />
             </Show>
             Use current location
           </button>
 
-          <Show when={error()}>
+          <Show when={lookup.error()}>
             {(err) => (
               <p class="rounded-xl bg-rose-soft px-3.5 py-2.5 text-xs text-rose-bright">{err()}</p>
             )}
           </Show>
 
           <SearchResultsList
-            results={results()}
-            resolving={resolving()}
+            results={lookup.results()}
+            resolving={lookup.resolving()}
             onPick={(r) =>
-              void resolveAndSelect(
+              void lookup.resolveAndSelect(
                 r.lat,
                 r.lon,
                 props.onSelectLocation,

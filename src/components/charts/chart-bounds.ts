@@ -5,26 +5,45 @@ export interface AxisBounds {
   readonly max: number;
 }
 
+function normalizeOrder(
+  min: number,
+  max: number,
+  hasExplicitMin: boolean,
+  hasExplicitMax: boolean
+): AxisBounds {
+  if (min <= max) return { min, max };
+  if (hasExplicitMin && !hasExplicitMax) return { min, max: min };
+  if (hasExplicitMax && !hasExplicitMin) return { min: max, max };
+  return { min: max, max: min };
+}
+
+function expandFlatRange(
+  val: number,
+  hasExplicitMin: boolean,
+  hasExplicitMax: boolean
+): AxisBounds {
+  if (hasExplicitMin) return { min: val, max: val + 1 };
+  if (hasExplicitMax) return { min: val - 1, max: val };
+  return { min: val - 1, max: val + 1 };
+}
+
 export function computeAxisBounds(
   nums: readonly number[],
   explicitMin?: number,
   explicitMax?: number
 ): AxisBounds {
-  let min = explicitMin ?? (nums.length ? Math.min(...nums) : 0);
-  let max = explicitMax ?? (nums.length ? Math.max(...nums) : 10);
-  if (min === max) {
-    min -= 1;
-    max += 1;
-  } else if (explicitMin === undefined || explicitMax === undefined) {
-    const span = max - min;
-    if (explicitMin === undefined) {
-      min = min >= 0 ? Math.max(0, min - span * 0.08) : min - span * 0.1;
-    }
-    if (explicitMax === undefined) {
-      max = max + span * 0.1;
-    }
-  }
-  return { min, max };
+  const hasMin = explicitMin !== undefined;
+  const hasMax = explicitMax !== undefined;
+  const rawMin = explicitMin ?? (nums.length ? Math.min(...nums) : 0);
+  const rawMax = explicitMax ?? (nums.length ? Math.max(...nums) : 10);
+  const { min, max } = normalizeOrder(rawMin, rawMax, hasMin, hasMax);
+
+  if (min === max) return expandFlatRange(min, hasMin, hasMax);
+
+  const span = max - min;
+  const paddedMin = hasMin ? min : min >= 0 ? Math.max(0, min - span * 0.08) : min - span * 0.1;
+  const paddedMax = hasMax ? max : max + span * 0.1;
+  return { min: paddedMin, max: paddedMax };
 }
 
 export function tickValueAtSlot(bounds: AxisBounds, slot: number): number {

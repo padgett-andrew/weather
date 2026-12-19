@@ -90,8 +90,11 @@ describe("dynamic location search, resolve, and office routing", () => {
     expect(body.location.stations.map((s) => s.id)).toEqual(["KDEN", "KAPA"]);
   });
 
-  it("validates 3-letter NWS office parameter on /api/weather/afd", async () => {
-    const bad = await getAfd(new Request("http://localhost/api/weather/afd?office=../../etc"));
-    expect(bad.status).toBe(400);
+  it("enforces official NWS office allowlist on /api/weather/afd", async () => {
+    const badPath = await getAfd(new Request("http://localhost/api/weather/afd?office=../../etc"));
+    expect(badPath.status).toBe(400);
+
+    const unknownOffice = await getAfd(new Request("http://localhost/api/weather/afd?office=ZZZ"));
+    expect(unknownOffice.status).toBe(400);
   });
 });

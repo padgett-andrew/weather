@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  isNearMinneapolis,
   type LocationConfig,
   type MetroStation,
   MINNEAPOLIS_LOCATION,
@@ -46,13 +47,6 @@ function nwsHeaders(): Record<string, string> {
     "User-Agent": getNwsUserAgent(),
     Accept: "application/geo+json, application/ld+json, application/json",
   };
-}
-
-function isNearMinneapolis(lat: number, lon: number): boolean {
-  return (
-    Math.abs(lat - MINNEAPOLIS_LOCATION.lat) < 0.03 &&
-    Math.abs(lon - MINNEAPOLIS_LOCATION.lon) < 0.03
-  );
 }
 
 /**

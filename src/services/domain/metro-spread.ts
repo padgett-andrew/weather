@@ -7,11 +7,11 @@ export function summarizeMetroSpread(
 ): MetroSpreadSummary {
   const validTemps = observations
     .map((o) => o.tempF)
-    .filter((t): t is number => t !== null && !Number.isNaN(t));
+    .filter((t): t is number => t !== null && Number.isFinite(t));
 
   const validGusts = observations
-    .map((o) => o.windGustMph ?? o.windMph)
-    .filter((g): g is number => g !== null && !Number.isNaN(g));
+    .map((o) => o.windGustMph)
+    .filter((g): g is number => g !== null && Number.isFinite(g));
 
   const tempMinF = validTemps.length > 0 ? Math.min(...validTemps) : null;
   const tempMaxF = validTemps.length > 0 ? Math.max(...validTemps) : null;

@@ -4,12 +4,13 @@ import {
   SegmentedControl as DesignSegmentedControl,
   type SegmentedOption,
   Skeleton,
+  useTheme,
 } from "@apadgett/design/solid";
 import { type ChartThemePalette, getChartTheme } from "@apadgett/design/tokens";
 import type { JSX } from "@solidjs/web";
+import { Show } from "solid-js";
 import type { SemanticTone } from "@/lib/types/weather";
 import { HelpCircle } from "./Icons";
-import { useTheme } from "./ThemeProvider";
 
 export { Skeleton };
 
@@ -17,13 +18,9 @@ export function Badge(props: {
   readonly tone?: SemanticTone;
   readonly children: JSX.Element;
   readonly class?: string;
-  readonly className?: string;
 }) {
   return (
-    <DesignBadge
-      tone={(props.tone ?? "neutral") as BadgeTone}
-      class={props.class ?? props.className}
-    >
+    <DesignBadge tone={(props.tone ?? "neutral") as BadgeTone} class={props.class}>
       {props.children}
     </DesignBadge>
   );
@@ -64,6 +61,51 @@ export function SegmentedControl<T extends string>(props: {
       ariaLabel={props.ariaLabel}
       class={props.class}
     />
+  );
+}
+
+export function MetricTile(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly sub?: string | null;
+  readonly icon?: JSX.Element;
+  readonly valIcon?: JSX.Element;
+  readonly subIcon?: JSX.Element;
+  readonly accent?: string;
+  readonly compact?: boolean;
+  readonly onExplain?: () => void;
+  readonly explainLabel?: string;
+}) {
+  return (
+    <div class={["tonal-tile", props.compact ? "px-3 py-2.5" : "px-3.5 py-3"]}>
+      <div class="flex items-center justify-between gap-1">
+        <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted">
+          {props.icon}
+          <span>{props.label}</span>
+        </span>
+        <Show when={props.onExplain && props.explainLabel}>
+          <InfoHint label={props.explainLabel!} onClick={() => props.onExplain!()} />
+        </Show>
+      </div>
+      <div
+        class={[
+          "num mt-1 flex items-center gap-1 font-semibold",
+          props.compact ? "text-xs" : "text-sm",
+          props.accent ?? "text-text",
+        ]}
+      >
+        {props.valIcon}
+        <span class="truncate">{props.value}</span>
+      </div>
+      <Show when={props.sub}>
+        {(s) => (
+          <div class="num mt-0.5 flex items-center gap-1 truncate text-[11px] text-muted">
+            {props.subIcon}
+            <span class="truncate">{s()}</span>
+          </div>
+        )}
+      </Show>
+    </div>
   );
 }
 

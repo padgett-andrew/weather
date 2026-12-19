@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { FileText } from "@/components/ui/Icons";
 import { InfoHint, Skeleton } from "@/components/ui/Primitives";
 import { formatClockTime } from "@/lib/types/dashboard";
@@ -24,6 +24,14 @@ export function AfdViewer(props: AfdViewerProps) {
   const [selectedTab, setSelectedTab] = createSignal<AfdTab>("keyMessages");
   const [expanded, setExpanded] = createSignal(false);
   const heading = () => (props.nwsOffice ? `NWS ${props.nwsOffice} Discussion` : "NWS Discussion");
+
+  createEffect(
+    () => `${props.nwsOffice ?? ""}:${props.afd?.productId ?? ""}`,
+    () => {
+      setSelectedTab("keyMessages");
+      setExpanded(false);
+    }
+  );
 
   const visibleTabs = createMemo<VisibleTab[]>(() => {
     const afd = props.afd;

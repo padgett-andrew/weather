@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/weather/climate/route";
 import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
 import type { ClimateApiResponse } from "@/lib/types/dashboard";
-import { fetchDailyClimateForLocation } from "@/providers/acis/client";
+import { fetchDailyClimateForLocation, resolveAcisRecordEndDate } from "@/providers/acis/client";
 import { buildMeteorologicalSnapshot } from "@/services/domain/ai-context";
 import {
   compareWithClimatology,
@@ -198,5 +198,41 @@ describe("daily climatology & record detection", () => {
     expect([mpls.climate.stationId, mpls.climate.normalHighF, mpls.degradedSources.length]).toEqual(
       ["MSPthr", 26, 0]
     );
+  });
+
+  it("handles Feb 29 leap-day record edate, distance-sorts ACIS ThreadEx stations, and rejects invalid ?station=", async () => {
+    expect(resolveAcisRecordEndDate(2028, "02-29")).toBe("2024-02-29");
+    expect(resolveAcisRecordEndDate(1904, "02-29")).toBe("1896-02-29");
+    expect(resolveAcisRecordEndDate(2026, "11-20")).toBe("2025-11-20");
+
+    const badStationRes = await GET(
+      new Request("http://localhost/api/weather/climate?station=INVALID_ID")
+    );
+    expect(badStationRes.status).toBe(400);
+
+    // Distance sorting: farther station listed first in bbox, closer ThreadEx listed second
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("StnMeta")) {
+        return Response.json({
+          meta: [
+            { name: "Far Station", sids: ["FARthr 9"], ll: [-105.4, 40.2] },
+            { name: "Denver Area", sids: ["DENthr 9"], ll: [-104.98, 39.74] },
+          ],
+        });
+      }
+      return Response.json({
+        meta: { name: "Denver Area" },
+        data: [["2026-12-17", "44.0", "18.0"]],
+      });
+    });
+
+    const denverClimate = await fetchDailyClimateForLocation({
+      lat: 39.7392,
+      lon: -104.9903,
+      timezone: "America/Denver",
+      now: new Date("2026-12-17T18:00:00Z"),
+    });
+    expect(denverClimate.climate.stationId).toBe("DENthr");
   });
 });

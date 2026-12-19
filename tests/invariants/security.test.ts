@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocationConfig, MetroStation } from "@/lib/config/locations";
 import type * as Api from "@/lib/types/dashboard";
@@ -37,6 +39,7 @@ const SEC_HEADERS = ["X-Content-Type-Options", "X-Frame-Options", "Referrer-Poli
 
 function expectBaselineSecurityHeaders(res: Response): void {
   expect(SEC_HEADERS.map((k) => res.headers.get(k))).toEqual(["nosniff", "DENY", "same-origin"]);
+  expect(res.headers.get("Permissions-Policy")).toContain("camera=()");
   expect(res.headers.get("Strict-Transport-Security")).toBeNull();
 }
 
@@ -62,21 +65,42 @@ describe("HTTP security headers, caching policy, and end-to-end API safety", () 
     vi.unstubAllEnvs();
   });
 
-  it("configures baseline security headers (without HSTS) on API responses", async () => {
+  it("configures baseline security headers (without HSTS) and JSON 404 on API responses", async () => {
     const app = createWeatherApiApp();
     const res = await app.request("/api/health");
 
     expect(res.status).toBe(200);
     expectBaselineSecurityHeaders(res);
+
+    const missing = await app.request("/api/unknown-route");
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("Cache-Control")).toBe("no-store");
+    expect(missing.headers.get("Content-Type")).toContain("application/json");
+    expectBaselineSecurityHeaders(missing);
+    expect(await missing.json()).toEqual({ error: "Not found" });
   });
 
-  it("sets Cache-Control no-stale-HTML policy on root / requests", async () => {
+  it("sets Cache-Control must-revalidate and CSP on HTML routes and DOM textContent tooltips in Leaflet", async () => {
     const app = createWeatherApiApp();
     app.get("/", (c) => c.html("<!doctype html><html></html>"));
     const res = await app.request("/");
 
     expect(res.status).toBe(200);
+    expectBaselineSecurityHeaders(res);
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
+    expect(res.headers.get("Content-Security-Policy")).toContain("script-src 'self'");
+    expect(res.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+
+    const radarSrc = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../..", "src/components/RadarMapInner.tsx"),
+      "utf8"
+    );
+    expect(radarSrc).toContain("span.textContent = text");
+    const tooltipArgs = [...radarSrc.matchAll(/\.bindTooltip\(\s*(\S+)/g)].map((m) => m[1]);
+    expect(tooltipArgs.length).toBeGreaterThanOrEqual(5);
+    for (const arg of tooltipArgs) {
+      expect(arg).toMatch(/^textTooltip\(/);
+    }
   });
 
   it("executes multi-city Denver flow preserving 0°F vs degraded null, SLGT outlook, dry cold models & location-agnostic AI prompt", async () => {
@@ -254,7 +278,7 @@ describe("HTTP security headers, caching policy, and end-to-end API safety", () 
       }),
     });
     expect(aiRes.status).toBe(200);
-    expect(aiRes.headers.get("Cache-Control")).toContain("s-maxage=900");
+    expect(aiRes.headers.get("Cache-Control")).toBe("no-store");
     expectBaselineSecurityHeaders(aiRes);
     const aiJson = (await aiRes.json()) as { briefing: { bottomLine: string } };
     expect(aiJson.briefing.bottomLine).toContain("Denver");

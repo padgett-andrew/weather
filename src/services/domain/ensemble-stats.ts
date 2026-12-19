@@ -85,6 +85,16 @@ interface RunningEnsembleState {
   readonly snowCm: number[];
   readonly hasPrecip: boolean[];
   readonly hasSnow: boolean[];
+  readonly lastValidPrecipIdx: number[];
+  readonly lastValidSnowIdx: number[];
+}
+
+function findLastValidIndex(arr: readonly (number | null)[]): number {
+  for (let i = arr.length - 1; i >= 0; i--) {
+    const v = arr[i];
+    if (typeof v === "number" && Number.isFinite(v)) return i;
+  }
+  return -1;
 }
 
 function stepMemberHour(
@@ -105,7 +115,7 @@ function stepMemberHour(
   let valid = false;
   let wet = false;
 
-  if (pMm !== null && !Number.isNaN(pMm)) {
+  if (pMm !== null && Number.isFinite(pMm)) {
     state.hasPrecip[memberIdx] = true;
     state.precipMm[memberIdx] = (state.precipMm[memberIdx] ?? 0) + pMm;
     stepPrecipIn = mmToIn(pMm);
@@ -113,15 +123,22 @@ function stepMemberHour(
     wet = pMm >= MEASURABLE_PRECIP_MM;
   }
 
-  if (sCm !== null && !Number.isNaN(sCm)) {
+  if (sCm !== null && Number.isFinite(sCm)) {
     state.hasSnow[memberIdx] = true;
     state.snowCm[memberIdx] = (state.snowCm[memberIdx] ?? 0) + sCm;
   }
 
+  const withinPrecipHorizon = hourIdx <= (state.lastValidPrecipIdx[memberIdx] ?? -1);
+  const withinSnowHorizon = hourIdx <= (state.lastValidSnowIdx[memberIdx] ?? -1);
+
   return {
     stepPrecipIn,
-    cumPrecipIn: state.hasPrecip[memberIdx] ? mmToIn(state.precipMm[memberIdx] ?? 0) : null,
-    cumSnowIn: state.hasSnow[memberIdx] ? cmToIn(state.snowCm[memberIdx] ?? 0) : null,
+    cumPrecipIn:
+      withinPrecipHorizon && state.hasPrecip[memberIdx]
+        ? mmToIn(state.precipMm[memberIdx] ?? 0)
+        : null,
+    cumSnowIn:
+      withinSnowHorizon && state.hasSnow[memberIdx] ? cmToIn(state.snowCm[memberIdx] ?? 0) : null,
     valid,
     wet,
   };
@@ -172,6 +189,8 @@ export function computeHourlyEnsemble(
     snowCm: members.map(() => 0),
     hasPrecip: members.map(() => false),
     hasSnow: members.map(() => false),
+    lastValidPrecipIdx: members.map((m) => findLastValidIndex(m.precipMm)),
+    lastValidSnowIdx: members.map((m) => findLastValidIndex(m.snowfallCm)),
   };
 
   return times.map((validTime, idx) => aggregateHourStep(validTime, idx, members, state));

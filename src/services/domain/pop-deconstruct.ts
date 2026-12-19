@@ -53,14 +53,22 @@ export function classifyPressureTrend(
 ): { label: PressureTrendLabel; delta6hHpa: number | null } {
   const safeStart = Math.max(0, Math.min(startIndex, pressureMslHpa.length));
   const window = pressureMslHpa.slice(safeStart, safeStart + 7);
-  const first = window.find((v): v is number => v !== null && !Number.isNaN(v));
-  const last = [...window].reverse().find((v): v is number => v !== null && !Number.isNaN(v));
 
-  if (first === undefined || last === undefined || window.length < 2) {
+  let firstIdx = -1;
+  let lastIdx = -1;
+  for (let i = 0; i < window.length; i++) {
+    const v = window[i];
+    if (typeof v === "number" && Number.isFinite(v)) {
+      if (firstIdx === -1) firstIdx = i;
+      lastIdx = i;
+    }
+  }
+
+  if (firstIdx === -1 || firstIdx === lastIdx) {
     return { label: "unknown", delta6hHpa: null };
   }
 
-  const delta = round(last - first, 1);
+  const delta = round(window[lastIdx]! - window[firstIdx]!, 1);
   if (delta <= -4.0) return { label: "falling-rapidly", delta6hHpa: delta };
   if (delta <= -1.5) return { label: "falling", delta6hHpa: delta };
   if (delta >= 4.0) return { label: "rising-rapidly", delta6hHpa: delta };

@@ -52,7 +52,7 @@ export function parseOpenMeteoEnsemblePayload(
     const toNullableNumbers = (arr: unknown[]): (number | null)[] =>
       times.map((_, idx) => {
         const val = arr[idx];
-        return typeof val === "number" && !Number.isNaN(val) ? val : null;
+        return typeof val === "number" && Number.isFinite(val) ? val : null;
       });
 
     return {
@@ -64,6 +64,43 @@ export function parseOpenMeteoEnsemblePayload(
   });
 
   return { times, members };
+}
+
+function alignMembersToCanonicalTimes(
+  canonicalTimes: readonly string[],
+  modelTimes: readonly string[],
+  modelMembers: readonly EnsembleMemberSeries[]
+): EnsembleMemberSeries[] {
+  const exactMatch =
+    canonicalTimes.length === modelTimes.length &&
+    canonicalTimes.every((t, idx) => modelTimes[idx] === t);
+  if (exactMatch) {
+    return [...modelMembers];
+  }
+
+  // Handle repeated timestamps (e.g. DST fall-back) by preserving occurrence order per key
+  const indicesByTime = new Map<string, number[]>();
+  modelTimes.forEach((t, idx) => {
+    const bucket = indicesByTime.get(t);
+    if (bucket) bucket.push(idx);
+    else indicesByTime.set(t, [idx]);
+  });
+
+  const seenCount = new Map<string, number>();
+  const indexMap = canonicalTimes.map((t) => {
+    const occ = seenCount.get(t) ?? 0;
+    seenCount.set(t, occ + 1);
+    const bucket = indicesByTime.get(t);
+    return bucket && occ < bucket.length ? bucket[occ]! : -1;
+  });
+
+  return modelMembers.map((member) => ({
+    ...member,
+    precipMm: indexMap.map((srcIdx) => (srcIdx >= 0 ? (member.precipMm[srcIdx] ?? null) : null)),
+    snowfallCm: indexMap.map((srcIdx) =>
+      srcIdx >= 0 ? (member.snowfallCm[srcIdx] ?? null) : null
+    ),
+  }));
 }
 
 export async function fetchOpenMeteoEnsembles(
@@ -106,8 +143,12 @@ export async function fetchOpenMeteoEnsembles(
       if (times.length === 0 && result.value.times.length > 0) {
         times = result.value.times;
       }
-      members.push(...result.value.members);
-      modelCounts[model.id] = result.value.members.length;
+      const aligned =
+        times.length > 0
+          ? alignMembersToCanonicalTimes(times, result.value.times, result.value.members)
+          : result.value.members;
+      members.push(...aligned);
+      modelCounts[model.id] = aligned.length;
     } else {
       modelCounts[model.id] = 0;
       degradedSources.push(

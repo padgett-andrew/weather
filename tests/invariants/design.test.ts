@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describeDesignCompliance } from "@apadgett/design/testing";
+import { describeAccentContrastMatrix, describeDesignCompliance } from "@apadgett/design/testing";
 import { describe, expect, it } from "vitest";
 import * as explainers from "@/lib/explainers";
 
@@ -63,6 +63,8 @@ describeDesignCompliance({
   themeInitPath: "public/theme-init.js",
   forbiddenCopyPatterns: WEATHER_FORBIDDEN_COPY,
 });
+
+describeAccentContrastMatrix("cerulean");
 
 const PILL_RE =
   /<(?:span|div|p)\b[^>]*\b(?:rounded-full[^>]*\b(?:px|py)-|(?:px|py)-[^>]*\brounded-full|class=["'`{][^>]*\bpill\b)/;

@@ -1,11 +1,12 @@
-import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { Cloud, Droplets, Sunrise, Sunset, Wind } from "@/components/ui/Icons";
+import { MetricTile } from "@/components/ui/Primitives";
 import type { DailyForecastPoint } from "@/lib/types/weather";
 import {
-  degToCompass16,
   formatDayLabel,
   formatLocalTimeHm,
+  formatWindDisplay,
+  formatWindGustSub,
 } from "@/services/domain/forecast-utils";
 import { describeWmoCode } from "@/services/domain/wmo-codes";
 import { WeatherIcon } from "./WeatherIcon";
@@ -13,10 +14,11 @@ import { WeatherIcon } from "./WeatherIcon";
 interface ForecastDaySummaryProps {
   readonly day: DailyForecastPoint;
   readonly dayIndex: number;
+  readonly todayIsoDate?: string;
 }
 
 export function ForecastDaySummary(props: ForecastDaySummaryProps) {
-  const dayMeta = () => formatDayLabel(props.day.date, props.dayIndex);
+  const dayMeta = () => formatDayLabel(props.day.date, props.dayIndex, props.todayIsoDate);
   const condition = () => describeWmoCode(props.day.weatherCode, true);
 
   const showFeelsRange = () => {
@@ -36,23 +38,6 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
       return `${props.day.precipSumIn.toFixed(2)}"`;
     }
     return null;
-  };
-
-  const windValue = () => {
-    if (props.day.windMaxMph === null) return "—";
-    const speed = Math.round(props.day.windMaxMph);
-    if (speed === 0) return "Calm";
-    const dir =
-      props.day.windDirDominantDeg !== null ? degToCompass16(props.day.windDirDominantDeg) : null;
-    return dir && dir !== "—" ? `${dir} ${speed} mph` : `${speed} mph`;
-  };
-
-  const windSub = () => {
-    const g = props.day.windGustMaxMph;
-    const w = props.day.windMaxMph;
-    if (g === null) return null;
-    if (w !== null && g <= w + 3) return null;
-    return `Gusts ${Math.round(g)} mph`;
   };
 
   return (
@@ -86,25 +71,29 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
       </div>
 
       <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <DetailStat
+        <MetricTile
+          compact
           icon={<Droplets class="h-3 w-3 text-accent-bright" />}
           label="Precip"
           value={props.day.precipProbMaxPct !== null ? `${props.day.precipProbMaxPct}%` : "—"}
           sub={precipSub()}
         />
-        <DetailStat
+        <MetricTile
+          compact
           icon={<Wind class="h-3 w-3 text-teal-bright" />}
           label="Wind"
-          value={windValue()}
-          sub={windSub()}
+          value={formatWindDisplay(props.day.windMaxMph, props.day.windDirDominantDeg)}
+          sub={formatWindGustSub(props.day.windMaxMph, props.day.windGustMaxMph)}
         />
-        <DetailStat
+        <MetricTile
+          compact
           icon={<Cloud class="h-3 w-3 text-muted" />}
           label="Clouds"
           value={props.day.cloudCoverMeanPct !== null ? `${props.day.cloudCoverMeanPct}%` : "—"}
           sub={props.day.uvIndexMax !== null ? `UV ${Math.round(props.day.uvIndexMax)}` : null}
         />
-        <DetailStat
+        <MetricTile
+          compact
           label="Daylight"
           value={formatLocalTimeHm(props.day.sunrise)}
           sub={formatLocalTimeHm(props.day.sunset)}
@@ -112,36 +101,6 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
           subIcon={<Sunset class="h-2.5 w-2.5 text-amber" />}
         />
       </div>
-    </div>
-  );
-}
-
-function DetailStat(props: {
-  readonly icon?: JSX.Element;
-  readonly label: string;
-  readonly value: string;
-  readonly sub?: string | null;
-  readonly valIcon?: JSX.Element;
-  readonly subIcon?: JSX.Element;
-}) {
-  return (
-    <div class="tonal-tile px-3 py-2.5">
-      <div class="flex items-center gap-1 text-[11px] font-medium text-muted">
-        {props.icon}
-        <span>{props.label}</span>
-      </div>
-      <div class="num mt-1 flex items-center gap-1 text-xs font-semibold text-text">
-        {props.valIcon}
-        <span class="truncate">{props.value}</span>
-      </div>
-      <Show when={props.sub}>
-        {(s) => (
-          <div class="num mt-0.5 flex items-center gap-1 truncate text-[11px] text-muted">
-            {props.subIcon}
-            <span class="truncate">{s()}</span>
-          </div>
-        )}
-      </Show>
     </div>
   );
 }

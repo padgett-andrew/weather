@@ -1,6 +1,6 @@
+import { ThemeProvider } from "@apadgett/design/solid";
 import { render } from "@solidjs/web";
 import { DashboardClient } from "@/components/DashboardClient";
-import { ThemeProvider } from "@/components/ui/ThemeProvider";
 import "@/app/globals.css";
 
 const root = document.getElementById("root");
@@ -10,7 +10,11 @@ if (!root) {
 
 render(
   () => (
-    <ThemeProvider>
+    <ThemeProvider
+      storageKey="weather:theme-preference:v1"
+      defaultPreference="dark"
+      fallbackTheme="dark"
+    >
       <DashboardClient />
     </ThemeProvider>
   ),

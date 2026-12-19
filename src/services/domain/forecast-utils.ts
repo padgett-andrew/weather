@@ -116,7 +116,7 @@ export function computeCurrentTempDotPct(
 }
 
 export function degToCompass16(deg: number | null | undefined): string {
-  if (deg === null || deg === undefined || Number.isNaN(deg)) return "—";
+  if (deg === null || deg === undefined || !Number.isFinite(deg)) return "—";
   const dirs = [
     "N",
     "NNE",
@@ -139,13 +139,61 @@ export function degToCompass16(deg: number | null | undefined): string {
   return dirs[Math.round(norm / 22.5) % 16] ?? "—";
 }
 
+export function formatWindDisplay(
+  windMph: number | null | undefined,
+  windDirDeg: number | null | undefined
+): string {
+  if (windMph === null || windMph === undefined || !Number.isFinite(windMph)) return "—";
+  const speed = Math.round(windMph);
+  if (speed === 0) return "Calm";
+  const dir = degToCompass16(windDirDeg);
+  return dir !== "—" ? `${dir} ${speed} mph` : `${speed} mph`;
+}
+
+export function formatWindGustSub(
+  windMph: number | null | undefined,
+  gustMph: number | null | undefined
+): string | null {
+  if (gustMph === null || gustMph === undefined || !Number.isFinite(gustMph)) return null;
+  if (
+    windMph !== null &&
+    windMph !== undefined &&
+    Number.isFinite(windMph) &&
+    gustMph <= windMph + 3
+  ) {
+    return null;
+  }
+  return `Gusts ${Math.round(gustMph)} mph`;
+}
+
+export function formatStationWind(
+  windMph: number | null | undefined,
+  windGustMph: number | null | undefined,
+  windDirDeg: number | null | undefined
+): string {
+  const base = formatWindDisplay(windMph, windDirDeg);
+  if (base === "—" || base === "Calm") return base;
+  if (
+    windGustMph !== null &&
+    windGustMph !== undefined &&
+    Number.isFinite(windGustMph) &&
+    windMph !== null &&
+    windMph !== undefined &&
+    windGustMph > windMph + 3
+  ) {
+    return `${base} · G${Math.round(windGustMph)}`;
+  }
+  return base;
+}
+
 export function formatDayLabel(
   isoDate: string,
-  index: number
-): { weekday: string; monthDay: string; fullDate: string } {
+  index: number,
+  todayIsoDate?: string
+): { weekday: string; monthDay: string; fullDate: string; isToday: boolean } {
   const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) {
-    return { weekday: isoDate, monthDay: "", fullDate: isoDate };
+    return { weekday: isoDate, monthDay: "", fullDate: isoDate, isToday: index === 0 };
   }
   const year = Number(match[1]);
   const month = Number(match[2]);
@@ -166,10 +214,12 @@ export function formatDayLabel(
     timeZone: "UTC",
   });
 
+  const isToday = todayIsoDate ? isoDate === todayIsoDate : index === 0;
   return {
-    weekday: index === 0 ? "Today" : shortWeekday,
+    weekday: isToday ? "Today" : shortWeekday,
     monthDay: `${monthShort} ${day}`,
-    fullDate: index === 0 ? `Today, ${monthShort} ${day}` : `${longWeekday}, ${monthShort} ${day}`,
+    fullDate: isToday ? `Today, ${monthShort} ${day}` : `${longWeekday}, ${monthShort} ${day}`,
+    isToday,
   };
 }
 

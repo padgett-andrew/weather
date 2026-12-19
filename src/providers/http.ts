@@ -1,7 +1,12 @@
 export interface FetchOptions {
   readonly timeoutMs?: number;
   readonly headers?: Record<string, string>;
+  readonly retries?: number;
+  readonly retryDelayMs?: number;
 }
+
+const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
+const MAX_RETRY_DELAY_MS = 1500;
 
 export class ProviderError extends Error {
   readonly provider: string;
@@ -19,28 +24,55 @@ export function getNwsUserAgent(): string {
   return process.env.NWS_USER_AGENT?.trim() || "(mpls-weather-dashboard, personal-use@localhost)";
 }
 
+function isTestEnv(): boolean {
+  return process.env.NODE_ENV === "test" || process.env.VITEST === "true";
+}
+
+function computeRetryDelayMs(res: Response, attempt: number, baseDelayMs: number): number {
+  if (isTestEnv()) return 0;
+  const retryAfterRaw = res.headers.get("retry-after")?.trim();
+  if (retryAfterRaw) {
+    const secs = Number(retryAfterRaw);
+    if (Number.isFinite(secs) && secs >= 0) {
+      return Math.min(MAX_RETRY_DELAY_MS, Math.round(secs * 1000));
+    }
+  }
+  return Math.min(MAX_RETRY_DELAY_MS, baseDelayMs * 2 ** attempt);
+}
+
+async function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return;
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function fetchJson<T = unknown>(
   provider: string,
   url: string,
   options: FetchOptions = {}
 ): Promise<T> {
-  const { timeoutMs = 8000, headers = {} } = options;
+  const { timeoutMs = 8000, headers = {}, retries = 1, retryDelayMs = 250 } = options;
+  const maxAttempts = Math.max(1, Math.min(3, retries + 1));
 
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      headers: {
-        Accept: "application/json",
-        ...headers,
-      },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Network error";
-    throw new ProviderError(provider, `Request failed: ${msg}`);
-  }
+  let res!: Response;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      res = await fetch(url, {
+        headers: {
+          Accept: "application/json",
+          ...headers,
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error";
+      throw new ProviderError(provider, `Request failed: ${msg}`);
+    }
 
-  if (!res.ok) {
+    if (res.ok) break;
+    if (attempt < maxAttempts - 1 && RETRYABLE_STATUSES.has(res.status)) {
+      await sleep(computeRetryDelayMs(res, attempt, retryDelayMs));
+      continue;
+    }
     throw new ProviderError(provider, `HTTP ${res.status} ${res.statusText}`, res.status);
   }
 

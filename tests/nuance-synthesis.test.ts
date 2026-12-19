@@ -89,6 +89,31 @@ describe("findPrecipWindows", () => {
     expect(res.windowLabel).toContain("2p");
     expect(res.windowLabel).toContain("5p");
   });
+
+  it("preserves null PoP without emitting peak 0% and reports window-specific QPF on multi-window days", () => {
+    const nullPopHours = Array.from({ length: 24 }, (_, i) =>
+      i === 10 || i === 11
+        ? makeHour(i, { precipProbPct: null, precipIn: 0.08 })
+        : makeHour(i, { precipProbPct: null, precipIn: 0 })
+    );
+    const nullPopRes = findPrecipWindows(nullPopHours);
+    expect(nullPopRes.hasWetWindow).toBe(true);
+    expect(nullPopRes.peakProbPct).toBeNull();
+    expect(nullPopRes.summary).not.toContain("peak 0%");
+    expect(nullPopRes.summary).toContain('0.16"');
+
+    // Morning window: 0.40" total (peak 40%); Afternoon window: 0.12" total (peak 70%)
+    const twoWindowHours = Array.from({ length: 24 }, (_, i) => {
+      if (i === 4 || i === 5) return makeHour(i, { precipProbPct: 40, precipIn: 0.2 });
+      if (i === 16 || i === 17) return makeHour(i, { precipProbPct: 70, precipIn: 0.06 });
+      return makeHour(i, { precipProbPct: 5, precipIn: 0 });
+    });
+    const multiRes = findPrecipWindows(twoWindowHours);
+    expect(multiRes.windowLabel).toBe("4p–5p");
+    expect(multiRes.totalExpectedIn).toBe(0.52);
+    expect(multiRes.summary).toContain('~0.12"');
+    expect(multiRes.summary).not.toContain('~0.52"');
+  });
 });
 
 describe("computeModelConsensus", () => {

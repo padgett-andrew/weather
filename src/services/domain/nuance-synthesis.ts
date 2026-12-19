@@ -17,6 +17,7 @@ import { formatHourTick } from "./forecast-utils";
 import { deconstructPop, type PopDeconstruction } from "./pop-deconstruct";
 import {
   selectCurrentHourlyPoint,
+  selectTodayForecast,
   sliceRollingWindow,
   type TimeWindowOptions,
 } from "./time-window";
@@ -66,7 +67,7 @@ export function describeDewPointComfort(
   dewpointF: number | null,
   tempF: number | null
 ): DewPointComfort {
-  if (dewpointF === null || Number.isNaN(dewpointF)) {
+  if (dewpointF === null || !Number.isFinite(dewpointF)) {
     return {
       label: "",
       tone: "neutral",
@@ -75,26 +76,27 @@ export function describeDewPointComfort(
     };
   }
   const dp = Math.round(dewpointF);
-  const spread = tempF !== null && !Number.isNaN(tempF) ? Math.round(tempF - dewpointF) : null;
+  const spread = tempF !== null && Number.isFinite(tempF) ? Math.round(tempF - dewpointF) : null;
   const make = (label: string, tone: SemanticTone, detail: string): DewPointComfort => ({
     label,
     tone,
     detail,
     dewpointF: dp,
   });
-  if (dp < 25) {
+  if (dp < 25)
     return make(
       "Very dry",
       "accent",
       `Dew point ${dp}°F — very dry air with quick cooling after sunset.`
     );
-  }
   if (dp < 50) {
-    const msg =
+    return make(
+      "Crisp",
+      "sage",
       spread !== null && spread <= 4
         ? `Dew point ${dp}°F sits near air temp, with patchy mist or fog possible.`
-        : `Dew point ${dp}°F keeps the air crisp and dry.`;
-    return make("Crisp", "sage", msg);
+        : `Dew point ${dp}°F keeps the air crisp and dry.`
+    );
   }
   if (dp < 60)
     return make("Comfortable", "sage", `Dew point ${dp}°F is comfortable for time outdoors.`);
@@ -106,36 +108,51 @@ export function describeDewPointComfort(
 interface WetWindowSpan {
   readonly startIdx: number;
   readonly endIdx: number;
-  readonly peakProb: number;
+  readonly peakProb: number | null;
+  readonly windowPrecipIn: number | null;
+}
+
+function finiteOrNull(v: number | null): number | null {
+  return v !== null && Number.isFinite(v) ? v : null;
+}
+
+function summarizeWetSpan(
+  next24: readonly HourlyForecastPoint[],
+  startIdx: number,
+  endIdx: number
+): WetWindowSpan {
+  let peakProb: number | null = null;
+  let precipSum = 0;
+  let hasPrecip = false;
+  for (let i = startIdx; i <= endIdx; i++) {
+    const pt = next24[i]!;
+    const prob = finiteOrNull(pt.precipProbPct);
+    const precip = finiteOrNull(pt.precipIn);
+    if (prob !== null) peakProb = peakProb === null ? prob : Math.max(peakProb, prob);
+    if (precip !== null) {
+      precipSum += precip;
+      hasPrecip = true;
+    }
+  }
+  return { startIdx, endIdx, peakProb, windowPrecipIn: hasPrecip ? round(precipSum, 2) : null };
 }
 
 function extractWetWindows(next24: readonly HourlyForecastPoint[]): WetWindowSpan[] {
   const windows: WetWindowSpan[] = [];
   let activeStart: number | null = null;
-  let activePeak = 0;
-
   for (let i = 0; i < next24.length; i++) {
     const pt = next24[i]!;
-    const wet = (pt.precipProbPct ?? 0) >= 25 || (pt.precipIn ?? 0) >= 0.01;
-    if (wet) {
-      if (activeStart === null) {
-        activeStart = i;
-        activePeak = pt.precipProbPct ?? 0;
-      } else {
-        activePeak = Math.max(activePeak, pt.precipProbPct ?? 0);
-      }
-    } else if (activeStart !== null) {
-      windows.push({ startIdx: activeStart, endIdx: i - 1, peakProb: activePeak });
+    const wet =
+      (finiteOrNull(pt.precipProbPct) ?? 0) >= 25 || (finiteOrNull(pt.precipIn) ?? 0) >= 0.01;
+    if (wet && activeStart === null) {
+      activeStart = i;
+    } else if (!wet && activeStart !== null) {
+      windows.push(summarizeWetSpan(next24, activeStart, i - 1));
       activeStart = null;
-      activePeak = 0;
     }
   }
   if (activeStart !== null) {
-    windows.push({
-      startIdx: activeStart,
-      endIdx: next24.length - 1,
-      peakProb: activePeak,
-    });
+    windows.push(summarizeWetSpan(next24, activeStart, next24.length - 1));
   }
   return windows;
 }
@@ -162,12 +179,11 @@ export function findPrecipWindows(
 
   const probs = next24
     .map((h) => h.precipProbPct)
-    .filter((v): v is number => v !== null && !Number.isNaN(v));
+    .filter((v): v is number => finiteOrNull(v) !== null);
   const peakProbPct = probs.length > 0 ? Math.max(...probs) : null;
-
   const precipVals = next24
     .map((h) => h.precipIn)
-    .filter((v): v is number => v !== null && !Number.isNaN(v));
+    .filter((v): v is number => finiteOrNull(v) !== null);
   const totalExpectedIn =
     precipVals.length > 0
       ? round(
@@ -190,17 +206,23 @@ export function findPrecipWindows(
     };
   }
 
-  const primary = [...windows].sort((a, b) => b.peakProb - a.peakProb)[0]!;
+  const primary = [...windows].sort(
+    (a, b) =>
+      (b.peakProb ?? -1) - (a.peakProb ?? -1) || (b.windowPrecipIn ?? -1) - (a.windowPrecipIn ?? -1)
+  )[0]!;
   const startStr = formatHourTick(next24[primary.startIdx]!.validTime, false);
   const endStr = formatHourTick(next24[primary.endIdx]!.validTime, false);
   const windowLabel =
     primary.startIdx === primary.endIdx ? `Around ${startStr}` : `${startStr}–${endStr}`;
-  const qpfNote =
-    totalExpectedIn !== null && totalExpectedIn >= 0.01 ? ` · ~${totalExpectedIn.toFixed(2)}"` : "";
-
+  const details: string[] = [];
+  if (primary.peakProb !== null) details.push(`peak ${primary.peakProb}%`);
+  if (primary.windowPrecipIn !== null && primary.windowPrecipIn >= 0.01) {
+    details.push(`~${primary.windowPrecipIn.toFixed(2)}"`);
+  }
+  const detailSuffix = details.length > 0 ? ` (${details.join(" · ")})` : "";
   return {
     hasWetWindow: true,
-    summary: `Wettest window ${windowLabel} (peak ${primary.peakProb}%${qpfNote})`,
+    summary: `Wettest window ${windowLabel}${detailSuffix}`,
     peakProbPct,
     windowLabel,
     totalExpectedIn,
@@ -219,14 +241,10 @@ export function computeModelConsensus(models: readonly ModelSummaryRow[]): Model
       activeCount: active.length,
     };
   }
-
   const maxTemps = active
     .map((m) => m.maxTemp24hF)
-    .filter((v): v is number => v !== null && !Number.isNaN(v));
-  const qpfs = active
-    .map((m) => m.qpf24hIn)
-    .filter((v): v is number => v !== null && !Number.isNaN(v));
-
+    .filter((v): v is number => finiteOrNull(v) !== null);
+  const qpfs = active.map((m) => m.qpf24hIn).filter((v): v is number => finiteOrNull(v) !== null);
   const tempSpreadF =
     maxTemps.length >= 2 ? round(Math.max(...maxTemps) - Math.min(...maxTemps), 1) : null;
   const qpfSpreadIn = qpfs.length >= 2 ? round(Math.max(...qpfs) - Math.min(...qpfs), 2) : null;
@@ -238,34 +256,29 @@ export function computeModelConsensus(models: readonly ModelSummaryRow[]): Model
   }
   const spreadSummary = spreadParts.length > 0 ? ` (${spreadParts.join(", ")} spread)` : "";
 
-  if ((qpfSpreadIn !== null && qpfSpreadIn >= 0.35) || (tempSpreadF !== null && tempSpreadF >= 7)) {
-    return {
-      label: "Low agreement",
-      tone: "amber",
-      detail: `${active.length} models disagree${spreadSummary}; expect forecast shifts.`,
-      tempSpreadF,
-      qpfSpreadIn,
-      activeCount: active.length,
-    };
-  }
-  if ((qpfSpreadIn !== null && qpfSpreadIn >= 0.15) || (tempSpreadF !== null && tempSpreadF >= 4)) {
-    return {
-      label: "Moderate",
-      tone: "accent",
-      detail: `${active.length} models generally agree${spreadSummary}.`,
-      tempSpreadF,
-      qpfSpreadIn,
-      activeCount: active.length,
-    };
-  }
-  return {
-    label: "High agreement",
-    tone: "sage",
-    detail: `${active.length} models closely aligned${spreadSummary}.`,
+  const build = (label: string, tone: SemanticTone, detail: string): ModelConsensusSummary => ({
+    label,
+    tone,
+    detail,
     tempSpreadF,
     qpfSpreadIn,
     activeCount: active.length,
-  };
+  });
+  if ((qpfSpreadIn !== null && qpfSpreadIn >= 0.35) || (tempSpreadF !== null && tempSpreadF >= 7)) {
+    return build(
+      "Low agreement",
+      "amber",
+      `${active.length} models disagree${spreadSummary}; expect forecast shifts.`
+    );
+  }
+  if ((qpfSpreadIn !== null && qpfSpreadIn >= 0.15) || (tempSpreadF !== null && tempSpreadF >= 4)) {
+    return build("Moderate", "accent", `${active.length} models generally agree${spreadSummary}.`);
+  }
+  return build(
+    "High agreement",
+    "sage",
+    `${active.length} models closely aligned${spreadSummary}.`
+  );
 }
 
 function inferSnowLikely(
@@ -300,46 +313,32 @@ const STORY_TONE: Record<PopDeconstruction["storyType"], SemanticTone> = {
   uncertain: "accent",
 };
 
-function computeClimateDepartureF(
-  todayForecast: DailyForecastPoint | null,
-  climate: ClimateApiResponse | null
-): number | null {
-  const high = todayForecast?.tempMaxF ?? null;
-  const normalHigh = climate?.climate.normalHighF ?? null;
-  return high !== null && normalHigh !== null ? Math.round(high - normalHigh) : null;
-}
-
 function buildDeconstruction(
-  params: {
-    readonly ensemble: EnsembleApiResponse | null;
-    readonly models: ModelsApiResponse | null;
-    readonly now?: Date;
-    readonly nowIso?: string;
-  },
+  ensemble: EnsembleApiResponse | null,
+  models: ModelsApiResponse | null,
   todayForecast: DailyForecastPoint | null,
   currentTempF: number | null,
-  timezone: string | undefined
+  timeWindow: TimeWindowOptions
 ): PopDeconstruction | null {
-  const h24 = params.ensemble?.windows.h24 ?? null;
+  const h24 = ensemble?.windows.h24 ?? null;
   if (!h24) return null;
-  const ps = params.models?.primarySeries ?? null;
-  const dominantPType = params.models?.winter?.dominantPType ?? null;
-  const freezingRainLikely = dominantPType === "freezing-rain-risk";
-  const snowLikely = inferSnowLikely(dominantPType, todayForecast, h24, currentTempF);
+  const ps = models?.primarySeries ?? null;
+  const dominantPType = models?.winter?.dominantPType ?? null;
   return deconstructPop({
     window24h: h24,
     times: ps?.times,
-    timezone,
-    now: params.now,
-    nowIso: params.nowIso,
+    ...timeWindow,
     rainMm: ps?.rainMm ?? [],
     showersMm: ps?.showersMm ?? [],
     capeJKg: ps?.capeJKg ?? [],
     pressureMslHpa: ps?.pressureMslHpa ?? [],
-    snowLikely,
-    freezingRainLikely,
+    snowLikely: inferSnowLikely(dominantPType, todayForecast, h24, currentTempF),
+    freezingRainLikely: dominantPType === "freezing-rain-risk",
   });
 }
+
+const climateDeparture = (high: number | null, norm: number | null) =>
+  high !== null && norm !== null ? Math.round(high - norm) : null;
 
 export function buildWeatherNuanceSnapshot(params: {
   readonly observations: ObservationsApiResponse | null;
@@ -363,11 +362,17 @@ export function buildWeatherNuanceSnapshot(params: {
     nowIso: params.nowIso,
   };
 
-  const todayForecast = params.forecast?.daily[0] ?? null;
+  const todayForecast = selectTodayForecast(params.forecast?.daily ?? [], timeWindow);
   const nowHourly = selectCurrentHourlyPoint(params.forecast?.hourly ?? [], timeWindow);
   const currentTempF = primaryObs?.tempF ?? nowHourly?.tempF ?? null;
   const h24 = params.ensemble?.windows.h24 ?? null;
-  const deconstruction = buildDeconstruction(params, todayForecast, currentTempF, timezone);
+  const deconstruction = buildDeconstruction(
+    params.ensemble,
+    params.models,
+    todayForecast,
+    currentTempF,
+    timeWindow
+  );
 
   return {
     deconstruction,
@@ -385,6 +390,9 @@ export function buildWeatherNuanceSnapshot(params: {
     ),
     precipTiming: findPrecipWindows(params.forecast?.hourly ?? [], timeWindow),
     modelConsensus: computeModelConsensus(params.models?.models ?? []),
-    climateDepartureF: computeClimateDepartureF(todayForecast, params.climate),
+    climateDepartureF: climateDeparture(
+      todayForecast?.tempMaxF ?? null,
+      params.climate?.climate.normalHighF ?? null
+    ),
   };
 }

@@ -21,7 +21,7 @@ export interface ThermalSeriesInput {
  * classic ~12:1 near -6°C, dendritic fluffy ~18:1 near -14°C).
  */
 export function estimateSlrFrom850Temp(temp850C: number | null): number | null {
-  if (temp850C === null || Number.isNaN(temp850C)) return null;
+  if (temp850C === null || !Number.isFinite(temp850C)) return null;
   if (temp850C > 1.5) return null;
   if (temp850C >= -1) return 7;
   if (temp850C >= -4) return 10;
@@ -40,19 +40,23 @@ export function classifyPType(
   if (precipIn === null && snowIn === null) return "unknown";
   const hasPrecip = (precipIn ?? 0) >= 0.01 || (snowIn ?? 0) >= 0.05;
   if (!hasPrecip) return "dry";
-  if (temp2mF === null) return "unknown";
+  if (temp2mF === null || !Number.isFinite(temp2mF)) return "unknown";
+
+  const hasValid850 = temp850C !== null && Number.isFinite(temp850C);
 
   // Warm nose aloft (850 hPa > +0.5°C) over sub-freezing surface => freezing rain / sleet risk
-  if (temp2mF <= 32 && temp850C !== null && temp850C > 0.5) {
+  if (temp2mF <= 32 && hasValid850 && temp850C > 0.5) {
     return "freezing-rain-risk";
   }
 
-  // Marginal surface (31–36°F) or marginal 850 hPa (-2 to +1°C) => rain/snow mix risk
-  if ((temp2mF > 31 && temp2mF <= 36) || (temp850C !== null && temp850C > -2 && temp850C <= 1)) {
+  // Marginal surface (31–36°F) or cool surface (<=40°F) with marginal 850 hPa (-2 to +1°C) => mix risk
+  const marginalSurface = temp2mF > 31 && temp2mF <= 36 && (!hasValid850 || temp850C <= 2);
+  const marginalAloft = temp2mF <= 40 && hasValid850 && temp850C > -2 && temp850C <= 1;
+  if (marginalSurface || marginalAloft) {
     return "mixed-rain-snow";
   }
 
-  if (temp2mF <= 32 && (temp850C === null || temp850C <= -2)) {
+  if (temp2mF <= 32 && (!hasValid850 || temp850C <= -2)) {
     return "all-snow";
   }
 
@@ -60,19 +64,21 @@ export function classifyPType(
 }
 
 function computeEstimatedSlr(
-  totalSnowIn: number,
-  totalPrecipIn: number,
+  snowHoursSnowCm: number,
+  snowHoursPrecipMm: number,
   snowWeighted850Sum: number,
-  snowWeightTotal: number
+  snowWeightTotalMm: number
 ): { estimatedSlr: number | null; slrSource: WinterRealitySummary["slrSource"] } {
-  if (totalSnowIn >= 0.2 && totalPrecipIn >= 0.03) {
+  const snowIn = snowHoursSnowCm / 2.54;
+  const liquidIn = snowHoursPrecipMm / 25.4;
+  if (snowIn >= 0.2 && liquidIn >= 0.03) {
     return {
-      estimatedSlr: round(Math.min(30, Math.max(4, totalSnowIn / totalPrecipIn)), 1),
+      estimatedSlr: round(Math.min(30, Math.max(4, snowIn / liquidIn)), 1),
       slrSource: "model-ratio",
     };
   }
-  if (snowWeightTotal > 0) {
-    const thermalSlr = estimateSlrFrom850Temp(snowWeighted850Sum / snowWeightTotal);
+  if (snowWeightTotalMm > 0) {
+    const thermalSlr = estimateSlrFrom850Temp(snowWeighted850Sum / snowWeightTotalMm);
     if (thermalSlr !== null) {
       return { estimatedSlr: thermalSlr, slrSource: "thermal-estimate" };
     }
@@ -135,10 +141,36 @@ interface ThermalAccumulators {
   readonly valid850: number[];
   readonly validFzl: number[];
   readonly wetTypes: PTypeRisk[];
-  totalPrecipIn: number;
-  totalSnowIn: number;
+  snowHoursPrecipMm: number;
+  snowHoursSnowCm: number;
   snowWeighted850Sum: number;
-  snowWeightTotal: number;
+  snowWeightTotalMm: number;
+}
+
+function finiteOrNull(v: number | null | undefined): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function recordSnowAccumulation(
+  acc: ThermalAccumulators,
+  pTypeRisk: PTypeRisk,
+  t850: number | null,
+  precipMm: number | null,
+  snowCm: number | null
+): void {
+  const isSnowHour =
+    pTypeRisk === "all-snow" || pTypeRisk === "mixed-rain-snow" || (snowCm !== null && snowCm > 0);
+  if (!isSnowHour) return;
+  if (precipMm !== null && precipMm > 0) {
+    acc.snowHoursPrecipMm += precipMm;
+    if (t850 !== null) {
+      acc.snowWeighted850Sum += t850 * precipMm;
+      acc.snowWeightTotalMm += precipMm;
+    }
+  }
+  if (snowCm !== null && snowCm > 0) {
+    acc.snowHoursSnowCm += snowCm;
+  }
 }
 
 function accumulateThermalHour(
@@ -148,33 +180,30 @@ function accumulateThermalHour(
   i: number
 ): void {
   const temp2mF = cToF(input.temp2mC[i]);
-  const t850 = input.temp850C[i] ?? null;
+  const t850 = finiteOrNull(input.temp850C[i]);
   const fzlFt = mToFt(input.freezingLevelM[i]);
-  const precipIn = mmToIn(input.precipMm[i]);
-  const snowIn = cmToIn(input.snowfallCm[i]);
+  const validPrecipMm = finiteOrNull(input.precipMm[i]);
+  const validSnowCm = finiteOrNull(input.snowfallCm[i]);
 
-  if (t850 !== null && !Number.isNaN(t850)) acc.valid850.push(t850);
+  if (t850 !== null) acc.valid850.push(t850);
   if (fzlFt !== null) acc.validFzl.push(fzlFt);
-  if (precipIn !== null) acc.totalPrecipIn += precipIn;
-  if (snowIn !== null) acc.totalSnowIn += snowIn;
 
-  const pTypeRisk = classifyPType(temp2mF, t850, precipIn, snowIn);
-  if (pTypeRisk !== "dry" && pTypeRisk !== "unknown") {
-    acc.wetTypes.push(pTypeRisk);
-    const isSnowy = pTypeRisk === "all-snow" || pTypeRisk === "mixed-rain-snow";
-    if (isSnowy && t850 !== null && precipIn !== null && precipIn > 0) {
-      acc.snowWeighted850Sum += t850 * precipIn;
-      acc.snowWeightTotal += precipIn;
-    }
-  }
+  const pTypeRisk = classifyPType(
+    temp2mF,
+    t850,
+    validPrecipMm !== null ? validPrecipMm / 25.4 : null,
+    validSnowCm !== null ? validSnowCm / 2.54 : null
+  );
+  if (pTypeRisk !== "dry" && pTypeRisk !== "unknown") acc.wetTypes.push(pTypeRisk);
+  recordSnowAccumulation(acc, pTypeRisk, t850, validPrecipMm, validSnowCm);
 
   acc.hourly.push({
     validTime,
     temp2mF,
     temp850C: t850 !== null ? round(t850, 1) : null,
     freezingLevelFt: fzlFt,
-    precipIn,
-    snowIn,
+    precipIn: mmToIn(validPrecipMm),
+    snowIn: cmToIn(validSnowCm),
     pTypeRisk,
   });
 }
@@ -189,10 +218,10 @@ export function analyzeWinterReality(
     valid850: [],
     validFzl: [],
     wetTypes: [],
-    totalPrecipIn: 0,
-    totalSnowIn: 0,
+    snowHoursPrecipMm: 0,
+    snowHoursSnowCm: 0,
     snowWeighted850Sum: 0,
-    snowWeightTotal: 0,
+    snowWeightTotalMm: 0,
   };
 
   for (let i = 0; i < count; i++) {
@@ -201,10 +230,10 @@ export function analyzeWinterReality(
   }
 
   const { estimatedSlr, slrSource } = computeEstimatedSlr(
-    acc.totalSnowIn,
-    acc.totalPrecipIn,
+    acc.snowHoursSnowCm,
+    acc.snowHoursPrecipMm,
     acc.snowWeighted850Sum,
-    acc.snowWeightTotal
+    acc.snowWeightTotalMm
   );
   const rainSnowLineRisk =
     acc.wetTypes.includes("mixed-rain-snow") ||
@@ -231,7 +260,7 @@ export function analyzeWinterReality(
  * Returns true when vertical thermal profile / winter signals are relevant:
  * active winter precipitation type, snow, refreeze/black-ice risk, or measurable
  * precipitation occurring in a near-freezing atmospheric column.
- * Dry cold days return false so Models avoids showing empty snow-ratio tiles.
+ * Dry cold days and warm rain (surface > 42°F) return false.
  */
 export function shouldShowThermalProfile(winter: WinterRealitySummary | null): boolean {
   if (!winter) return false;
@@ -249,6 +278,7 @@ export function shouldShowThermalProfile(winter: WinterRealitySummary | null): b
     if ((h.snowIn ?? 0) > 0) return true;
     const hasPrecip = (h.precipIn ?? 0) >= 0.01;
     if (!hasPrecip) return false;
+    if (h.temp2mF !== null && h.temp2mF > 42) return false;
     return (
       (h.temp2mF !== null && h.temp2mF <= 38) ||
       (h.temp850C !== null && h.temp850C <= 2) ||
