@@ -3,7 +3,12 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocationConfig, MetroStation } from "@/lib/config/locations";
 import type * as Api from "@/lib/types/dashboard";
-import { BASELINE_SECURITY_HEADERS, createWeatherApiApp, HTML_CSP } from "@/server/app";
+import {
+  BASELINE_SECURITY_HEADERS,
+  createWeatherApiApp,
+  HTML_CSP,
+  HTML_CSP_HTTP,
+} from "@/server/app";
 import { formatSpcCategory, hasSpcOutlookPolygons } from "@/services/domain/convective-format";
 import { shouldShowThermalProfile } from "@/services/domain/winter-metrics";
 
@@ -35,8 +40,12 @@ const DENVER: LocationConfig = {
   stations: [S1, S2],
 };
 
-function expectBaselineSecurityHeaders(res: Response): void {
+function expectBaselineSecurityHeaders(res: Response, expectHttps = false): void {
   for (const [header, expected] of Object.entries(BASELINE_SECURITY_HEADERS)) {
+    if (!expectHttps && header === "Strict-Transport-Security") {
+      expect(res.headers.get(header), "plain HTTP should omit HSTS").toBeNull();
+      continue;
+    }
     expect(res.headers.get(header), `header ${header}`).toBe(expected);
   }
 }
@@ -82,27 +91,27 @@ describe("HTTP security headers, caching policy, and end-to-end API safety", () 
     vi.unstubAllEnvs();
   });
 
-  it("configures baseline security headers (with HSTS & COOP), JSON 404, and structured JSON error logs", async () => {
+  it("configures baseline security headers (with HTTPS-gated HSTS & COOP), JSON 404, and structured JSON error logs", async () => {
     const app = createWeatherApiApp();
     app.get("/test-boom", () => {
       throw new Error("Simulated boom");
     });
 
-    const res = await app.request("/api/health");
+    const res = await app.request("https://weather.apadgett.com/api/health");
     expect(res.status).toBe(200);
-    expectBaselineSecurityHeaders(res);
+    expectBaselineSecurityHeaders(res, true);
 
-    const missing = await app.request("/api/unknown-route");
+    const missing = await app.request("https://weather.apadgett.com/api/unknown-route");
     expect(missing.status).toBe(404);
     expect(missing.headers.get("Cache-Control")).toBe("no-store");
     expect(missing.headers.get("Content-Type")).toContain("application/json");
-    expectBaselineSecurityHeaders(missing);
+    expectBaselineSecurityHeaders(missing, true);
     expect(await missing.json()).toEqual({ error: "Not found" });
 
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const boom = await app.request("/test-boom");
+    const boom = await app.request("https://weather.apadgett.com/test-boom");
     expect(boom.status).toBe(500);
-    expectBaselineSecurityHeaders(boom);
+    expectBaselineSecurityHeaders(boom, true);
     expect(errorSpy).toHaveBeenCalledTimes(1);
     const logged = JSON.parse(String(errorSpy.mock.calls[0]?.[0])) as Record<string, unknown>;
     expect(logged).toMatchObject({
@@ -114,7 +123,7 @@ describe("HTTP security headers, caching policy, and end-to-end API safety", () 
     });
   });
 
-  it("maintains exact security header, CSP, and Cache-Control parity between public/_headers and app.ts", async () => {
+  it("maintains exact security header, CSP, and Cache-Control parity on HTTPS while allowing self-hosted HTTP LAN access", async () => {
     const headersPath = path.resolve(import.meta.dirname, "../..", "public/_headers");
     expect(fs.existsSync(headersPath)).toBe(true);
     const parsed = parseCloudflareHeadersFile(fs.readFileSync(headersPath, "utf8"));
@@ -132,17 +141,36 @@ describe("HTTP security headers, caching policy, and end-to-end API safety", () 
 
     const app = createWeatherApiApp();
     app.get("/", (c) => c.html("<!doctype html><html></html>"));
-    const res = await app.request("/");
 
-    expect(res.status).toBe(200);
-    expectBaselineSecurityHeaders(res);
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
-    const csp = res.headers.get("Content-Security-Policy") ?? "";
-    expect(csp).toBe(HTML_CSP);
-    expect(csp).toContain("script-src 'self'");
-    expect(csp).toContain("frame-ancestors 'none'");
-    expect(csp).toContain("form-action 'self'");
-    expect(csp).toContain("upgrade-insecure-requests");
+    // HTTPS URL enforces HSTS and upgrade-insecure-requests
+    const httpsRes = await app.request("https://weather.apadgett.com/");
+    expect(httpsRes.status).toBe(200);
+    expectBaselineSecurityHeaders(httpsRes, true);
+    expect(httpsRes.headers.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
+    const httpsCsp = httpsRes.headers.get("Content-Security-Policy") ?? "";
+    expect(httpsCsp).toBe(HTML_CSP);
+    expect(httpsCsp).toContain("script-src 'self'");
+    expect(httpsCsp).toContain("frame-ancestors 'none'");
+    expect(httpsCsp).toContain("form-action 'self'");
+    expect(httpsCsp).toContain("upgrade-insecure-requests");
+
+    // Proxied HTTPS via x-forwarded-proto also enforces HSTS and upgrade-insecure-requests
+    const proxiedRes = await app.request("http://127.0.0.1:3000/", {
+      headers: { "x-forwarded-proto": "https" },
+    });
+    expect(proxiedRes.status).toBe(200);
+    expectBaselineSecurityHeaders(proxiedRes, true);
+    expect(proxiedRes.headers.get("Content-Security-Policy")).toBe(HTML_CSP);
+
+    // Plain HTTP (self-hosted LAN Node 24) omits HSTS and upgrade-insecure-requests so assets/API load
+    const httpRes = await app.request("http://localhost:3000/");
+    expect(httpRes.status).toBe(200);
+    expectBaselineSecurityHeaders(httpRes, false);
+    expect(httpRes.headers.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
+    const httpCsp = httpRes.headers.get("Content-Security-Policy") ?? "";
+    expect(httpCsp).toBe(HTML_CSP_HTTP);
+    expect(httpCsp).toContain("script-src 'self'");
+    expect(httpCsp).not.toContain("upgrade-insecure-requests");
 
     const radarSrc = fs.readFileSync(
       path.resolve(import.meta.dirname, "../..", "src/components/RadarMapInner.tsx"),

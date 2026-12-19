@@ -96,6 +96,100 @@ describe("dynamic location search, resolve, and office routing", () => {
     const body = (await res.json()) as { results: { name: string; state: string }[] };
     expect(body.results).toHaveLength(1);
     expect(body.results[0]).toMatchObject({ name: "Portland", state: "Maine" });
+    expect(calledUrl).toContain("count=50");
+  });
+
+  it("handles Washington D.C. aliases, Puerto Rico countryCode=PR, and space-separated full state names", async () => {
+    expect(parseCityStateQuery("Washington, D.C.")).toEqual({
+      cityQuery: "Washington",
+      stateFilter: "District of Columbia",
+    });
+    expect(parseCityStateQuery("Washington DC")).toEqual({
+      cityQuery: "Washington",
+      stateFilter: "District of Columbia",
+    });
+    expect(parseCityStateQuery("Washington D.C.")).toEqual({
+      cityQuery: "Washington",
+      stateFilter: "District of Columbia",
+    });
+    expect(parseCityStateQuery("Portland Maine")).toEqual({
+      cityQuery: "Portland",
+      stateFilter: "Maine",
+    });
+    expect(parseCityStateQuery("Charleston West Virginia")).toEqual({
+      cityQuery: "Charleston",
+      stateFilter: "West Virginia",
+    });
+    expect(parseCityStateQuery("San Juan, PR")).toEqual({
+      cityQuery: "San Juan",
+      stateFilter: "Puerto Rico",
+    });
+    expect(parseCityStateQuery("San Juan Puerto Rico")).toEqual({
+      cityQuery: "San Juan",
+      stateFilter: "Puerto Rico",
+    });
+
+    const dcFetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({
+        results: [
+          {
+            id: 4140963,
+            name: "Washington",
+            latitude: 38.8951,
+            longitude: -77.0364,
+            admin1: "Washington, D.C.",
+            country_code: "US",
+            timezone: "America/New_York",
+          },
+          {
+            id: 5815135,
+            name: "Washington",
+            latitude: 47.7511,
+            longitude: -120.7401,
+            admin1: "Washington",
+            country_code: "US",
+            timezone: "America/Los_Angeles",
+          },
+        ],
+      })
+    );
+
+    const dcRes = await searchLocation(
+      new Request("http://localhost/api/location/search?q=Washington%2C%20D.C.")
+    );
+    expect(dcRes.status).toBe(200);
+    expect(String(dcFetchSpy.mock.calls[0]?.[0])).toContain("count=50");
+    const dcBody = (await dcRes.json()) as { results: { name: string; state: string }[] };
+    expect(dcBody.results).toHaveLength(1);
+    expect(dcBody.results[0]).toMatchObject({ name: "Washington", state: "Washington, D.C." });
+
+    const prFetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({
+        results: [
+          {
+            id: 4568127,
+            name: "San Juan",
+            latitude: 18.4663,
+            longitude: -66.1057,
+            admin1: "San Juan",
+            country_code: "PR",
+            timezone: "America/Puerto_Rico",
+          },
+        ],
+      })
+    );
+
+    const prRes = await searchLocation(
+      new Request("http://localhost/api/location/search?q=San%20Juan%2C%20PR")
+    );
+    expect(prRes.status).toBe(200);
+    const prUrl = String(prFetchSpy.mock.calls.at(-1)?.[0]);
+    expect(prUrl).toContain("countryCode=PR");
+    expect(prUrl).not.toContain("countryCode=US");
+    expect(prUrl).toContain("count=50");
+    const prBody = (await prRes.json()) as { results: { name: string; state: string }[] };
+    expect(prBody.results).toHaveLength(1);
+    expect(prBody.results[0]).toMatchObject({ name: "San Juan", state: "Puerto Rico" });
   });
 
   it("resolves arbitrary US coordinates via NWS /points and nearest stations", async () => {

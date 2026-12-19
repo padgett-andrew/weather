@@ -48,7 +48,11 @@ export function syncWeatherUrl(loc: Pick<LocationConfig, "lat" | "lon">, tab: We
   const next = buildWeatherUrl(window.location.pathname || "/", loc, tab);
   const current = `${window.location.pathname}${window.location.search}`;
   if (next !== current) {
-    window.history.replaceState(null, "", next);
+    try {
+      window.history.replaceState(null, "", next);
+    } catch {
+      // Ignore SecurityError / History API errors in restricted browsing contexts
+    }
   }
 }
 
@@ -95,8 +99,20 @@ export function findMatchingLocation(
   lon: number,
   candidates: readonly LocationConfig[]
 ): LocationConfig | null {
+  let best: LocationConfig | null = null;
+  let bestDistSq = Number.POSITIVE_INFINITY;
+  for (const c of candidates) {
+    const dLat = Math.abs(c.lat - lat);
+    const dLon = Math.abs(c.lon - lon);
+    if (dLat < 0.025 && dLon < 0.025) {
+      const distSq = dLat * dLat + dLon * dLon;
+      if (distSq < bestDistSq) {
+        best = c;
+        bestDistSq = distSq;
+      }
+    }
+  }
+  if (best) return best;
   if (isNearMinneapolis(lat, lon)) return MINNEAPOLIS_LOCATION;
-  return (
-    candidates.find((c) => Math.abs(c.lat - lat) < 0.025 && Math.abs(c.lon - lon) < 0.025) ?? null
-  );
+  return null;
 }

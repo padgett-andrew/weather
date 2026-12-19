@@ -210,6 +210,63 @@ function buildForecastChartSpec(
   };
 }
 
+function ForecastMetricTabs(props: {
+  readonly metric: ForecastChartMetric;
+  readonly onSelect: (metric: ForecastChartMetric) => void;
+}) {
+  const tabRefs: (HTMLButtonElement | undefined)[] = [];
+  const handleKeyDown = (e: KeyboardEvent, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % METRIC_TABS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + METRIC_TABS.length) % METRIC_TABS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = METRIC_TABS.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTab = METRIC_TABS[nextIdx];
+    if (!nextTab) return;
+    props.onSelect(nextTab.id);
+    tabRefs[nextIdx]?.focus();
+  };
+
+  return (
+    <div
+      class="scroll-strip inline-flex items-center rounded-full bg-surface-calm p-1 text-xs"
+      role="tablist"
+      aria-label="Forecast graph metric"
+    >
+      <For each={METRIC_TABS}>
+        {(tab, idx) => {
+          const Icon = tab.icon;
+          const selected = () => props.metric === tab.id;
+          return (
+            <button
+              ref={(el) => {
+                tabRefs[idx()] = el;
+              }}
+              type="button"
+              role="tab"
+              tabindex={selected() ? 0 : -1}
+              aria-selected={selected() ? "true" : "false"}
+              onClick={() => props.onSelect(tab.id)}
+              onKeyDown={(e) => handleKeyDown(e, idx())}
+              class={[
+                "inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:min-h-[34px] sm:px-2.5 sm:py-1",
+                selected()
+                  ? "bg-surface-elevated text-text shadow-xs"
+                  : "text-muted hover:text-text",
+              ]}
+            >
+              <Icon class="h-3.5 w-3.5" />
+              {tab.label}
+            </button>
+          );
+        }}
+      </For>
+    </div>
+  );
+}
+
 export function ForecastGraphs(props: ForecastGraphsProps) {
   const [metric, setMetric] = createSignal<ForecastChartMetric>("temp");
   const [scope, setScope] = createSignal<ForecastChartScope>("day");
@@ -294,34 +351,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
       </Show>
 
       <div class="flex flex-wrap items-center justify-between gap-2.5">
-        <div
-          class="scroll-strip inline-flex items-center rounded-full bg-surface-calm p-1 text-xs"
-          role="tablist"
-          aria-label="Forecast graph metric"
-        >
-          <For each={METRIC_TABS}>
-            {(tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={metric() === tab.id ? "true" : "false"}
-                  onClick={() => setMetric(tab.id)}
-                  class={[
-                    "inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:min-h-[34px] sm:px-2.5 sm:py-1",
-                    metric() === tab.id
-                      ? "bg-surface-elevated text-text shadow-xs"
-                      : "text-muted hover:text-text",
-                  ]}
-                >
-                  <Icon class="h-3.5 w-3.5" />
-                  {tab.label}
-                </button>
-              );
-            }}
-          </For>
-        </div>
+        <ForecastMetricTabs metric={metric()} onSelect={setMetric} />
 
         <SegmentedControl
           value={scope()}

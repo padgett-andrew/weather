@@ -13,12 +13,16 @@ export interface LazyRadarLayerManager {
   ) => void;
 }
 
+const ERROR_BURST_WINDOW_MS = 15_000;
+const ERROR_BURST_THRESHOLD = 3;
+
 export function createLazyRadarLayerManager(
   onTileErrorChange: (degraded: boolean) => void
 ): LazyRadarLayerManager {
   let layers = new Map<number, L.TileLayer>();
-  let loadedCount = 0;
-  let errorCount = 0;
+  let generation = 0;
+  let consecutiveErrors = 0;
+  let recentErrorTimes: number[] = [];
 
   function ensureLayer(
     map: L.Map,
@@ -30,17 +34,24 @@ export function createLazyRadarLayerManager(
     if (layers.has(idx)) return;
     const frame = frames[idx];
     if (!frame) return;
+    const layerGen = generation;
     const layer = L.tileLayer(frame.tileUrlTemplate, {
       opacity: show && idx === activeIdx ? 0.72 : 0,
       zIndex: 200 + idx,
     });
     layer.on("tileload", () => {
-      loadedCount += 1;
+      if (layerGen !== generation) return;
+      consecutiveErrors = 0;
+      recentErrorTimes = [];
       onTileErrorChange(false);
     });
     layer.on("tileerror", () => {
-      errorCount += 1;
-      if (errorCount >= 2 && loadedCount === 0) {
+      if (layerGen !== generation) return;
+      const now = Date.now();
+      consecutiveErrors += 1;
+      recentErrorTimes = recentErrorTimes.filter((ts) => now - ts <= ERROR_BURST_WINDOW_MS);
+      recentErrorTimes.push(now);
+      if (consecutiveErrors >= 2 || recentErrorTimes.length >= ERROR_BURST_THRESHOLD) {
         onTileErrorChange(true);
       }
     });
@@ -50,12 +61,14 @@ export function createLazyRadarLayerManager(
 
   return {
     reset(map) {
-      if (map) {
-        for (const layer of layers.values()) map.removeLayer(layer);
+      generation += 1;
+      for (const layer of layers.values()) {
+        layer.off();
+        if (map) map.removeLayer(layer);
       }
       layers = new Map();
-      loadedCount = 0;
-      errorCount = 0;
+      consecutiveErrors = 0;
+      recentErrorTimes = [];
       onTileErrorChange(false);
     },
     sync(map, frames, activeIdx, show, preloadAdjacent) {
@@ -87,11 +100,11 @@ export function bindCooperativeTouchPan(
     if (!isTouchDevice() || isPanUnlocked()) return;
     if (e.touches.length < 2) instance.dragging.disable();
   };
-  el.addEventListener("touchstart", onTouchStart, { passive: true });
+  el.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
   el.addEventListener("touchend", onTouchEnd, { passive: true });
   el.addEventListener("touchcancel", onTouchEnd, { passive: true });
   return () => {
-    el.removeEventListener("touchstart", onTouchStart);
+    el.removeEventListener("touchstart", onTouchStart, { capture: true });
     el.removeEventListener("touchend", onTouchEnd);
     el.removeEventListener("touchcancel", onTouchEnd);
   };

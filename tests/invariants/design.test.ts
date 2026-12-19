@@ -149,11 +149,11 @@ describe("weather-specific UI restraint, loading skeletons & explainer invariant
     const chartLayers = read("src/components/charts/SvgChartLayers.tsx");
     expect(chartLayers).toMatch(/min-h-\[44px\].*sm:min-h-\[28px\]/);
     expect(chartLayers).toMatch(/aria-label="Clear pinned chart readout"[\s\S]*?h-11\s+w-11/);
-    expect(chartLayers).toContain('aria-live="polite"');
 
     const svgCharts = read("src/components/charts/SvgCharts.tsx");
     expect(svgCharts).toContain("count: () => props.labels.length");
-    expect(svgCharts).toContain("tabindex={0}");
+    expect(svgCharts).toContain("{...scrub.svgProps}");
+    expect(svgCharts).toContain("<ChartLiveRegion");
 
     expect(comp("ForecastGraphs")).toMatch(/min-h-\[44px\][\s\S]*?sm:min-h-\[34px\]/);
 
@@ -217,7 +217,7 @@ describe("weather-specific UI restraint, loading skeletons & explainer invariant
     expect(aiComp).not.toContain("buildMeteorologicalSnapshot");
     expect(aiComp).not.toContain("snapshotText");
 
-    expect(comp("DashboardClient")).toContain('href="#main-content"');
+    expect(comp("DashboardClient")).toContain('<SkipLink href="#main-content"');
     expect(comp("AfdViewer")).not.toContain("MPX");
     const html = read("index.html");
     expect(html).toContain("<title>Weather</title>");
@@ -228,6 +228,13 @@ describe("weather-specific UI restraint, loading skeletons & explainer invariant
     expect(fs.existsSync(path.join(rootDir, "public/apple-touch-icon.png"))).toBe(true);
     expect(fs.existsSync(path.join(rootDir, "public/icon-192.png"))).toBe(true);
     expect(fs.existsSync(path.join(rootDir, "public/icon-512.png"))).toBe(true);
+    const viteSrc = read("vite.config.ts");
+    expect(viteSrc).toContain("/plus-jakarta-sans-latin-(?!ext\\b)[^/]+\\.woff2$/i");
+    const fontRe = /plus-jakarta-sans-latin-(?!ext\b)[^/]+\.woff2$/i;
+    expect(fontRe.test("assets/plus-jakarta-sans-latin-ext-wght-normal-AbCd1234.woff2")).toBe(
+      false
+    );
+    expect(fontRe.test("assets/plus-jakarta-sans-latin-wght-normal-XyZ5678.woff2")).toBe(true);
 
     const popSrc = read("src/services/domain/pop-deconstruct.ts");
     expect(popSrc).not.toContain("Light precip possible");

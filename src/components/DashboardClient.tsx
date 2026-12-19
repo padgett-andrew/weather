@@ -1,4 +1,5 @@
-import { createEffect, createMemo, createSignal } from "solid-js";
+import { SkipLink } from "@apadgett/design/solid";
+import { createEffect, createMemo, createSignal, untrack } from "solid-js";
 import {
   type LocationConfig,
   locationConfigSchema,
@@ -126,7 +127,8 @@ function useWeatherData(
   activeTab: () => WeatherTab,
   now: () => Date,
   setNow: (d: Date) => void,
-  online: () => boolean
+  online: () => boolean,
+  resolvingUrlCoords: () => boolean
 ) {
   let lastLoadedAt = Date.now();
   const [alertsData, setAlertsData] = createSignal<AlertsApiResponse | null>(null);
@@ -160,9 +162,10 @@ function useWeatherData(
   });
 
   createEffect(
-    () => activeLocation(),
-    (loc) => {
-      void dashboardLoader.loadAll(loc, { activeTab: activeTab() });
+    () => ({ loc: activeLocation(), resolving: resolvingUrlCoords() }),
+    ({ loc, resolving }) => {
+      if (resolving) return;
+      void dashboardLoader.loadAll(loc, { activeTab: untrack(activeTab) });
       lastLoadedAt = Date.now();
       setNow(new Date());
     }
@@ -173,12 +176,14 @@ function useWeatherData(
   );
 
   const refresh = () => {
+    if (resolvingUrlCoords()) return;
     lastLoadedAt = Date.now();
     setNow(new Date());
     void dashboardLoader.loadAll(activeLocation(), { preserveData: true, activeTab: activeTab() });
   };
   const maybeRefreshStale = (current: Date) => {
     setNow(current);
+    if (resolvingUrlCoords()) return;
     if (current.getTime() - lastLoadedAt >= STALE_TAB_REFRESH_MS) {
       lastLoadedAt = current.getTime();
       void dashboardLoader.loadAll(activeLocation(), {
@@ -280,7 +285,14 @@ export function DashboardClient() {
     typeof navigator === "undefined" ? true : navigator.onLine
   );
 
-  const weather = useWeatherData(activeLocation, activeTab, now, setNow, online);
+  const weather = useWeatherData(
+    activeLocation,
+    activeTab,
+    now,
+    setNow,
+    online,
+    resolvingUrlCoords
+  );
 
   const handleSelectTab = (tab: WeatherTab) => {
     setActiveTab(tab);
@@ -299,12 +311,7 @@ export function DashboardClient() {
 
   return (
     <div data-active-tab={activeTab()} class="relative min-h-screen bg-bg text-text">
-      <a
-        href="#main-content"
-        class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-on-accent focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-accent-bright"
-      >
-        Skip to main content
-      </a>
+      <SkipLink href="#main-content" />
       <div class="ambient-glow" />
       <AppHeader
         activeTab={activeTab()}

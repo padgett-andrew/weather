@@ -94,15 +94,50 @@ export function readDashboardCache(
   }
 }
 
-export function writeDashboardCache(
-  locId: string,
+function isQuotaExceededError(err: unknown): boolean {
+  if (typeof DOMException !== "undefined" && err instanceof DOMException) {
+    return (
+      err.name === "QuotaExceededError" ||
+      err.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+      err.code === 22 ||
+      err.code === 1014
+    );
+  }
+  if (err && typeof err === "object") {
+    const name = (err as { name?: unknown }).name;
+    return name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED";
+  }
+  return false;
+}
+
+function evictOldestCachedLocations(storage: Storage, excludeLocId: string): boolean {
+  const others = readIndex(storage).filter((id) => id !== excludeLocId);
+  if (others.length === 0) return false;
+  const evictCount = Math.max(1, Math.floor(others.length / 2));
+  const keepCount = Math.max(0, others.length - evictCount);
+  const kept = others.slice(0, keepCount);
+  const evicted = others.slice(keepCount);
+  for (const oldId of evicted) {
+    try {
+      storage.removeItem(`${CACHE_PREFIX}${oldId}`);
+    } catch {
+      // Ignore individual removal failures
+    }
+  }
+  try {
+    storage.setItem(INDEX_KEY, JSON.stringify(kept));
+  } catch {
+    // Ignore index update errors prior to retry
+  }
+  return evicted.length > 0;
+}
+
+function mergeDashboardSnapshot(
+  existing: CachedDashboardSnapshot | null,
   patch: DashboardSnapshotPatch,
-  nowMs = Date.now()
-): void {
-  const storage = getStorage();
-  if (!storage || !locId) return;
-  const existing = readDashboardCache(locId, Number.POSITIVE_INFINITY, nowMs);
-  const merged: CachedDashboardSnapshot = {
+  nowMs: number
+): CachedDashboardSnapshot {
+  return {
     savedAt: nowMs,
     alerts: patch.alerts !== undefined ? patch.alerts : (existing?.alerts ?? null),
     observations:
@@ -114,11 +149,30 @@ export function writeDashboardCache(
     convective: patch.convective !== undefined ? patch.convective : (existing?.convective ?? null),
     climate: patch.climate !== undefined ? patch.climate : (existing?.climate ?? null),
   };
+}
+
+export function writeDashboardCache(
+  locId: string,
+  patch: DashboardSnapshotPatch,
+  nowMs = Date.now()
+): void {
+  const storage = getStorage();
+  if (!storage || !locId) return;
+  const existing = readDashboardCache(locId, DEFAULT_MAX_AGE_MS, nowMs);
+  const merged = mergeDashboardSnapshot(existing, patch, nowMs);
+  const key = `${CACHE_PREFIX}${locId}`;
+  const serialized = JSON.stringify(merged);
   try {
-    storage.setItem(`${CACHE_PREFIX}${locId}`, JSON.stringify(merged));
+    storage.setItem(key, serialized);
     recordLocationInIndex(storage, locId);
-  } catch {
-    // Ignore storage quota / private-mode errors
+  } catch (err) {
+    if (!isQuotaExceededError(err) || !evictOldestCachedLocations(storage, locId)) return;
+    try {
+      storage.setItem(key, serialized);
+      recordLocationInIndex(storage, locId);
+    } catch {
+      // Ignore storage quota / private-mode errors after eviction retry
+    }
   }
 }
 

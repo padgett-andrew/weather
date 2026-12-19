@@ -130,13 +130,16 @@ function PrecipAgreementPanel(props: {
     return circ * (1 - Math.max(0, Math.min(100, pct)) / 100);
   };
 
+  const precipVisibleLabel = () =>
+    props.agreementPct !== null ? `${props.agreementPct}% 24h precip` : "— 24h precip";
+
   return (
     <div class="tonal-panel flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5 lg:col-span-7">
       <button
         type="button"
         onClick={() => props.onExplainPop()}
         class="group relative flex h-24 w-24 shrink-0 cursor-pointer items-center justify-center self-start rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:self-center"
-        aria-label="Explain 24-hour precipitation agreement ring"
+        aria-label={`${precipVisibleLabel()} — explain precipitation agreement`}
       >
         <svg viewBox="0 0 100 100" aria-hidden="true" class="h-24 w-24 -rotate-90">
           <circle

@@ -1,7 +1,10 @@
 import { ThemeProvider } from "@apadgett/design/solid";
 import { render } from "@solidjs/web";
 import { DashboardClient } from "@/components/DashboardClient";
+import { initClientTelemetry } from "@/lib/telemetry";
 import "@/app/globals.css";
+
+initClientTelemetry();
 
 const root = document.getElementById("root");
 if (!root) {
