@@ -24,6 +24,8 @@ Requires **Node 24** (`.node-version`).
 cp .env.example .env        # Optional: customize NWS_USER_AGENT or keys
 npm ci
 npm run dev
+# Or run with Doppler-injected secrets (no plaintext .env / .dev.vars on disk):
+npm run dev:doppler
 ```
 
 Run canonical verification (see `AGENTS.md`):
