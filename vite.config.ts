@@ -51,8 +51,32 @@ export default defineConfig(({ mode }) => {
       },
     },
     test: {
-      environment: "node",
-      include: ["tests/**/*.test.{ts,tsx}"],
+      projects: [
+        {
+          extends: true,
+          test: {
+            name: "node",
+            environment: "node",
+            include: ["tests/**/*.test.ts"],
+          },
+        },
+        {
+          extends: true,
+          resolve: {
+            conditions: ["development", "browser"],
+          },
+          test: {
+            name: "dom",
+            environment: "jsdom",
+            include: ["tests/**/*.test.tsx"],
+            server: {
+              deps: {
+                inline: [/@apadgett\/design/, /solid-js/, /@solidjs\/web/],
+              },
+            },
+          },
+        },
+      ],
     },
   };
 });
