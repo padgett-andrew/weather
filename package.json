@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:node": "esbuild src/server/node.ts --bundle --platform=node --target=node24 --format=esm --tsconfig=tsconfig.node.json --outfile=dist/server/node.mjs",
     "start": "tsx src/server/node.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "lint": "biome check",
@@ -29,7 +30,7 @@
     "docker:down": "docker compose down"
   },
   "dependencies": {
-    "@apadgett/design": "github:padgett-andrew/padgett-design#v1.5.0",
+    "@apadgett/design": "github:padgett-andrew/padgett-design#v1.6.0",
     "@hono/node-server": "^1.14.1",
     "@solidjs/web": "^2.0.3",
     "hono": "^4.7.10",
@@ -39,7 +40,7 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
-    "@apadgett/standards": "github:padgett-andrew/workflows#v2.0.0",
+    "@apadgett/standards": "github:padgett-andrew/workflows#v2.1.0",
     "@biomejs/biome": "^2.6.11",
     "@cloudflare/vite-plugin": "^1.70.1",
     "@cloudflare/workers-types": "^5.20261119.1",
@@ -49,6 +50,7 @@
     "@types/node": "^24.0.0",
     "@typescript-eslint/parser": "^8.76.0",
     "dependency-cruiser": "^17.4.3",
+    "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-solid": "^0.20.1",
     "knip": "^6.56.2",

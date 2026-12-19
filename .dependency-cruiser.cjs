@@ -1,9 +1,8 @@
-const {
-  createDepcruiseConfig,
-  DEFAULT_ORPHAN_EXCLUSIONS,
-} = require("@apadgett/standards/depcruise");
+const { createDepcruiseConfig } = require("@apadgett/standards/depcruise");
 
-const config = createDepcruiseConfig({
+module.exports = createDepcruiseConfig({
+  unresolvableAllowlist: ["^vite/client$"],
+  orphanExclusions: ["^src/server/(?:worker|node)\\.ts$"],
   layers: [
     {
       name: "lib-types-is-leaf",
@@ -58,13 +57,3 @@ const config = createDepcruiseConfig({
   ],
 });
 
-// Exclude dual runtime server entrypoints (Cloudflare Worker + Node Docker server) from orphan warnings
-const orphanRule = config.forbidden.find((r) => r.name === "no-orphans");
-if (orphanRule && orphanRule.from) {
-  orphanRule.from.pathNot = [
-    ...DEFAULT_ORPHAN_EXCLUSIONS,
-    "^src/server/(?:worker|node)\\.ts$",
-  ];
-}
-
-module.exports = config;
