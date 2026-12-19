@@ -65,23 +65,25 @@ export const MINNEAPOLIS_LOCATION: LocationConfig = {
   ],
 };
 
-export const ALLOWED_STATION_IDS = MINNEAPOLIS_LOCATION.stations.map((s) => s.id) as [
-  string,
-  ...string[],
-];
+const MINNEAPOLIS_PROXIMITY_DEG = 0.05;
+
+export function isNearMinneapolis(lat: number, lon: number): boolean {
+  return (
+    Math.abs(lat - MINNEAPOLIS_LOCATION.lat) < MINNEAPOLIS_PROXIMITY_DEG &&
+    Math.abs(lon - MINNEAPOLIS_LOCATION.lon) < MINNEAPOLIS_PROXIMITY_DEG
+  );
+}
 
 export const coordinatesSchema = z.object({
-  lat: z.coerce.number().min(18).max(72),
-  lon: z.coerce.number().min(-179).max(-64),
+  lat: z.coerce.number().finite().min(18).max(72),
+  lon: z.coerce.number().finite().min(-179).max(-64),
 });
-
-export const stationIdSchema = z.enum(ALLOWED_STATION_IDS);
 
 /** Strict 4-character ICAO/NWS station ID (e.g., KMSP, KORD, PANC). */
 export const icaoStationSchema = z.string().regex(/^[A-Z0-9]{4}$/);
 
 /** Strict 3-letter NWS WFO / CWA office code format (e.g., MPX, LOT, BOU). */
-export const nwsOfficeSchema = z.string().regex(/^[A-Z]{3}$/);
+const nwsOfficeSchema = z.string().regex(/^[A-Z]{3}$/);
 
 /** Official NWS Weather Forecast Office (WFO) identifiers across US & territories. */
 const ALLOWED_NWS_OFFICES = new Set<string>([
@@ -215,7 +217,39 @@ export const nwsOfficeAllowlistSchema = nwsOfficeSchema.refine(
   { message: "Unknown NWS office identifier." }
 );
 
-/** Safe IANA timezone identifier (e.g., America/Chicago, Pacific/Honolulu). */
+function isValidIanaTimezone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Safe, verified IANA timezone identifier (e.g., America/Chicago, Pacific/Honolulu). */
 export const timezoneSchema = z
   .string()
-  .regex(/^[A-Za-z_]+\/[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)?$/);
+  .regex(/^[A-Za-z_]+\/[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)?$/)
+  .refine(isValidIanaTimezone, { message: "Invalid timezone identifier." });
+
+const metroStationSchema: z.ZodType<MetroStation> = z.object({
+  id: icaoStationSchema,
+  name: z.string().min(1).max(120),
+  role: z.enum(["primary", "reliever"]),
+  lat: z.number().finite().min(18).max(72),
+  lon: z.number().finite().min(-179).max(-64),
+});
+
+export const locationConfigSchema: z.ZodType<LocationConfig> = z.object({
+  id: z.string().min(1).max(120),
+  name: z.string().min(1).max(120),
+  state: z.string().min(1).max(60),
+  lat: z.number().finite().min(18).max(72),
+  lon: z.number().finite().min(-179).max(-64),
+  timezone: timezoneSchema,
+  nwsOffice: nwsOfficeAllowlistSchema,
+  nwsGridX: z.number().int().min(0),
+  nwsGridY: z.number().int().min(0),
+  nexradSite: z.string().min(3).max(8),
+  stations: z.array(metroStationSchema).max(4),
+});

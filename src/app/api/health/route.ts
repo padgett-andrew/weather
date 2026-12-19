@@ -1,7 +1,5 @@
 import { MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
 
-export const dynamic = "force-dynamic";
-
 export async function GET() {
   return Response.json(
     {

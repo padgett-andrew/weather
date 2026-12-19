@@ -1,8 +1,8 @@
+import { type ResolvedTheme, useTheme } from "@apadgett/design/solid";
 import { SANCTUARY_TOKENS } from "@apadgett/design/tokens";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { createEffect } from "solid-js";
-import { type ResolvedTheme, useTheme } from "@/components/ui/ThemeProvider";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { ActiveAlert, LocalStormReport, NexradFrame } from "@/lib/types/weather";
 import {
@@ -11,6 +11,12 @@ import {
   formatLsrType,
   formatSpcCategory,
 } from "@/services/domain/convective-format";
+
+function textTooltip(text: string): HTMLElement {
+  const span = document.createElement("span");
+  span.textContent = text;
+  return span;
+}
 
 function basemapUrlForTheme(theme: ResolvedTheme): string {
   return `/api/tiles/basemap/{z}/{x}/{y}?r={r}&style=${theme}&v=2`;
@@ -32,7 +38,7 @@ function buildStationMarkersLayer(location: LocationConfig, resolved: ResolvedTh
       fillOpacity: 0.9,
       weight: 1.5,
     })
-      .bindTooltip(`${location.name}, ${location.state}`, { direction: "top" })
+      .bindTooltip(textTooltip(`${location.name}, ${location.state}`), { direction: "top" })
       .addTo(group);
     return group;
   }
@@ -50,7 +56,7 @@ function buildStationMarkersLayer(location: LocationConfig, resolved: ResolvedTh
       fillOpacity: 0.9,
       weight: 1.5,
     })
-      .bindTooltip(stationTooltip, { direction: "top" })
+      .bindTooltip(textTooltip(stationTooltip), { direction: "top" })
       .addTo(group);
   }
   return group;
@@ -81,7 +87,7 @@ function buildSpcGeoJsonLayer(geo: unknown, resolved: ResolvedTheme): L.GeoJSON 
         const label2 = typeof p.LABEL2 === "string" ? p.LABEL2 : null;
         const formatted = formatSpcCategory(label) ?? formatSpcCategory(label2);
         if (formatted) {
-          lyr.bindTooltip(`Storm Outlook: ${formatted}`);
+          lyr.bindTooltip(textTooltip(`Storm Outlook: ${formatted}`));
         }
       },
     });
@@ -105,7 +111,7 @@ function buildAlertsLayer(alerts: readonly ActiveAlert[], resolved: ResolvedThem
           fillOpacity: 0.16,
         },
       })
-        .bindTooltip(alert.event)
+        .bindTooltip(textTooltip(alert.event))
         .addTo(group);
     } catch {
       // Ignore non-polygon alerts
@@ -130,7 +136,9 @@ function buildLsrLayer(
       weight: 1.5,
     })
       .bindTooltip(
-        `${formatLsrType(r.type)}${r.magnitude ? ` (${formatLsrMagnitude(r.magnitude)})` : ""} · ${formatLsrLocation(r.location)}`
+        textTooltip(
+          `${formatLsrType(r.type)}${r.magnitude ? ` (${formatLsrMagnitude(r.magnitude)})` : ""} · ${formatLsrLocation(r.location)}`
+        )
       )
       .addTo(group);
   }

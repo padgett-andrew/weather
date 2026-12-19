@@ -13,10 +13,37 @@ import { GET as getModels } from "@/app/api/weather/models/route";
 import { GET as getObservations } from "@/app/api/weather/observations/route";
 import { attachRequestWaitUntil, getRequestWaitUntil } from "@/services/application/server-cache";
 
+const HTML_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://mesonet.agron.iastate.edu",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "object-src 'none'",
+].join("; ");
+
+const PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(self)";
+
+export function applySecurityHeaders(headers: Headers, isHtml: boolean): void {
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "same-origin");
+  headers.set("Permissions-Policy", PERMISSIONS_POLICY);
+  if (isHtml) {
+    headers.set("Content-Security-Policy", HTML_CSP);
+    if (!headers.get("Cache-Control")?.includes("no-store")) {
+      headers.set("Cache-Control", "public, max-age=0, must-revalidate");
+    }
+  }
+}
+
 export function createWeatherApiApp() {
   const app = new Hono();
 
-  // Baseline security headers & Workers waitUntil propagation
+  // Baseline security headers, CSP on HTML, & Workers waitUntil propagation
   app.use("*", async (c, next) => {
     if (!getRequestWaitUntil(c.req.raw)) {
       try {
@@ -29,12 +56,10 @@ export function createWeatherApiApp() {
       }
     }
     await next();
-    c.header("X-Content-Type-Options", "nosniff");
-    c.header("X-Frame-Options", "DENY");
-    c.header("Referrer-Policy", "same-origin");
-    if (c.req.path === "/") {
-      c.header("Cache-Control", "public, max-age=0, must-revalidate");
-    }
+    const contentType = c.res.headers.get("Content-Type")?.toLowerCase() ?? "";
+    const isHtml =
+      contentType.includes("text/html") || c.req.path === "/" || c.req.path === "/index.html";
+    applySecurityHeaders(c.res.headers, isHtml);
   });
 
   app.get("/api/health", () => getHealth());
@@ -57,6 +82,20 @@ export function createWeatherApiApp() {
   app.post("/api/weather/interpret", (c) => postInterpret(c.req.raw));
   app.get("/api/weather/models", (c) => getModels(c.req.raw));
   app.get("/api/weather/observations", (c) => getObservations(c.req.raw));
+
+  app.all("/api/*", (c) => c.json({ error: "Not found" }, 404, { "Cache-Control": "no-store" }));
+
+  app.notFound((c) => {
+    const res = c.json({ error: "Not found" }, 404, { "Cache-Control": "no-store" });
+    applySecurityHeaders(res.headers, false);
+    return res;
+  });
+
+  app.onError((_err, c) => {
+    const res = c.json({ error: "Internal server error" }, 500, { "Cache-Control": "no-store" });
+    applySecurityHeaders(res.headers, false);
+    return res;
+  });
 
   return app;
 }
