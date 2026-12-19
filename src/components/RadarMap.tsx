@@ -18,6 +18,7 @@ interface RadarMapProps {
   readonly location: LocationConfig;
   readonly convective: ConvectiveApiResponse | null;
   readonly alerts: readonly ActiveAlert[];
+  readonly visible?: boolean;
 }
 
 export function RadarMap(props: RadarMapProps) {

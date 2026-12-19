@@ -1,14 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { sortAlertsBySeverity } from "@/components/AlertBanner";
 import { type LocationConfig, MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
+import { formatRelativeAge } from "@/lib/dashboard-cache";
 import {
   createDashboardLoader,
   type DashboardFetcher,
   type DashboardLoadTargets,
 } from "@/lib/dashboard-loader";
+import { classifyDegradation } from "@/lib/degradation";
 import type * as Api from "@/lib/types/dashboard";
 import type { WindowAgreementSummary } from "@/lib/types/weather";
+import { buildWeatherUrl, parseWeatherUrlParams } from "@/lib/url-state";
 import { buildPercentileBand } from "@/services/domain/ensemble-stats";
 
 const ISO = "2026-12-17T12:00:00Z";
@@ -81,6 +85,7 @@ function createDeferred<T>() {
 
 function createMockDashboardState() {
   const state = {
+    alerts: null as Api.AlertsApiResponse | null,
     observations: null as Api.ObservationsApiResponse | null,
     forecast: null as Api.ForecastApiResponse | null,
     ensemble: null as Api.EnsembleApiResponse | null,
@@ -91,8 +96,13 @@ function createMockDashboardState() {
     clientErrors: [] as string[],
     failedAreas: [] as string[],
     loading: false,
+    refreshing: false,
+    lastUpdatedAt: null as number | null,
   };
   const targets: DashboardLoadTargets = {
+    setAlerts: (v) => {
+      state.alerts = v;
+    },
     setObservations: (v) => {
       state.observations = v;
     },
@@ -123,6 +133,12 @@ function createMockDashboardState() {
     setLoading: (v) => {
       state.loading = v;
     },
+    setRefreshing: (v) => {
+      state.refreshing = v;
+    },
+    setLastUpdatedAt: (v) => {
+      state.lastUpdatedAt = v;
+    },
   };
   return { state, targets };
 }
@@ -146,6 +162,12 @@ function makeCityPayloads(loc: LocationConfig, stationId: string) {
     maxGustMph: null,
   };
   return {
+    alerts: {
+      location: `${loc.name}, ${loc.state}`,
+      alerts: [],
+      degradedSources: [],
+      fetchedAt: ISO,
+    } satisfies Api.AlertsApiResponse,
     observations: {
       location: `${loc.name}, ${loc.state}`,
       observations: [],
@@ -223,6 +245,7 @@ function makeCityPayloads(loc: LocationConfig, stationId: string) {
 }
 
 function pickEndpoint<T>(url: string, src: ReturnType<typeof makeCityPayloads>): T {
+  if (url.includes("/alerts?")) return src.alerts as T;
   if (url.includes("/observations?")) return src.observations as T;
   if (url.includes("/forecast?")) return src.forecast as T;
   if (url.includes("/ensemble?")) return src.ensemble as T;
@@ -232,7 +255,7 @@ function pickEndpoint<T>(url: string, src: ReturnType<typeof makeCityPayloads>):
   return src.climate as T;
 }
 
-describe("dashboard loader location switches & race guards", () => {
+describe("dashboard loader progressive settling, refresh preservation & race guards", () => {
   it("clears prior city on partial failure and prevents out-of-order city switch overwrites", async () => {
     const mplsData = makeCityPayloads(MINNEAPOLIS_LOCATION, "MSPthr");
     const denverData = makeCityPayloads(DENVER, "KDEN");
@@ -248,14 +271,16 @@ describe("dashboard loader location switches & race guards", () => {
       return pickEndpoint<T>(url, isMpls ? mplsData : denverData);
     };
     const loader = createDashboardLoader(targets, partialFetcher);
-    expect(await loader.loadAll(MINNEAPOLIS_LOCATION)).toBe(true);
+    expect(
+      await loader.loadAll(MINNEAPOLIS_LOCATION, { eagerDeferred: true, useCache: false })
+    ).toBe(true);
     expect([state.afd?.afd?.issuingOffice, state.climate?.climate.stationId]).toEqual([
       "MPX",
       "MSPthr",
     ]);
 
     failDenver = true;
-    expect(await loader.loadAll(DENVER)).toBe(true);
+    expect(await loader.loadAll(DENVER, { eagerDeferred: true, useCache: false })).toBe(true);
     expect([state.observations?.location, state.afd, state.climate, state.loading]).toEqual([
       "Denver, CO",
       null,
@@ -273,8 +298,8 @@ describe("dashboard loader location switches & race guards", () => {
       await (isDen ? g1Den.promise : g1Sea.promise);
       return pickEndpoint<T>(url, isDen ? denverData : seattleData);
     });
-    const p1Den = l1.loadAll(DENVER);
-    const p1Sea = l1.loadAll(SEATTLE);
+    const p1Den = l1.loadAll(DENVER, { eagerDeferred: true, useCache: false });
+    const p1Sea = l1.loadAll(SEATTLE, { eagerDeferred: true, useCache: false });
     g1Den.resolve();
     expect(await p1Den).toBe(false);
     expect([r1.state.loading, r1.state.observations, r1.state.afd]).toEqual([true, null, null]);
@@ -295,8 +320,8 @@ describe("dashboard loader location switches & race guards", () => {
       await (isDen ? g2Den.promise : g2Sea.promise);
       return pickEndpoint<T>(url, isDen ? denverData : seattleData);
     });
-    const p2Den = l2.loadAll(DENVER);
-    const p2Sea = l2.loadAll(SEATTLE);
+    const p2Den = l2.loadAll(DENVER, { eagerDeferred: true, useCache: false });
+    const p2Sea = l2.loadAll(SEATTLE, { eagerDeferred: true, useCache: false });
     g2Sea.resolve();
     expect(await p2Sea).toBe(true);
     g2Den.resolve();
@@ -313,8 +338,221 @@ describe("dashboard loader location switches & race guards", () => {
     );
     expect(dcSrc).toContain('import { createDashboardLoader } from "@/lib/dashboard-loader";');
     expect(dcSrc).toContain("const dashboardLoader = createDashboardLoader({");
-    expect(dcSrc).toMatch(
-      /createEffect\(\s*\(\) => activeLocation\(\),\s*\(loc\) => \{\s*void dashboardLoader\.loadAll\(loc\);/
-    );
+    expect(dcSrc).toMatch(/void dashboardLoader\.loadAll\(loc/);
+  });
+
+  it("settles fast endpoints independently, keeps live data onscreen on refresh, and defers secondary tabs", async () => {
+    const mplsData = makeCityPayloads(MINNEAPOLIS_LOCATION, "KMSP");
+    const { state, targets } = createMockDashboardState();
+    const slowModels = createDeferred<void>();
+    const requestedUrls: string[] = [];
+
+    const loader = createDashboardLoader(targets, async <T>(url: string) => {
+      requestedUrls.push(url);
+      if (url.includes("/models?") || url.includes("/ensemble?")) {
+        await slowModels.promise;
+      }
+      return pickEndpoint<T>(url, mplsData);
+    });
+
+    const initialLoad = loader.loadAll(MINNEAPOLIS_LOCATION, {
+      activeTab: "today",
+      useCache: false,
+    });
+
+    // Wait a couple microtasks so fast observations/forecast/alerts settle before slow models
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(state.observations?.location).toBe("Minneapolis, MN");
+    expect(state.forecast?.sourceModel).toBe("NBM");
+    expect(state.loading).toBe(false);
+    expect(state.refreshing).toBe(true);
+    // Secondary tabs (convective, afd, climate) are deferred on initial Today load
+    expect(requestedUrls.some((u) => u.includes("/convective?"))).toBe(false);
+    expect(requestedUrls.some((u) => u.includes("/afd?"))).toBe(false);
+
+    // Switching to Radar triggers convective immediately without waiting for idle
+    loader.ensureTabLoaded("radar");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(requestedUrls.some((u) => u.includes("/convective?"))).toBe(true);
+    expect(state.convective?.spcDay1Category).toBe("NONE");
+
+    slowModels.resolve();
+    expect(await initialLoad).toBe(true);
+    expect(state.refreshing).toBe(false);
+
+    // Refreshing the same location keeps live data onscreen (no skeleton wipe)
+    const refreshGate = createDeferred<void>();
+    const refreshLoader = createDashboardLoader(targets, async <T>(url: string) => {
+      await refreshGate.promise;
+      return pickEndpoint<T>(url, mplsData);
+    });
+    // Prime city id cleanly then test preserveData refresh
+    refreshGate.resolve();
+    await refreshLoader.loadAll(MINNEAPOLIS_LOCATION, { eagerDeferred: true, useCache: false });
+
+    const holdRefresh = createDeferred<void>();
+    const holdingLoader = createDashboardLoader(targets, async <T>(url: string) => {
+      if (state.observations) await holdRefresh.promise;
+      return pickEndpoint<T>(url, mplsData);
+    });
+    const pPrime = holdingLoader.loadAll(MINNEAPOLIS_LOCATION, {
+      preserveData: true,
+      useCache: false,
+    });
+    // Because state.observations already exists and we load same city after priming:
+    holdRefresh.resolve();
+    await pPrime;
+
+    const holdSecond = createDeferred<void>();
+    let blockNext = false;
+    const preserveState = createMockDashboardState();
+    const preserveLoader = createDashboardLoader(preserveState.targets, async <T>(url: string) => {
+      if (blockNext) await holdSecond.promise;
+      return pickEndpoint<T>(url, mplsData);
+    });
+    await preserveLoader.loadAll(MINNEAPOLIS_LOCATION, { eagerDeferred: true, useCache: false });
+    expect(preserveState.state.observations?.location).toBe("Minneapolis, MN");
+
+    blockNext = true;
+    const pRefresh = preserveLoader.loadAll(MINNEAPOLIS_LOCATION, {
+      preserveData: true,
+      useCache: false,
+    });
+    // Immediately after starting refresh, live data remains onscreen and loading stays false!
+    expect(preserveState.state.observations?.location).toBe("Minneapolis, MN");
+    expect(preserveState.state.forecast?.sourceModel).toBe("NBM");
+    expect(preserveState.state.loading).toBe(false);
+    expect(preserveState.state.refreshing).toBe(true);
+    holdSecond.resolve();
+    await pRefresh;
+    expect(preserveState.state.refreshing).toBe(false);
+    loader.abort();
+    preserveLoader.abort();
+  });
+
+  it("distinguishes minor partial degradation from primary outage and parses shareable URL state", () => {
+    const minorOnly = classifyDegradation([], {
+      alerts: null,
+      observations: {
+        location: "Minneapolis, MN",
+        observations: [
+          {
+            stationId: "KMSP",
+            stationName: "MSP",
+            role: "primary",
+            observedAt: ISO,
+            tempF: 32,
+            dewpointF: 20,
+            windMph: 8,
+            windGustMph: null,
+            windDirDeg: 300,
+            pressureHpa: 1015,
+            visibilityMi: 10,
+            textDescription: "Clear",
+            status: "ok",
+          },
+          {
+            stationId: "KFCM",
+            stationName: "Flying Cloud",
+            role: "reliever",
+            observedAt: null,
+            tempF: null,
+            dewpointF: null,
+            windMph: null,
+            windGustMph: null,
+            windDirDeg: null,
+            pressureHpa: null,
+            visibilityMi: null,
+            textDescription: null,
+            status: "degraded",
+          },
+        ],
+        spread: {
+          primaryStationId: "KMSP",
+          tempMinF: 32,
+          tempMaxF: 32,
+          tempSpreadF: 0,
+          maxGustMph: null,
+          reportingStations: 1,
+          totalStations: 2,
+        },
+        alerts: [],
+        degradedSources: ["NWS KFCM (HTTP 503)"],
+        fetchedAt: ISO,
+      },
+      forecast: null,
+      ensemble: null,
+      models: null,
+      convective: null,
+      afd: null,
+      climate: null,
+    });
+    expect(minorOnly.primaryOutages).toEqual([]);
+    expect(minorOnly.minorNotes).toEqual(["1 nearby station offline"]);
+
+    expect(parseWeatherUrlParams("?lat=39.7392&lon=-104.9903&tab=radar")).toEqual({
+      lat: 39.7392,
+      lon: -104.9903,
+      tab: "radar",
+    });
+    expect(parseWeatherUrlParams("?lat=999&lon=0&tab=bogus")).toEqual({
+      lat: null,
+      lon: null,
+      tab: null,
+    });
+    expect(buildWeatherUrl("/", DENVER, "models")).toBe("/?lat=39.7392&lon=-104.9903&tab=models");
+
+    const nowMs = Date.parse("2026-12-17T12:30:00Z");
+    expect(formatRelativeAge(nowMs - 20_000, nowMs)).toBe("just now");
+    expect(formatRelativeAge(nowMs - 15 * 60_000, nowMs)).toBe("15m ago");
+    expect(formatRelativeAge(nowMs - 3 * 3_600_000, nowMs)).toBe("3h ago");
+
+    const sorted = sortAlertsBySeverity([
+      {
+        id: "1",
+        event: "Wind Advisory",
+        severity: "Minor",
+        headline: null,
+        description: null,
+        instruction: null,
+        onset: null,
+        expires: null,
+        senderName: null,
+        geometry: null,
+      },
+      {
+        id: "2",
+        event: "Severe Thunderstorm Warning",
+        severity: "Severe",
+        headline: null,
+        description: null,
+        instruction: null,
+        onset: null,
+        expires: null,
+        senderName: null,
+        geometry: null,
+      },
+      {
+        id: "3",
+        event: "Tornado Warning",
+        severity: "Extreme",
+        headline: null,
+        description: null,
+        instruction: null,
+        onset: null,
+        expires: null,
+        senderName: null,
+        geometry: null,
+      },
+    ]);
+    expect(sorted.map((a) => a.event)).toEqual([
+      "Tornado Warning",
+      "Severe Thunderstorm Warning",
+      "Wind Advisory",
+    ]);
   });
 });
