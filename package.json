@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:doppler": "CLOUDFLARE_INCLUDE_PROCESS_ENV=true doppler run -- npm run dev",
     "build": "vite build",
     "build:node": "esbuild src/server/node.ts --bundle --platform=node --target=node24 --format=esm --tsconfig=tsconfig.node.json --outfile=dist/server/node.mjs",
     "start": "tsx src/server/node.ts",
@@ -59,5 +60,8 @@
     "vite": "^8.3.8",
     "vitest": "^5.1.1",
     "wrangler": "^4.174.0"
+  },
+  "knip": {
+    "ignoreBinaries": ["doppler"]
   }
 }
