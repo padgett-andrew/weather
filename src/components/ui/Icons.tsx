@@ -132,6 +132,13 @@ export const CloudSun = makeIcon([
   ["path", { d: "M15.947 12.65a4 4 0 0 0-5.925-4.128" }],
   ["path", { d: "M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z" }],
 ]);
+export const Crosshair = makeIcon([
+  ["circle", { cx: "12", cy: "12", r: "10" }],
+  ["line", { x1: "22", x2: "18", y1: "12", y2: "12" }],
+  ["line", { x1: "6", x2: "2", y1: "12", y2: "12" }],
+  ["line", { x1: "12", x2: "12", y1: "6", y2: "2" }],
+  ["line", { x1: "12", x2: "12", y1: "22", y2: "18" }],
+]);
 export const Droplets = makeIcon([
   [
     "path",
