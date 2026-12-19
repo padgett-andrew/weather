@@ -49,6 +49,8 @@ jobs:
       smoke-url: https://weather.apadgett.com/api/health
       smoke-expected-json-field: status
       smoke-expected-json-values: ok
+      doppler-exclude-keys: PORT,TZ
       timeout-minutes: 15
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
