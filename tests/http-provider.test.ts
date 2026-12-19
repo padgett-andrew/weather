@@ -56,8 +56,8 @@ describe("providers/http helpers", () => {
     });
   });
 
-  it("throws ProviderError on network failure and invalid JSON payloads", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("ECONNRESET"));
+  it("throws ProviderError on persistent network failure and invalid JSON payloads", async () => {
+    const netSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("ECONNRESET"));
 
     await expect(fetchJson("open-meteo", "https://api.open-meteo.com/fail")).rejects.toSatisfy(
       (err: unknown) =>
@@ -66,6 +66,8 @@ describe("providers/http helpers", () => {
         err.status === undefined &&
         err.message.includes("ECONNRESET")
     );
+    expect(netSpy).toHaveBeenCalledTimes(2);
+    netSpy.mockRestore();
 
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("not-json", { status: 200 }));
 
@@ -79,8 +81,8 @@ describe("providers/http helpers", () => {
     });
   });
 
-  it("retries once on transient 429/503 responses and succeeds when upstream recovers", async () => {
-    const fetchSpy = vi
+  it("retries once on transient 429/503 or network/timeout errors and succeeds when upstream recovers", async () => {
+    const statusSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response("Rate limited", { status: 429 }))
       .mockResolvedValueOnce(
@@ -92,6 +94,26 @@ describe("providers/http helpers", () => {
 
     const data = await fetchJson<{ recovered: boolean }>("nws", "https://api.weather.gov/retry");
     expect(data).toEqual({ recovered: true });
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(statusSpy).toHaveBeenCalledTimes(2);
+    statusSpy.mockRestore();
+
+    const timeoutSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(
+        new DOMException("The operation was aborted due to timeout", "TimeoutError")
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ recoveredFromTimeout: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+
+    const recovered = await fetchJson<{ recoveredFromTimeout: boolean }>(
+      "open-meteo",
+      "https://api.open-meteo.com/timeout-retry"
+    );
+    expect(recovered).toEqual({ recoveredFromTimeout: true });
+    expect(timeoutSpy).toHaveBeenCalledTimes(2);
   });
 });

@@ -359,7 +359,8 @@ Rules:
 - If a field says "unavailable" or a source is listed under DEGRADED_SOURCES, acknowledge the gap briefly rather than guessing.
 - Translate meteorological jargon into practical human meaning: explain WHY the forecast looks the way it does (e.g., separate % ensemble agreement from conditional intensity, explain rain/snow line sensitivity via 850 hPa temp & SLR, highlight model disagreements between HRRR/NBM/GFS/ECMWF/ICON, and connect with the local NWS office's AFD forecaster reasoning).
 - If [DAILY CLIMATOLOGY & RECORDS] shows a RECORD CALLOUT (near, tied, or broken daily record high/low) or a major temperature departure from normal (±15°F+), prominently mention it in the bottom line!
-- Be concise, direct, and avoid consumer-app fluff. Use US units (°F, inches, mph), optionally noting °C alongside °F for 850 hPa aloft.`;
+- Be concise, direct, and avoid consumer-app fluff. Use US units (°F, inches, mph), optionally noting °C alongside °F for 850 hPa aloft.
+- Respond in plain text only. Never use Markdown formatting such as **bold**, *italics*, # headings, bullet lists, or backticks.`;
 
 export function buildBriefingPrompt(snapshotText: string): string {
   return `Analyze the following live meteorological snapshot (for the city listed on its LOCATION line) and return a JSON object with EXACTLY these keys:

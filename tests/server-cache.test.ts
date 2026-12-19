@@ -388,4 +388,37 @@ describe("ServerCache", () => {
     );
     expect(afterSwr).toEqual({ value: { msg: "refreshed-v2", ok: true }, cacheStatus: "HIT" });
   });
+
+  it("supports resolveTtl short-TTL degraded caching and non-mutating peek()", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T12:00:00Z"));
+    const cache = new ServerCache<{ degraded: boolean; v: number }>({ bypassInTest: false });
+    let calls = 0;
+
+    expect(await cache.peek("obs:msp")).toBeNull();
+
+    const first = await cache.getOrFetch(
+      "obs:msp",
+      {
+        ttlMs: 180_000,
+        resolveTtl: (val) =>
+          val.degraded ? { ttlMs: 45_000, swrMs: 15_000 } : { ttlMs: 180_000, swrMs: 300_000 },
+      },
+      async () => ({ degraded: true, v: ++calls })
+    );
+    expect(first).toEqual({ value: { degraded: true, v: 1 }, cacheStatus: "MISS" });
+    expect(await cache.peek("obs:msp")).toEqual({
+      value: { degraded: true, v: 1 },
+      cacheStatus: "HIT",
+    });
+
+    vi.advanceTimersByTime(50_000);
+    expect(await cache.peek("obs:msp")).toEqual({
+      value: { degraded: true, v: 1 },
+      cacheStatus: "STALE",
+    });
+
+    vi.advanceTimersByTime(20_000);
+    expect(await cache.peek("obs:msp")).toBeNull();
+  });
 });

@@ -1,22 +1,13 @@
 import type { LocationConfig, MetroStation } from "@/lib/config/locations";
 import type {
-  AfdApiResponse,
-  ClimateApiResponse,
-  ConvectiveApiResponse,
+  AlertsApiResponse,
   EnsembleApiResponse,
   ForecastApiResponse,
   ModelsApiResponse,
   ObservationsApiResponse,
 } from "@/lib/types/dashboard";
 import type { ActiveAlert, StationObservation } from "@/lib/types/weather";
-import { fetchDailyClimateForLocation, getLocalDateForTimezone } from "@/providers/acis/client";
-import {
-  fetchIemConvectiveContext,
-  fetchNationwideLsrGeoJson,
-  fetchSpcDay1GeoJson,
-  type NationwideConvectiveFeeds,
-} from "@/providers/iem/client";
-import { fetchActiveAlerts, fetchLatestAfd, fetchMetroObservations } from "@/providers/nws/client";
+import { fetchActiveAlerts, fetchMetroObservations } from "@/providers/nws/client";
 import { fetchOpenMeteoEnsembles } from "@/providers/open-meteo/ensemble";
 import { fetchOpenMeteoForecast } from "@/providers/open-meteo/forecast";
 import { fetchOpenMeteoModels } from "@/providers/open-meteo/models";
@@ -28,7 +19,12 @@ import {
 import { summarizeMetroSpread } from "@/services/domain/metro-spread";
 import { findCurrentHourIndex } from "@/services/domain/time-window";
 import { analyzeWinterReality } from "@/services/domain/winter-metrics";
-import { type GetOrFetchResult, type WaitUntilFn, withJsonRouteCache } from "./server-cache";
+import {
+  type CacheTtlSpec,
+  type GetOrFetchResult,
+  type WaitUntilFn,
+  withJsonRouteCache,
+} from "./server-cache";
 
 export interface WeatherCoordsTarget {
   readonly lat: number;
@@ -36,41 +32,94 @@ export interface WeatherCoordsTarget {
   readonly timezone: string;
 }
 
+const DEGRADED_TTL_SPEC: CacheTtlSpec = { ttlMs: 45_000, swrMs: 60_000 };
+export const DEGRADED_CACHE_CONTROL = "public, max-age=45, s-maxage=45, stale-while-revalidate=60";
+
 /**
- * Returns `no-store` whenever a response contains degraded partial-failure
- * sources so edge CDNs and browsers never cache incomplete data for hours.
+ * Returns a short 45s TTL for partial degradations (preventing cache-bypass storms
+ * when a single secondary station or model flakes), or `no-store` only on total outage.
  */
 export function weatherCacheControl(
   degradedSources: readonly string[],
-  healthyCacheControl: string
+  healthyCacheControl: string,
+  hasUsableData = true
 ): string {
-  return degradedSources.length > 0 ? "no-store" : healthyCacheControl;
+  if (degradedSources.length === 0) return healthyCacheControl;
+  return hasUsableData ? DEGRADED_CACHE_CONTROL : "no-store";
+}
+
+export function degradedAwareTtl(
+  degradedSources: readonly string[],
+  healthy: CacheTtlSpec,
+  hasUsableData: boolean
+): CacheTtlSpec | null {
+  if (degradedSources.length === 0) return healthy;
+  return hasUsableData ? DEGRADED_TTL_SPEC : null;
+}
+
+export function loadCachedAlerts(
+  loc: Pick<LocationConfig, "lat" | "lon">,
+  waitUntil?: WaitUntilFn
+): Promise<GetOrFetchResult<AlertsApiResponse>> {
+  const cacheKey = `alerts:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
+  return withJsonRouteCache(
+    cacheKey,
+    {
+      ttlMs: 45_000,
+      swrMs: 60_000,
+      resolveTtl: (v) => (v.degradedSources.length === 0 ? { ttlMs: 45_000, swrMs: 60_000 } : null),
+      waitUntil,
+    },
+    async () => {
+      const fetchedAt = new Date().toISOString();
+      try {
+        const alerts = await fetchActiveAlerts(loc.lat, loc.lon);
+        return {
+          location: `${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`,
+          alerts,
+          degradedSources: [],
+          fetchedAt,
+        };
+      } catch (err) {
+        return {
+          location: `${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`,
+          alerts: [],
+          degradedSources: [
+            `NWS Active Alerts (${err instanceof Error ? err.message : "unavailable"})`,
+          ],
+          fetchedAt,
+        };
+      }
+    }
+  );
 }
 
 async function fetchObservationsPayload(
   lat: number,
   lon: number,
   stations: readonly MetroStation[],
-  primaryStationId: string
+  primaryStationId: string,
+  includeAlerts: boolean,
+  waitUntil?: WaitUntilFn
 ): Promise<ObservationsApiResponse> {
   const fetchedAt = new Date().toISOString();
   const degradedSources: string[] = [];
   let observations: StationObservation[] = [];
   let alerts: ActiveAlert[] = [];
 
+  const alertsPromise = includeAlerts ? loadCachedAlerts({ lat, lon }, waitUntil) : null;
+
   if (stations.length === 0) {
     degradedSources.push("NWS Observation Stations (unavailable)");
-    try {
-      alerts = await fetchActiveAlerts(lat, lon);
-    } catch (err) {
-      degradedSources.push(
-        `NWS Active Alerts (${err instanceof Error ? err.message : "unavailable"})`
-      );
+    if (alertsPromise) {
+      const { value: alertData } = await alertsPromise;
+      alerts = [...alertData.alerts];
+      degradedSources.push(...alertData.degradedSources);
     }
   } else {
     const [obsRes, alertsRes] = await Promise.allSettled([
       fetchMetroObservations(stations),
-      fetchActiveAlerts(lat, lon),
+      alertsPromise ?? Promise.resolve(null),
     ]);
     if (obsRes.status === "fulfilled") {
       observations = obsRes.value.observations;
@@ -78,9 +127,10 @@ async function fetchObservationsPayload(
     } else {
       degradedSources.push("NWS Metro Observations (unavailable)");
     }
-    if (alertsRes.status === "fulfilled") {
-      alerts = alertsRes.value;
-    } else {
+    if (alertsRes.status === "fulfilled" && alertsRes.value) {
+      alerts = [...alertsRes.value.value.alerts];
+      degradedSources.push(...alertsRes.value.value.degradedSources);
+    } else if (alertsRes.status === "rejected") {
       degradedSources.push(
         `NWS Active Alerts (${alertsRes.reason instanceof Error ? alertsRes.reason.message : "unavailable"})`
       );
@@ -100,21 +150,35 @@ async function fetchObservationsPayload(
 export function loadCachedObservations(
   loc: Pick<LocationConfig, "lat" | "lon" | "stations">,
   customStations: boolean,
-  waitUntil?: WaitUntilFn
+  waitUntil?: WaitUntilFn,
+  includeAlerts = true
 ): Promise<GetOrFetchResult<ObservationsApiResponse>> {
   const primaryStationId = loc.stations[0]?.id ?? "";
   const stationKey = loc.stations.length > 0 ? loc.stations.map((s) => s.id).join(",") : "none";
-  const cacheKey = `obs:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${customStations ? "custom" : "default"}:${stationKey}`;
+  const cacheKey = `obs:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${customStations ? "custom" : "default"}:${includeAlerts ? "alerts" : "no-alerts"}:${stationKey}`;
 
   return withJsonRouteCache(
     cacheKey,
     {
       ttlMs: 180_000,
       swrMs: 300_000,
-      shouldCache: (v) => v.degradedSources.length === 0,
+      resolveTtl: (v) =>
+        degradedAwareTtl(
+          v.degradedSources,
+          { ttlMs: 180_000, swrMs: 300_000 },
+          v.spread.reportingStations > 0 || v.alerts.length > 0
+        ),
       waitUntil,
     },
-    () => fetchObservationsPayload(loc.lat, loc.lon, loc.stations, primaryStationId)
+    () =>
+      fetchObservationsPayload(
+        loc.lat,
+        loc.lon,
+        loc.stations,
+        primaryStationId,
+        includeAlerts,
+        waitUntil
+      )
   );
 }
 
@@ -129,7 +193,12 @@ export function loadCachedForecast(
     {
       ttlMs: 900_000,
       swrMs: 1_800_000,
-      shouldCache: (v) => v.degradedSources.length === 0,
+      resolveTtl: (v) =>
+        degradedAwareTtl(
+          v.degradedSources,
+          { ttlMs: 900_000, swrMs: 1_800_000 },
+          v.daily.length > 0 || v.hourly.length > 0
+        ),
       waitUntil,
     },
     async () => {
@@ -158,7 +227,12 @@ export function loadCachedEnsemble(
     {
       ttlMs: 900_000,
       swrMs: 1_800_000,
-      shouldCache: (v) => v.degradedSources.length === 0,
+      resolveTtl: (v) =>
+        degradedAwareTtl(
+          v.degradedSources,
+          { ttlMs: 900_000, swrMs: 1_800_000 },
+          v.totalMembers > 0
+        ),
       waitUntil,
     },
     async () => {
@@ -198,7 +272,12 @@ export function loadCachedModels(
     {
       ttlMs: 900_000,
       swrMs: 1_800_000,
-      shouldCache: (v) => v.degradedSources.length === 0,
+      resolveTtl: (v) =>
+        degradedAwareTtl(
+          v.degradedSources,
+          { ttlMs: 900_000, swrMs: 1_800_000 },
+          v.models.some((m) => m.status === "ok")
+        ),
       waitUntil,
     },
     async () => {
@@ -228,109 +307,5 @@ export function loadCachedModels(
         fetchedAt: data.fetchedAt,
       };
     }
-  );
-}
-
-export async function loadCachedAfd(
-  office: string,
-  waitUntil?: WaitUntilFn
-): Promise<GetOrFetchResult<AfdApiResponse>> {
-  try {
-    return await withJsonRouteCache(
-      `afd:${office}`,
-      {
-        ttlMs: 900_000,
-        swrMs: 1_800_000,
-        shouldCache: (v) => v.afd !== null && v.degradedSources.length === 0,
-        waitUntil,
-      },
-      async () => ({
-        afd: await fetchLatestAfd(office),
-        degradedSources: [] as string[],
-        fetchedAt: new Date().toISOString(),
-      })
-    );
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "AFD unavailable";
-    return {
-      value: {
-        afd: null,
-        degradedSources: [`NWS ${office} AFD (${msg})`],
-        fetchedAt: new Date().toISOString(),
-      },
-      cacheStatus: "BYPASS",
-    };
-  }
-}
-
-function createCachedNationwideFeeds(waitUntil?: WaitUntilFn): NationwideConvectiveFeeds {
-  return {
-    getSpcDay1GeoJson: async () => {
-      const { value } = await withJsonRouteCache(
-        "convective:global:spc-day1-geojson",
-        { ttlMs: 300_000, swrMs: 600_000, waitUntil },
-        () => fetchSpcDay1GeoJson()
-      );
-      return value;
-    },
-    getNationwideLsrGeoJson: async () => {
-      const { value } = await withJsonRouteCache(
-        "convective:global:lsr-24h",
-        { ttlMs: 300_000, swrMs: 600_000, waitUntil },
-        () => fetchNationwideLsrGeoJson()
-      );
-      return value;
-    },
-  };
-}
-
-export function loadCachedConvective(
-  loc: Pick<LocationConfig, "lat" | "lon">,
-  waitUntil?: WaitUntilFn
-): Promise<GetOrFetchResult<ConvectiveApiResponse>> {
-  const cacheKey = `convective:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
-  const nationwideFeeds = createCachedNationwideFeeds(waitUntil);
-  return withJsonRouteCache(
-    cacheKey,
-    {
-      ttlMs: 300_000,
-      swrMs: 600_000,
-      shouldCache: (v) => v.degradedSources.length === 0,
-      waitUntil,
-    },
-    async () => ({
-      lat: loc.lat,
-      lon: loc.lon,
-      ...(await fetchIemConvectiveContext(loc.lat, loc.lon, nationwideFeeds)),
-    })
-  );
-}
-
-export async function loadCachedClimate(
-  loc: WeatherCoordsTarget & { readonly stationId?: string },
-  waitUntil?: WaitUntilFn
-): Promise<GetOrFetchResult<ClimateApiResponse> | null> {
-  let localIsoDate: string;
-  try {
-    localIsoDate = getLocalDateForTimezone(loc.timezone).isoDate;
-  } catch {
-    return null;
-  }
-  const cacheKey = `climate:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${loc.timezone}:${localIsoDate}:${loc.stationId ?? "auto"}`;
-  return withJsonRouteCache(
-    cacheKey,
-    {
-      ttlMs: 21_600_000,
-      swrMs: 43_200_000,
-      shouldCache: (v) => v.degradedSources.length === 0,
-      waitUntil,
-    },
-    () =>
-      fetchDailyClimateForLocation({
-        lat: loc.lat,
-        lon: loc.lon,
-        timezone: loc.timezone,
-        stationId: loc.stationId,
-      })
   );
 }

@@ -3,7 +3,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocationConfig, MetroStation } from "@/lib/config/locations";
 import type * as Api from "@/lib/types/dashboard";
-import { createWeatherApiApp } from "@/server/app";
+import { BASELINE_SECURITY_HEADERS, createWeatherApiApp, HTML_CSP } from "@/server/app";
 import { formatSpcCategory, hasSpcOutlookPolygons } from "@/services/domain/convective-format";
 import { shouldShowThermalProfile } from "@/services/domain/winter-metrics";
 
@@ -35,12 +35,10 @@ const DENVER: LocationConfig = {
   stations: [S1, S2],
 };
 
-const SEC_HEADERS = ["X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy"] as const;
-
 function expectBaselineSecurityHeaders(res: Response): void {
-  expect(SEC_HEADERS.map((k) => res.headers.get(k))).toEqual(["nosniff", "DENY", "same-origin"]);
-  expect(res.headers.get("Permissions-Policy")).toContain("camera=()");
-  expect(res.headers.get("Strict-Transport-Security")).toBeNull();
+  for (const [header, expected] of Object.entries(BASELINE_SECURITY_HEADERS)) {
+    expect(res.headers.get(header), `header ${header}`).toBe(expected);
+  }
 }
 
 function spcGeo(LABEL: string, poly = true) {
@@ -59,16 +57,38 @@ function spcGeo(LABEL: string, poly = true) {
   };
 }
 
+function parseCloudflareHeadersFile(content: string): Map<string, Map<string, string>> {
+  const sections = new Map<string, Map<string, string>>();
+  let current: Map<string, string> | null = null;
+  for (const rawLine of content.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (!rawLine.startsWith(" ") && !rawLine.startsWith("\t")) {
+      current = new Map<string, string>();
+      sections.set(trimmed, current);
+      continue;
+    }
+    if (!current || trimmed.startsWith("!")) continue;
+    const colon = trimmed.indexOf(":");
+    if (colon <= 0) continue;
+    current.set(trimmed.slice(0, colon).trim(), trimmed.slice(colon + 1).trim());
+  }
+  return sections;
+}
+
 describe("HTTP security headers, caching policy, and end-to-end API safety", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });
 
-  it("configures baseline security headers (without HSTS) and JSON 404 on API responses", async () => {
+  it("configures baseline security headers (with HSTS & COOP), JSON 404, and structured JSON error logs", async () => {
     const app = createWeatherApiApp();
-    const res = await app.request("/api/health");
+    app.get("/test-boom", () => {
+      throw new Error("Simulated boom");
+    });
 
+    const res = await app.request("/api/health");
     expect(res.status).toBe(200);
     expectBaselineSecurityHeaders(res);
 
@@ -78,9 +98,38 @@ describe("HTTP security headers, caching policy, and end-to-end API safety", () 
     expect(missing.headers.get("Content-Type")).toContain("application/json");
     expectBaselineSecurityHeaders(missing);
     expect(await missing.json()).toEqual({ error: "Not found" });
+
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const boom = await app.request("/test-boom");
+    expect(boom.status).toBe(500);
+    expectBaselineSecurityHeaders(boom);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    const logged = JSON.parse(String(errorSpy.mock.calls[0]?.[0])) as Record<string, unknown>;
+    expect(logged).toMatchObject({
+      level: "error",
+      event: "api_unhandled_error",
+      method: "GET",
+      path: "/test-boom",
+      message: "Simulated boom",
+    });
   });
 
-  it("sets Cache-Control must-revalidate and CSP on HTML routes and DOM textContent tooltips in Leaflet", async () => {
+  it("maintains exact security header, CSP, and Cache-Control parity between public/_headers and app.ts", async () => {
+    const headersPath = path.resolve(import.meta.dirname, "../..", "public/_headers");
+    expect(fs.existsSync(headersPath)).toBe(true);
+    const parsed = parseCloudflareHeadersFile(fs.readFileSync(headersPath, "utf8"));
+    const rootHeaders = parsed.get("/*");
+    expect(rootHeaders).toBeDefined();
+
+    for (const [name, expected] of Object.entries(BASELINE_SECURITY_HEADERS)) {
+      expect(rootHeaders?.get(name), `public/_headers /* ${name}`).toBe(expected);
+    }
+    expect(rootHeaders?.get("Content-Security-Policy")).toBe(HTML_CSP);
+    expect(rootHeaders?.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
+    expect(parsed.get("/assets/*")?.get("Cache-Control")).toBe(
+      "public, max-age=31536000, immutable"
+    );
+
     const app = createWeatherApiApp();
     app.get("/", (c) => c.html("<!doctype html><html></html>"));
     const res = await app.request("/");
@@ -88,8 +137,12 @@ describe("HTTP security headers, caching policy, and end-to-end API safety", () 
     expect(res.status).toBe(200);
     expectBaselineSecurityHeaders(res);
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=0, must-revalidate");
-    expect(res.headers.get("Content-Security-Policy")).toContain("script-src 'self'");
-    expect(res.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    const csp = res.headers.get("Content-Security-Policy") ?? "";
+    expect(csp).toBe(HTML_CSP);
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("form-action 'self'");
+    expect(csp).toContain("upgrade-insecure-requests");
 
     const radarSrc = fs.readFileSync(
       path.resolve(import.meta.dirname, "../..", "src/components/RadarMapInner.tsx"),

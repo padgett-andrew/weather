@@ -22,6 +22,13 @@ export interface ClimateApiResponse {
   readonly fetchedAt: string;
 }
 
+export interface AlertsApiResponse {
+  readonly location: string;
+  readonly alerts: readonly ActiveAlert[];
+  readonly degradedSources: readonly string[];
+  readonly fetchedAt: string;
+}
+
 export interface ObservationsApiResponse {
   readonly location: string;
   readonly observations: readonly StationObservation[];

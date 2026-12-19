@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as resolveLocation } from "@/app/api/location/resolve/route";
 import { GET as searchLocation } from "@/app/api/location/search/route";
 import { GET as getAfd } from "@/app/api/weather/afd/route";
+import { parseCityStateQuery } from "@/providers/open-meteo/geocoding";
 
 describe("dynamic location search, resolve, and office routing", () => {
   afterEach(() => {
@@ -37,6 +38,64 @@ describe("dynamic location search, resolve, and office routing", () => {
     const body = (await res.json()) as { results: { name: string; state: string }[] };
     expect(body.results[0]?.name).toBe("Chicago");
     expect(body.results[0]?.state).toBe("Illinois");
+  });
+
+  it("parses City, ST and City State queries and filters geocoder matches to the requested state", async () => {
+    expect(parseCityStateQuery("Portland, ME")).toEqual({
+      cityQuery: "Portland",
+      stateFilter: "Maine",
+    });
+    expect(parseCityStateQuery("Austin TX")).toEqual({
+      cityQuery: "Austin",
+      stateFilter: "Texas",
+    });
+    expect(parseCityStateQuery("Minneapolis, Minnesota")).toEqual({
+      cityQuery: "Minneapolis",
+      stateFilter: "Minnesota",
+    });
+    expect(parseCityStateQuery("New York")).toEqual({
+      cityQuery: "New York",
+      stateFilter: null,
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
+        results: [
+          {
+            id: 1,
+            name: "Portland",
+            latitude: 45.5234,
+            longitude: -122.6762,
+            admin1: "Oregon",
+            admin2: "Multnomah",
+            country_code: "US",
+            timezone: "America/Los_Angeles",
+          },
+          {
+            id: 2,
+            name: "Portland",
+            latitude: 43.6591,
+            longitude: -70.2568,
+            admin1: "Maine",
+            admin2: "Cumberland",
+            country_code: "US",
+            timezone: "America/New_York",
+          },
+        ],
+      })
+    );
+
+    const res = await searchLocation(
+      new Request("http://localhost/api/location/search?q=Portland%2C%20ME")
+    );
+    expect(res.status).toBe(200);
+    const calledUrl = String(fetchSpy.mock.calls[0]?.[0]);
+    expect(calledUrl).toContain("name=Portland");
+    expect(calledUrl).not.toContain("ME");
+
+    const body = (await res.json()) as { results: { name: string; state: string }[] };
+    expect(body.results).toHaveLength(1);
+    expect(body.results[0]).toMatchObject({ name: "Portland", state: "Maine" });
   });
 
   it("resolves arbitrary US coordinates via NWS /points and nearest stations", async () => {

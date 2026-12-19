@@ -1,6 +1,7 @@
 import { parseLocationQuery } from "@/lib/config/query-coords";
+import { loadCachedConvective } from "@/services/application/secondary-weather-loaders";
 import { getRequestWaitUntil } from "@/services/application/server-cache";
-import { loadCachedConvective, weatherCacheControl } from "@/services/application/weather-loaders";
+import { weatherCacheControl } from "@/services/application/weather-loaders";
 
 export async function GET(request: Request) {
   const coords = parseLocationQuery(request.url);
@@ -20,7 +21,8 @@ export async function GET(request: Request) {
     headers: {
       "Cache-Control": weatherCacheControl(
         payload.degradedSources,
-        "public, s-maxage=300, stale-while-revalidate=600"
+        "public, max-age=120, s-maxage=300, stale-while-revalidate=600",
+        payload.nexradFrames.length > 0
       ),
       "X-Cache": cacheStatus,
     },

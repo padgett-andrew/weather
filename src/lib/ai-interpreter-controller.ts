@@ -25,6 +25,8 @@ export interface AiInterpreterTargets {
 export type AiInterpreterFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const FRIENDLY_AI_ERROR = "Couldn’t generate a response right now.";
+export const AI_RATE_LIMIT_ERROR = "Too many requests right now. Try again in a few minutes.";
+export const AI_UNAVAILABLE_ERROR = "Forecast Q&A is temporarily unavailable.";
 
 function buildLocationPayload(target: AiLocationTarget): Record<string, unknown> {
   return {
@@ -36,6 +38,34 @@ function buildLocationPayload(target: AiLocationTarget): Record<string, unknown>
       ? { stations: target.stations.slice(0, 4) }
       : {}),
   };
+}
+
+function buildBriefingUrl(target: AiLocationTarget): string {
+  const params = new URLSearchParams({
+    lat: String(target.lat),
+    lon: String(target.lon),
+  });
+  if (target.office) params.set("office", target.office);
+  if (target.timezone) params.set("tz", target.timezone);
+  if (target.stations && target.stations.length > 0) {
+    params.set("stations", target.stations.slice(0, 4).join(","));
+  }
+  return `/api/weather/briefing?${params.toString()}`;
+}
+
+function formatAiStatusError(res: Response): string {
+  if (res.status === 429) {
+    const retryAfter = Number(res.headers.get("Retry-After") ?? "");
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      const mins = Math.max(1, Math.ceil(retryAfter / 60));
+      return `Too many requests right now. Try again in about ${mins} ${mins === 1 ? "minute" : "minutes"}.`;
+    }
+    return AI_RATE_LIMIT_ERROR;
+  }
+  if (res.status === 503) {
+    return AI_UNAVAILABLE_ERROR;
+  }
+  return FRIENDLY_AI_ERROR;
 }
 
 /**
@@ -88,14 +118,18 @@ export function createAiInterpreterController(
 
     const isCurrent = () => gen === locationGen && briefingController === controller;
     try {
-      const res = await postInterpret(
-        { mode: "briefing", ...buildLocationPayload(target) },
-        controller.signal
-      );
+      const res = await fetchImpl(buildBriefingUrl(target), {
+        method: "GET",
+        signal: controller.signal,
+      });
       if (!isCurrent()) return false;
-      const data = (await res.json()) as { briefing?: AiBriefing };
+      if (!res.ok) {
+        targets.setError(formatAiStatusError(res));
+        return false;
+      }
+      const data = (await res.json().catch(() => ({}))) as { briefing?: AiBriefing };
       if (!isCurrent()) return false;
-      if (!res.ok || !data.briefing) {
+      if (!data.briefing) {
         targets.setError(FRIENDLY_AI_ERROR);
         return false;
       }
@@ -144,9 +178,13 @@ export function createAiInterpreterController(
         controller.signal
       );
       if (!isCurrent()) return false;
-      const data = (await res.json()) as { answer?: string };
+      if (!res.ok) {
+        targets.setError(formatAiStatusError(res));
+        return false;
+      }
+      const data = (await res.json().catch(() => ({}))) as { answer?: string };
       if (!isCurrent()) return false;
-      if (!res.ok || !data.answer) {
+      if (!data.answer) {
         targets.setError(FRIENDLY_AI_ERROR);
         return false;
       }

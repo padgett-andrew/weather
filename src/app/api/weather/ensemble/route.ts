@@ -20,7 +20,8 @@ export async function GET(request: Request) {
     headers: {
       "Cache-Control": weatherCacheControl(
         payload.degradedSources,
-        "public, s-maxage=900, stale-while-revalidate=1800"
+        "public, max-age=300, s-maxage=900, stale-while-revalidate=1800",
+        payload.totalMembers > 0
       ),
       "X-Cache": cacheStatus,
     },

@@ -6,11 +6,13 @@ import {
 } from "@/lib/config/locations";
 import { resolveNwsLocation } from "@/providers/nws/points";
 import { auditSnapshotIntegrity, buildMeteorologicalSnapshot } from "@/services/domain/ai-context";
-import { type WaitUntilFn, withJsonRouteCache } from "./server-cache";
 import {
   loadCachedAfd,
   loadCachedClimate,
   loadCachedConvective,
+} from "./secondary-weather-loaders";
+import { type WaitUntilFn, withJsonRouteCache } from "./server-cache";
+import {
   loadCachedEnsemble,
   loadCachedForecast,
   loadCachedModels,

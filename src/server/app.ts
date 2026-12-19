@@ -4,6 +4,8 @@ import { GET as getLocationResolve } from "@/app/api/location/resolve/route";
 import { GET as getLocationSearch } from "@/app/api/location/search/route";
 import { GET as getBasemapTile } from "@/app/api/tiles/basemap/[z]/[x]/[y]/route";
 import { GET as getAfd } from "@/app/api/weather/afd/route";
+import { GET as getAlerts } from "@/app/api/weather/alerts/route";
+import { GET as getBriefing } from "@/app/api/weather/briefing/route";
 import { GET as getClimate } from "@/app/api/weather/climate/route";
 import { GET as getConvective } from "@/app/api/weather/convective/route";
 import { GET as getEnsemble } from "@/app/api/weather/ensemble/route";
@@ -13,7 +15,7 @@ import { GET as getModels } from "@/app/api/weather/models/route";
 import { GET as getObservations } from "@/app/api/weather/observations/route";
 import { attachRequestWaitUntil, getRequestWaitUntil } from "@/services/application/server-cache";
 
-const HTML_CSP = [
+export const HTML_CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
@@ -22,16 +24,24 @@ const HTML_CSP = [
   "connect-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
+  "form-action 'self'",
   "object-src 'none'",
+  "upgrade-insecure-requests",
 ].join("; ");
 
-const PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(self)";
+export const BASELINE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "same-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(self)",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "Cross-Origin-Opener-Policy": "same-origin",
+};
 
 export function applySecurityHeaders(headers: Headers, isHtml: boolean): void {
-  headers.set("X-Content-Type-Options", "nosniff");
-  headers.set("X-Frame-Options", "DENY");
-  headers.set("Referrer-Policy", "same-origin");
-  headers.set("Permissions-Policy", PERMISSIONS_POLICY);
+  for (const [name, value] of Object.entries(BASELINE_SECURITY_HEADERS)) {
+    headers.set(name, value);
+  }
   if (isHtml) {
     headers.set("Content-Security-Policy", HTML_CSP);
     if (!headers.get("Cache-Control")?.includes("no-store")) {
@@ -75,6 +85,8 @@ export function createWeatherApiApp() {
     })
   );
   app.get("/api/weather/afd", (c) => getAfd(c.req.raw));
+  app.get("/api/weather/alerts", (c) => getAlerts(c.req.raw));
+  app.get("/api/weather/briefing", (c) => getBriefing(c.req.raw));
   app.get("/api/weather/climate", (c) => getClimate(c.req.raw));
   app.get("/api/weather/convective", (c) => getConvective(c.req.raw));
   app.get("/api/weather/ensemble", (c) => getEnsemble(c.req.raw));
@@ -91,7 +103,18 @@ export function createWeatherApiApp() {
     return res;
   });
 
-  app.onError((_err, c) => {
+  app.onError((err, c) => {
+    console.error(
+      JSON.stringify({
+        level: "error",
+        event: "api_unhandled_error",
+        method: c.req.method,
+        path: c.req.path,
+        name: err instanceof Error ? err.name : "UnknownError",
+        message: err instanceof Error ? err.message : String(err),
+        timestamp: new Date().toISOString(),
+      })
+    );
     const res = c.json({ error: "Internal server error" }, 500, { "Cache-Control": "no-store" });
     applySecurityHeaders(res.headers, false);
     return res;
