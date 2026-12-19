@@ -166,6 +166,10 @@ function buildForecastChartSpec(
           kind: "area",
           strokeWidth: 2,
           unit: " mph",
+          formatValue: (v, idx) => {
+            const dir = data[idx]?.windCompass;
+            return dir && dir !== "—" ? `${dir} ${Math.round(v)} mph` : `${Math.round(v)} mph`;
+          },
         },
         {
           id: "gust",
@@ -218,11 +222,15 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
     }
   );
 
-  const chartData = createMemo<ForecastChartDatum[]>(() => {
-    const slice = sliceForecastHourlyScope(props.hourly, scope(), props.selectedDay, {
+  const hourlySlice = createMemo(() =>
+    sliceForecastHourlyScope(props.hourly, scope(), props.selectedDay, {
       timezone: props.timezone,
       now: props.now ?? new Date(),
-    });
+    })
+  );
+
+  const chartData = createMemo<ForecastChartDatum[]>(() => {
+    const slice = hourlySlice();
     if (slice.length === 0) return [];
 
     const includeDate = scope() !== "day";
@@ -241,6 +249,23 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
       cloudCoverPct: pt.cloudCoverPct,
       humidityPct: pt.humidityPct,
     }));
+  });
+
+  const nowVerticalMarker = createMemo(() => {
+    if (
+      scope() !== "day" ||
+      !props.todayIsoDate ||
+      props.selectedDay?.date !== props.todayIsoDate
+    ) {
+      return undefined;
+    }
+    const slice = hourlySlice();
+    if (slice.length === 0) return undefined;
+    const idx = findCurrentHourIndex(
+      slice.map((p) => p.validTime),
+      { timezone: props.timezone, now: props.now ?? new Date() }
+    );
+    return [{ index: idx, color: getChartTheme().accent, label: "Now" }];
   });
 
   const showFreezingLine = createMemo(() => {
@@ -284,7 +309,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
                   aria-selected={metric() === tab.id ? "true" : "false"}
                   onClick={() => setMetric(tab.id)}
                   class={[
-                    "inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-medium transition-colors sm:min-h-[34px] sm:px-2.5 sm:py-1",
+                    "inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:min-h-[34px] sm:px-2.5 sm:py-1",
                     metric() === tab.id
                       ? "bg-surface-elevated text-text shadow-xs"
                       : "text-muted hover:text-text",
@@ -322,6 +347,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
           <WeatherSvgChart
             ariaLabel={`Hourly ${metric()} forecast chart`}
             labels={chartData().map((d) => d.tick)}
+            readoutNotes={chartData().map((d) => d.condition)}
             series={chartSpec().series}
             yUnit={chartSpec().yUnit}
             yMin={chartSpec().yMin}
@@ -329,6 +355,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
             yRightUnit={chartSpec().yRightUnit}
             yRightMin={chartSpec().yRightMin}
             yRightMax={chartSpec().yRightMax}
+            verticalMarkers={nowVerticalMarker()}
             referenceLines={
               showFreezingLine()
                 ? [{ value: 32, color: getChartTheme().accent, label: "32°" }]

@@ -28,11 +28,19 @@ export interface ReferenceLineSpec {
   readonly includeInBounds?: boolean;
 }
 
+export interface VerticalMarkerSpec {
+  readonly index: number;
+  readonly color: string;
+  readonly label?: string;
+}
+
 export interface WeatherSvgChartProps {
   readonly labels: readonly string[];
   readonly series: readonly ChartSeries[];
   readonly band?: ChartBand;
   readonly referenceLines?: readonly ReferenceLineSpec[];
+  readonly verticalMarkers?: readonly VerticalMarkerSpec[];
+  readonly readoutNotes?: readonly (string | null | undefined)[];
   readonly height?: number;
   readonly yUnit?: string;
   readonly yMin?: number;

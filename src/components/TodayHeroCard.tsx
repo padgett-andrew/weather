@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import { Clock, Droplets, GitCompare, Sunset, Wind } from "@/components/ui/Icons";
+import { Clock, Droplets, GitCompare, HelpCircle, Sunset, Wind } from "@/components/ui/Icons";
 import { MetricTile, Skeleton } from "@/components/ui/Primitives";
 import type { LocationConfig } from "@/lib/config/locations";
 import {
@@ -135,8 +135,8 @@ function PrecipAgreementPanel(props: {
       <button
         type="button"
         onClick={() => props.onExplainPop()}
-        class="group relative flex h-24 w-24 shrink-0 cursor-pointer items-center justify-center self-start sm:self-center"
-        aria-label="Explain precipitation agreement ring"
+        class="group relative flex h-24 w-24 shrink-0 cursor-pointer items-center justify-center self-start rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:self-center"
+        aria-label="Explain 24-hour precipitation agreement ring"
       >
         <svg viewBox="0 0 100 100" aria-hidden="true" class="h-24 w-24 -rotate-90">
           <circle
@@ -164,8 +164,14 @@ function PrecipAgreementPanel(props: {
           <span class="num font-display text-xl font-semibold text-text">
             {props.agreementPct !== null ? `${props.agreementPct}%` : "—"}
           </span>
-          <span class="text-[11px] font-medium text-muted">Precip</span>
+          <span class="text-[11px] font-medium text-muted">24h precip</span>
         </div>
+        <span
+          aria-hidden="true"
+          class="absolute -right-0.5 -top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-surface-elevated text-muted shadow-xs transition group-hover:text-accent-bright"
+        >
+          <HelpCircle class="h-3 w-3" />
+        </span>
       </button>
 
       <div class="min-w-0 flex-1 space-y-1">

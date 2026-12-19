@@ -2,6 +2,7 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import { Loader2, MapPin, Navigation, Search, Star } from "@/components/ui/Icons";
 import { Sheet } from "@/components/ui/Sheet";
 import type { LocationConfig } from "@/lib/config/locations";
+import { fetchLocationSearch, fetchResolvedLocation } from "@/lib/location-lookup";
 import type { GeocodedLocation } from "@/lib/types/weather";
 
 interface LocationSheetProps {
@@ -12,6 +13,8 @@ interface LocationSheetProps {
   readonly onSelectLocation: (location: LocationConfig) => void;
   readonly onToggleFavorite: (location: LocationConfig) => void;
 }
+
+const AUTOCOMPLETE_DEBOUNCE_MS = 250;
 
 function SearchResultsList(props: {
   readonly results: readonly GeocodedLocation[];
@@ -28,7 +31,7 @@ function SearchResultsList(props: {
                 type="button"
                 disabled={props.resolving}
                 onClick={() => props.onPick(r)}
-                class="flex min-h-[44px] w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left text-xs transition hover:bg-surface-elevated disabled:opacity-50"
+                class="flex min-h-[44px] w-full cursor-pointer items-center justify-between px-4 py-2.5 text-left text-xs transition hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-50"
               >
                 <span class="font-medium text-text">
                   {r.name}, {r.state}
@@ -49,12 +52,11 @@ function SavedLocationsGrid(props: {
   readonly favorites: readonly LocationConfig[];
   readonly activeLocation: LocationConfig;
   readonly onSelectLocation: (location: LocationConfig) => void;
+  readonly onToggleFavorite: (location: LocationConfig) => void;
   readonly onClose: () => void;
 }) {
-  const hasOtherFavorites = () => props.favorites.some((f) => f.id !== props.activeLocation.id);
-
   return (
-    <Show when={hasOtherFavorites()}>
+    <Show when={props.favorites.length > 0}>
       <div class="space-y-2">
         <div class="text-xs font-medium text-muted">Saved locations</div>
         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -62,23 +64,36 @@ function SavedLocationsGrid(props: {
             {(fav) => {
               const active = () => fav.id === props.activeLocation.id;
               return (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!active()) props.onSelectLocation(fav);
-                    props.onClose();
-                  }}
+                <div
                   class={[
-                    "flex min-h-[48px] cursor-pointer items-center justify-between rounded-2xl px-3.5 py-2.5 text-left transition",
+                    "flex min-h-[48px] items-center justify-between gap-1 rounded-2xl pl-3.5 pr-1.5 transition",
                     active()
                       ? "bg-accent-soft text-accent-bright"
                       : "bg-surface-calm text-text hover:bg-surface-elevated",
                   ]}
                 >
-                  <span class="text-sm font-medium">
-                    {fav.name}, {fav.state}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!active()) props.onSelectLocation(fav);
+                      props.onClose();
+                    }}
+                    class="flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+                  >
+                    <span class="truncate text-sm font-medium">
+                      {fav.name}, {fav.state}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => props.onToggleFavorite(fav)}
+                    aria-label={`Remove ${fav.name}, ${fav.state} from saved locations`}
+                    title="Remove saved location"
+                    class="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-amber-bright transition hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:h-9 sm:w-9"
+                  >
+                    <Star class="h-3.5 w-3.5 fill-current" />
+                  </button>
+                </div>
               );
             }}
           </For>
@@ -88,53 +103,20 @@ function SavedLocationsGrid(props: {
   );
 }
 
-async function fetchLocationSearch(
-  query: string,
-  signal: AbortSignal
-): Promise<{ results: GeocodedLocation[]; error: string | null; aborted?: boolean }> {
-  try {
-    const res = await fetch(`/api/location/search?q=${encodeURIComponent(query)}`, { signal });
-    const data = (await res.json()) as {
-      results?: GeocodedLocation[];
-      error?: string;
-    };
-    if (!res.ok) return { results: [], error: data.error ?? "Search failed." };
-    const results = data.results ?? [];
-    return {
-      results,
-      error: results.length === 0 ? "No matching US cities." : null,
-    };
-  } catch {
-    if (signal.aborted) return { results: [], error: null, aborted: true };
-    return { results: [], error: "Couldn’t search right now." };
-  }
+function formatGeolocationError(geoErr: GeolocationPositionError): string {
+  return geoErr.code === geoErr.PERMISSION_DENIED
+    ? "Location permission denied. Search for a city above."
+    : "Couldn’t find your location.";
 }
 
-async function fetchResolvedLocation(
-  lat: number,
-  lon: number,
-  signal: AbortSignal,
-  name?: string,
-  state?: string
-): Promise<{ location: LocationConfig | null; error: string | null; aborted?: boolean }> {
-  try {
-    const params = new URLSearchParams({ lat: String(lat), lon: String(lon) });
-    if (name) params.set("name", name);
-    if (state) params.set("state", state);
-
-    const res = await fetch(`/api/location/resolve?${params.toString()}`, { signal });
-    const data = (await res.json()) as {
-      location?: LocationConfig;
-      error?: string;
-    };
-    if (!res.ok || !data.location) {
-      return { location: null, error: data.error ?? "Couldn’t load that location." };
-    }
-    return { location: data.location, error: null };
-  } catch {
-    if (signal.aborted) return { location: null, error: null, aborted: true };
-    return { location: null, error: "Couldn’t load that location." };
+function getGeolocationSupportError(): string | null {
+  if (typeof window !== "undefined" && !window.isSecureContext) {
+    return "Location access requires HTTPS. Search for a city above.";
   }
+  if (typeof navigator === "undefined" || !navigator.geolocation) {
+    return "Location isn’t supported in this browser.";
+  }
+  return null;
 }
 
 function useLocationLookup(open: () => boolean) {
@@ -148,8 +130,17 @@ function useLocationLookup(open: () => boolean) {
   let resolveSeq = 0;
   let searchController: AbortController | null = null;
   let resolveController: AbortController | null = null;
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearDebounce = () => {
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+  };
 
   const cancelPending = () => {
+    clearDebounce();
     searchSeq += 1;
     resolveSeq += 1;
     searchController?.abort();
@@ -160,20 +151,11 @@ function useLocationLookup(open: () => boolean) {
     setResolving(false);
   };
 
-  createEffect(open, (isOpen) => {
-    if (!isOpen) cancelPending();
-    return () => cancelPending();
-  });
-
-  async function runSearch(e: SubmitEvent) {
-    e.preventDefault();
-    const trimmed = query().trim();
-    if (trimmed.length < 2) return;
+  async function executeSearch(trimmed: string) {
     const seq = ++searchSeq;
     searchController?.abort();
     const controller = new AbortController();
     searchController = controller;
-
     setSearching(true);
     setError(null);
     const out = await fetchLocationSearch(trimmed, controller.signal);
@@ -182,6 +164,41 @@ function useLocationLookup(open: () => boolean) {
     setResults(out.results);
     setError(out.error);
     setSearching(false);
+  }
+
+  createEffect(open, (isOpen) => {
+    if (!isOpen) cancelPending();
+    return () => cancelPending();
+  });
+
+  createEffect(
+    () => ({ isOpen: open(), text: query() }),
+    ({ isOpen, text }) => {
+      clearDebounce();
+      if (!isOpen) return;
+      const trimmed = text.trim();
+      if (trimmed.length < 2) {
+        searchSeq += 1;
+        searchController?.abort();
+        searchController = null;
+        setSearching(false);
+        setResults([]);
+        setError(null);
+        return;
+      }
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        void executeSearch(trimmed);
+      }, AUTOCOMPLETE_DEBOUNCE_MS);
+      return () => clearDebounce();
+    }
+  );
+
+  async function runSearch(e: SubmitEvent) {
+    e.preventDefault();
+    clearDebounce();
+    const trimmed = query().trim();
+    if (trimmed.length >= 2) await executeSearch(trimmed);
   }
 
   async function resolveAndSelect(
@@ -196,7 +213,6 @@ function useLocationLookup(open: () => boolean) {
     resolveController?.abort();
     const controller = new AbortController();
     resolveController = controller;
-
     setResolving(true);
     setError(null);
     const out = await fetchResolvedLocation(lat, lon, controller.signal, name, state);
@@ -214,12 +230,9 @@ function useLocationLookup(open: () => boolean) {
   }
 
   function geolocate(onSelect: (location: LocationConfig) => void, onClose: () => void) {
-    if (typeof window !== "undefined" && !window.isSecureContext) {
-      setError("Location access requires HTTPS. Search for a city above.");
-      return;
-    }
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setError("Location isn’t supported in this browser.");
+    const supportErr = getGeolocationSupportError();
+    if (supportErr) {
+      setError(supportErr);
       return;
     }
     const seq = ++resolveSeq;
@@ -229,17 +242,14 @@ function useLocationLookup(open: () => boolean) {
     setError(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        if (seq !== resolveSeq) return;
-        void resolveAndSelect(pos.coords.latitude, pos.coords.longitude, onSelect, onClose);
+        if (seq === resolveSeq) {
+          void resolveAndSelect(pos.coords.latitude, pos.coords.longitude, onSelect, onClose);
+        }
       },
       (geoErr) => {
         if (seq !== resolveSeq) return;
         setResolving(false);
-        setError(
-          geoErr.code === geoErr.PERMISSION_DENIED
-            ? "Location permission denied. Search for a city above."
-            : "Couldn’t find your location."
-        );
+        setError(formatGeolocationError(geoErr));
       },
       { enableHighAccuracy: false, timeout: 10000 }
     );
@@ -277,7 +287,7 @@ export function LocationSheet(props: LocationSheetProps) {
             type="button"
             onClick={() => props.onToggleFavorite(props.activeLocation)}
             class={[
-              "inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition sm:min-h-[34px] sm:py-1.5",
+              "inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:min-h-[34px] sm:py-1.5",
               isFavorite()
                 ? "bg-amber-soft text-amber-bright"
                 : "bg-surface-elevated text-text-secondary hover:text-text",
@@ -297,14 +307,14 @@ export function LocationSheet(props: LocationSheetProps) {
                 value={lookup.query()}
                 onInput={(e) => lookup.setQuery(e.currentTarget.value)}
                 aria-label="Search US cities"
-                placeholder="Search US cities…"
+                placeholder="Search US cities (e.g. Portland, ME)…"
                 class="min-h-[44px] w-full rounded-full bg-surface-calm py-2.5 pl-10 pr-4 text-base text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/40 sm:text-sm"
               />
             </div>
             <button
               type="submit"
               disabled={lookup.searching() || lookup.query().trim().length < 2}
-              class="min-h-[44px] shrink-0 cursor-pointer rounded-full bg-accent px-4 py-2 text-xs font-semibold text-on-accent transition hover:bg-accent-bright disabled:opacity-50"
+              class="min-h-[44px] shrink-0 cursor-pointer rounded-full bg-accent px-4 py-2 text-xs font-semibold text-on-accent transition hover:bg-accent-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-50"
             >
               {lookup.searching() ? "…" : "Search"}
             </button>
@@ -314,7 +324,7 @@ export function LocationSheet(props: LocationSheetProps) {
             type="button"
             onClick={() => lookup.geolocate(props.onSelectLocation, props.onClose)}
             disabled={lookup.resolving()}
-            class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3.5 py-2 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text disabled:opacity-50 sm:min-h-[36px] sm:py-1.5"
+            class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3.5 py-2 text-xs font-medium text-text-secondary transition hover:bg-surface-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-50 sm:min-h-[36px] sm:py-1.5"
           >
             <Show
               when={lookup.resolving()}
@@ -351,6 +361,7 @@ export function LocationSheet(props: LocationSheetProps) {
           favorites={props.favorites}
           activeLocation={props.activeLocation}
           onSelectLocation={props.onSelectLocation}
+          onToggleFavorite={props.onToggleFavorite}
           onClose={props.onClose}
         />
       </div>

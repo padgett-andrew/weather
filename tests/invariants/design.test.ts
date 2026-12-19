@@ -141,7 +141,7 @@ describe("weather-specific UI restraint, loading skeletons & explainer invariant
     const hero = comp("TodayHeroCard");
     expect(hero).not.toMatch(ANY_PILL_RE);
     expect(hero).toContain("staleObservedAt");
-    expect(hero).toContain('<span class="text-[11px] font-medium text-muted">Precip</span>');
+    expect(hero).toContain('<span class="text-[11px] font-medium text-muted">24h precip</span>');
     expect(hero).toContain('label="Sunset"');
     expect(hero).toContain("<Show when={props.detail}>");
     expect(hero).toMatch(/transition-all duration-500 motion-reduce:transition-none/);
@@ -149,6 +149,11 @@ describe("weather-specific UI restraint, loading skeletons & explainer invariant
     const chartLayers = read("src/components/charts/SvgChartLayers.tsx");
     expect(chartLayers).toMatch(/min-h-\[44px\].*sm:min-h-\[28px\]/);
     expect(chartLayers).toMatch(/aria-label="Clear pinned chart readout"[\s\S]*?h-11\s+w-11/);
+    expect(chartLayers).toContain('aria-live="polite"');
+
+    const svgCharts = read("src/components/charts/SvgCharts.tsx");
+    expect(svgCharts).toContain("count: () => props.labels.length");
+    expect(svgCharts).toContain("tabindex={0}");
 
     expect(comp("ForecastGraphs")).toMatch(/min-h-\[44px\][\s\S]*?sm:min-h-\[34px\]/);
 
@@ -198,7 +203,7 @@ describe("weather-specific UI restraint, loading skeletons & explainer invariant
     expect(ab).toContain('aria-expanded={isOpen() ? "true" : "false"}');
 
     const locSheet = comp("LocationSheet");
-    expect(locSheet).toContain("props.favorites.some((f) => f.id !== props.activeLocation.id)");
+    expect(locSheet).toContain("props.favorites.length > 0");
     expect(locSheet).toContain("Saved locations");
 
     const tabContent = comp("DashboardTabContent");
@@ -212,9 +217,17 @@ describe("weather-specific UI restraint, loading skeletons & explainer invariant
     expect(aiComp).not.toContain("buildMeteorologicalSnapshot");
     expect(aiComp).not.toContain("snapshotText");
 
+    expect(comp("DashboardClient")).toContain('href="#main-content"');
     expect(comp("AfdViewer")).not.toContain("MPX");
-    expect(read("index.html")).toContain("<title>Weather</title>");
-    expect(read("index.html")).not.toContain("Minneapolis");
+    const html = read("index.html");
+    expect(html).toContain("<title>Weather</title>");
+    expect(html).not.toContain("Minneapolis");
+    expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
+    expect(html).toContain('rel="apple-touch-icon"');
+    expect(fs.existsSync(path.join(rootDir, "public/manifest.webmanifest"))).toBe(true);
+    expect(fs.existsSync(path.join(rootDir, "public/apple-touch-icon.png"))).toBe(true);
+    expect(fs.existsSync(path.join(rootDir, "public/icon-192.png"))).toBe(true);
+    expect(fs.existsSync(path.join(rootDir, "public/icon-512.png"))).toBe(true);
 
     const popSrc = read("src/services/domain/pop-deconstruct.ts");
     expect(popSrc).not.toContain("Light precip possible");

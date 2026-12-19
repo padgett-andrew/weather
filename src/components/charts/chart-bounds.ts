@@ -65,6 +65,10 @@ export function computePrecipRateAxisMax(values: readonly (number | null)[]): nu
 }
 
 export function formatReadoutValue(v: number, unit: string, compact: boolean): string {
+  const trimmed = unit.trim();
+  if (trimmed === "°" || trimmed === "°F" || trimmed === "%" || trimmed === "mph") {
+    return `${Math.round(v)}${unit}`;
+  }
   if (compact && Math.abs(v) >= 10) return `${Math.round(v)}${unit}`;
   if (Math.abs(v) >= 10) return `${Number(v.toFixed(1))}${unit}`;
   return `${Number(v.toFixed(2))}${unit}`;

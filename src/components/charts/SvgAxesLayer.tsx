@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js";
 import { type AxisBounds, tickValueAtSlot, Y_TICK_SLOTS } from "./chart-bounds";
-import type { ReferenceLineSpec } from "./chart-types";
+import type { ReferenceLineSpec, VerticalMarkerSpec } from "./chart-types";
 import { formatChartTick } from "./chart-utils";
 
 interface SvgAxesLayerProps {
@@ -17,7 +17,11 @@ interface SvgAxesLayerProps {
   readonly yUnit?: string;
   readonly yRightUnit?: string;
   readonly yAt: (v: number) => number;
+  readonly bottomY?: number;
+  readonly labelsCount?: number;
+  readonly xAt?: (i: number) => number;
   readonly referenceLines?: readonly ReferenceLineSpec[];
+  readonly verticalMarkers?: readonly VerticalMarkerSpec[];
 }
 
 export function SvgAxesLayer(props: SvgAxesLayerProps) {
@@ -117,6 +121,54 @@ export function SvgAxesLayer(props: SvgAxesLayerProps) {
             }}
           </For>
         )}
+      </Show>
+
+      {/* Vertical Markers (e.g., Today's "Now" line) */}
+      <Show when={props.verticalMarkers && props.xAt && props.bottomY !== undefined}>
+        <For each={props.verticalMarkers ?? []}>
+          {(marker) => {
+            const valid = () => marker.index >= 0 && marker.index < (props.labelsCount ?? 0);
+            const x = () => props.xAt!(marker.index);
+            const anchor = () => {
+              const count = props.labelsCount ?? 0;
+              if (marker.index <= 1) return "start";
+              if (count > 0 && marker.index >= count - 2) return "end";
+              return "middle";
+            };
+            return (
+              <Show when={valid()}>
+                <g>
+                  <line
+                    x1={x()}
+                    x2={x()}
+                    y1={props.pad.top}
+                    y2={props.bottomY!}
+                    stroke={marker.color}
+                    stroke-dasharray="3 3"
+                    stroke-width="1.25"
+                    opacity="0.8"
+                  />
+                  <Show when={marker.label}>
+                    <text
+                      x={x()}
+                      y={props.pad.top + 11}
+                      text-anchor={anchor()}
+                      fill={marker.color}
+                      stroke="var(--pd-color-bg)"
+                      stroke-width="3"
+                      paint-order="stroke"
+                      stroke-linejoin="round"
+                      font-size="12"
+                      font-weight="600"
+                    >
+                      {marker.label}
+                    </text>
+                  </Show>
+                </g>
+              </Show>
+            );
+          }}
+        </For>
       </Show>
     </>
   );
