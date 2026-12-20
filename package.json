@@ -31,7 +31,7 @@
     "docker:down": "docker compose down"
   },
   "dependencies": {
-    "@apadgett/design": "github:padgett-andrew/padgett-design#v1.6.0",
+    "@apadgett/design": "github:padgett-andrew/padgett-design#v1.7.0",
     "@hono/node-server": "^1.14.1",
     "@solidjs/web": "^2.0.3",
     "hono": "^4.7.10",
@@ -40,7 +40,7 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
-    "@apadgett/standards": "github:padgett-andrew/workflows#v2.1.0",
+    "@apadgett/standards": "github:padgett-andrew/workflows#v2.2.0",
     "@biomejs/biome": "^2.6.11",
     "@cloudflare/vite-plugin": "^1.70.1",
     "@cloudflare/workers-types": "^5.20261119.1",

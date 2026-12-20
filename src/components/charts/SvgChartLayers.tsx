@@ -20,7 +20,7 @@ function formatSeriesLiveValue(
   return `${series.label} ${formatted}`;
 }
 
-function formatChartLiveAnnouncement(input: {
+export function formatChartLiveAnnouncement(input: {
   readonly labels: readonly string[];
   readonly series: readonly ChartSeries[];
   readonly readoutNotes?: readonly (string | null | undefined)[];
@@ -56,9 +56,6 @@ export function ChartLegendReadout(props: {
 }) {
   return (
     <div class="mb-2 flex h-[44px] min-h-[44px] items-center justify-between gap-2 text-xs sm:h-[28px] sm:min-h-[28px]">
-      <span class="sr-only" aria-live="polite" aria-atomic="true">
-        {formatChartLiveAnnouncement(props)}
-      </span>
       <Show
         when={props.activeIndex !== null ? { idx: props.activeIndex } : null}
         fallback={

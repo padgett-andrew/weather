@@ -2,7 +2,7 @@ import { type ResolvedTheme, useTheme } from "@apadgett/design/solid";
 import { SANCTUARY_TOKENS } from "@apadgett/design/tokens";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { createEffect } from "solid-js";
+import { createEffect, untrack } from "solid-js";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { ActiveAlert, LocalStormReport, NexradFrame } from "@/lib/types/weather";
 import {
@@ -249,6 +249,8 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
   let map: L.Map | null = null;
   let basemapLayer: L.TileLayer | null = null;
   let currentBasemapTheme: ResolvedTheme | null = null;
+  let pendingViewLocation: LocationConfig | null = null;
+  let revealRafId: number | null = null;
   const radarFrames = createLazyRadarLayerManager((degraded) =>
     props.onTileErrorChange?.(degraded)
   );
@@ -281,6 +283,11 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
       );
 
       return () => {
+        if (revealRafId !== null) {
+          window.cancelAnimationFrame(revealRafId);
+          revealRafId = null;
+        }
+        pendingViewLocation = null;
         unbindTouch();
         radarFrames.reset(instance);
         instance.remove();
@@ -302,7 +309,18 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
   createEffect(
     () => props.visible,
     (vis) => {
-      if (vis !== false && map) window.requestAnimationFrame(() => map?.invalidateSize());
+      if (vis === false || !map) return;
+      if (revealRafId !== null) window.cancelAnimationFrame(revealRafId);
+      revealRafId = window.requestAnimationFrame(() => {
+        revealRafId = null;
+        if (!map) return;
+        map.invalidateSize();
+        if (pendingViewLocation) {
+          const loc = pendingViewLocation;
+          pendingViewLocation = null;
+          map.setView([loc.lat, loc.lon], 8, { animate: false });
+        }
+      });
     }
   );
   createEffect(
@@ -316,7 +334,13 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
   createEffect(
     () => ({ loc: props.location, seq: props.recenterSeq }),
     ({ loc }) => {
-      map?.setView([loc.lat, loc.lon], 8);
+      if (!map) return;
+      if (untrack(() => props.visible) === false) {
+        pendingViewLocation = loc;
+        return;
+      }
+      pendingViewLocation = null;
+      map.setView([loc.lat, loc.lon], 8);
     }
   );
   createEffect(

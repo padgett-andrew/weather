@@ -78,12 +78,29 @@ const US_STATE_BY_NAME: ReadonlyMap<string, string> = new Map(
   Object.values(US_STATE_BY_ABBR).map((name) => [name.toLowerCase(), name])
 );
 
+const US_STATE_NAMES_DESC: readonly (readonly [string, string])[] = [
+  ...US_STATE_BY_NAME.entries(),
+].sort((a, b) => b[0].length - a[0].length);
+
+const STATE_ADMIN1_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  "district of columbia": ["district of columbia", "washington, d.c.", "washington, dc"],
+};
+
 function resolveUsState(raw: string): string | null {
   const cleaned = raw.trim().replace(/\.+$/, "");
   if (!cleaned) return null;
-  const abbr = US_STATE_BY_ABBR[cleaned.toUpperCase()];
+  const compactAbbr = cleaned.replace(/\./g, "").toUpperCase();
+  const abbr = US_STATE_BY_ABBR[compactAbbr];
   if (abbr) return abbr;
   return US_STATE_BY_NAME.get(cleaned.toLowerCase()) ?? null;
+}
+
+function matchesStateFilter(admin1: string, stateFilter: string): boolean {
+  const actual = admin1.trim().toLowerCase();
+  const target = stateFilter.trim().toLowerCase();
+  if (actual === target) return true;
+  const aliases = STATE_ADMIN1_ALIASES[target];
+  return aliases ? aliases.includes(actual) : false;
 }
 
 export function parseCityStateQuery(rawQuery: string): {
@@ -102,12 +119,22 @@ export function parseCityStateQuery(rawQuery: string): {
     }
   }
 
-  const spaceMatch = /^(.+?)\s+([A-Za-z]{2})$/.exec(trimmed);
-  if (spaceMatch) {
-    const cityPart = spaceMatch[1]?.trim() ?? "";
-    const state = resolveUsState(spaceMatch[2] ?? "");
+  const spaceAbbrMatch = /^(.+?)\s+([A-Za-z]\.?[A-Za-z]\.?)$/.exec(trimmed);
+  if (spaceAbbrMatch) {
+    const cityPart = spaceAbbrMatch[1]?.trim() ?? "";
+    const state = resolveUsState(spaceAbbrMatch[2] ?? "");
     if (cityPart.length >= 2 && state) {
       return { cityQuery: cityPart, stateFilter: state };
+    }
+  }
+
+  const lower = trimmed.toLowerCase();
+  for (const [lowerName, canonical] of US_STATE_NAMES_DESC) {
+    if (lower.endsWith(` ${lowerName}`)) {
+      const cityPart = trimmed.slice(0, trimmed.length - lowerName.length - 1).trim();
+      if (cityPart.length >= 2) {
+        return { cityQuery: cityPart, stateFilter: canonical };
+      }
     }
   }
 
@@ -116,29 +143,37 @@ export function parseCityStateQuery(rawQuery: string): {
 
 export async function searchUsLocations(query: string): Promise<GeocodedLocation[]> {
   const { cityQuery, stateFilter } = parseCityStateQuery(query);
+  const isPuertoRico = stateFilter === "Puerto Rico";
   const params = new URLSearchParams({
     name: cityQuery,
-    count: stateFilter ? "15" : "6",
+    count: stateFilter ? "50" : "6",
     language: "en",
     format: "json",
-    countryCode: "US",
+    countryCode: isPuertoRico ? "PR" : "US",
   });
 
   const url = `https://geocoding-api.open-meteo.com/v1/search?${params.toString()}`;
   const raw = await fetchJson("open-meteo:geocoding", url, { timeoutMs: 6000 });
   const parsed = geocodingResponseSchema.parse(raw);
 
-  const mapped = (parsed.results ?? []).map((r) => ({
-    id: String(r.id),
-    name: r.name,
-    state: r.admin1 ?? "US",
-    county: r.admin2 ?? null,
-    lat: Number(r.latitude.toFixed(4)),
-    lon: Number(r.longitude.toFixed(4)),
-    timezone: r.timezone ?? "America/Chicago",
-  }));
+  const mapped = (parsed.results ?? []).map((r) => {
+    const isPrResult = r.country_code?.toUpperCase() === "PR";
+    const county = isPrResult
+      ? r.admin1 && r.admin1 !== r.name
+        ? r.admin1
+        : (r.admin2 ?? null)
+      : (r.admin2 ?? null);
+    return {
+      id: String(r.id),
+      name: r.name,
+      state: isPrResult ? "Puerto Rico" : (r.admin1 ?? "US"),
+      county,
+      lat: Number(r.latitude.toFixed(4)),
+      lon: Number(r.longitude.toFixed(4)),
+      timezone: r.timezone ?? "America/Chicago",
+    };
+  });
 
   if (!stateFilter) return mapped.slice(0, 6);
-  const target = stateFilter.toLowerCase();
-  return mapped.filter((r) => r.state.toLowerCase() === target).slice(0, 6);
+  return mapped.filter((r) => matchesStateFilter(r.state, stateFilter)).slice(0, 6);
 }

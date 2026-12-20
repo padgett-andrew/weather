@@ -116,4 +116,31 @@ describe("providers/http helpers", () => {
     expect(recovered).toEqual({ recoveredFromTimeout: true });
     expect(timeoutSpy).toHaveBeenCalledTimes(2);
   });
+
+  it("cancels unconsumed Response.body before retrying 429/5xx and before throwing on terminal errors", async () => {
+    const firstRes = new Response("Rate limited", { status: 429 });
+    const firstCancel = vi.spyOn(firstRes.body!, "cancel");
+    const secondRes = new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(firstRes)
+      .mockResolvedValueOnce(secondRes);
+
+    const out = await fetchJson<{ ok: boolean }>("nws", "https://api.weather.gov/cancel-retry");
+    expect(out).toEqual({ ok: true });
+    expect(firstCancel).toHaveBeenCalledTimes(1);
+    fetchSpy.mockRestore();
+
+    const failRes = new Response("Not Found", { status: 404, statusText: "Not Found" });
+    const failCancel = vi.spyOn(failRes.body!, "cancel");
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(failRes);
+    await expect(fetchJson("nws", "https://api.weather.gov/cancel-404")).rejects.toMatchObject({
+      name: "ProviderError",
+      status: 404,
+    });
+    expect(failCancel).toHaveBeenCalledTimes(1);
+  });
 });

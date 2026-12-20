@@ -14,7 +14,7 @@ function preloadPrimaryLatinFont(): Plugin {
         const bundle = ctx.bundle;
         if (!bundle) return [];
         const fontAsset = Object.keys(bundle).find((name) =>
-          /plus-jakarta-sans-latin-[^/]+\.woff2$/i.test(name)
+          /plus-jakarta-sans-latin-(?!ext\b)[^/]+\.woff2$/i.test(name)
         );
         if (!fontAsset) return [];
         return [

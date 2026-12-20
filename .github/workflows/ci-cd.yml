@@ -33,6 +33,21 @@ jobs:
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
+  browser-verify:
+    name: Browser Verify
+    needs: preview
+    if: ${{ needs.preview.outputs.preview-url != '' }}
+    permissions:
+      contents: read
+    uses: padgett-andrew/workflows/.github/workflows/browser-verify.yml@v2
+    with:
+      target-url: ${{ needs.preview.outputs.preview-url }}
+      require-csp: true
+      require-hsts: true
+      require-coop: true
+      require-permissions-policy: true
+      axe-paths: "/"
+
   deploy:
     name: Deploy (production)
     needs: verify

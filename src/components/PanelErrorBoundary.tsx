@@ -1,11 +1,13 @@
 import { Errored, type ParentProps } from "solid-js";
 import { AlertTriangle, RotateCcw } from "@/components/ui/Icons";
+import { reportClientError } from "@/lib/telemetry";
 
 interface PanelErrorBoundaryProps extends ParentProps {
   readonly title: string;
 }
 
 function logPanelError(panel: string, err: unknown): void {
+  reportClientError(err, { source: "boundary", panel });
   console.error(
     JSON.stringify({
       level: "error",
@@ -22,7 +24,7 @@ export function PanelErrorBoundary(props: PanelErrorBoundaryProps) {
   return (
     <Errored
       fallback={(err, reset) => {
-        logPanelError(props.title, err);
+        logPanelError(props.title, err());
         return (
           <section class="rounded-2xl bg-rose-soft p-5 text-xs text-rose-bright">
             <div class="flex items-center justify-between gap-2">

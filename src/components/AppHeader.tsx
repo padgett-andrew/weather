@@ -84,7 +84,7 @@ export function AppHeader(props: AppHeaderProps) {
             type="button"
             onClick={() => props.onOpenLocations()}
             class="inline-flex h-11 max-w-[165px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3 text-xs font-medium text-text transition hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:h-9 sm:max-w-[220px]"
-            aria-label="Change location"
+            aria-label={`${props.activeLocation.name}, ${props.activeLocation.state} — Change location`}
           >
             <MapPin class="h-3.5 w-3.5 shrink-0 text-accent-bright" />
             <span class="truncate">

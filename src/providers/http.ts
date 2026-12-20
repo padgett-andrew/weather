@@ -79,9 +79,11 @@ export async function fetchJson<T = unknown>(
 
     if (res.ok) break;
     if (attempt < maxAttempts - 1 && RETRYABLE_STATUSES.has(res.status)) {
+      await res.body?.cancel().catch(() => undefined);
       await sleep(computeRetryDelayMs(res, attempt, retryDelayMs));
       continue;
     }
+    await res.body?.cancel().catch(() => undefined);
     throw new ProviderError(provider, `HTTP ${res.status} ${res.statusText}`, res.status);
   }
 

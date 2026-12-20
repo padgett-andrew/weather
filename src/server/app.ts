@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { GET as getHealth } from "@/app/api/health/route";
 import { GET as getLocationResolve } from "@/app/api/location/resolve/route";
 import { GET as getLocationSearch } from "@/app/api/location/search/route";
+import { POST as postTelemetry } from "@/app/api/telemetry/route";
 import { GET as getBasemapTile } from "@/app/api/tiles/basemap/[z]/[x]/[y]/route";
 import { GET as getAfd } from "@/app/api/weather/afd/route";
 import { GET as getAlerts } from "@/app/api/weather/alerts/route";
@@ -15,7 +16,7 @@ import { GET as getModels } from "@/app/api/weather/models/route";
 import { GET as getObservations } from "@/app/api/weather/observations/route";
 import { attachRequestWaitUntil, getRequestWaitUntil } from "@/services/application/server-cache";
 
-export const HTML_CSP = [
+const HTML_CSP_BASE_DIRECTIVES: readonly string[] = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
@@ -26,8 +27,10 @@ export const HTML_CSP = [
   "base-uri 'self'",
   "form-action 'self'",
   "object-src 'none'",
-  "upgrade-insecure-requests",
-].join("; ");
+];
+
+export const HTML_CSP_HTTP = HTML_CSP_BASE_DIRECTIVES.join("; ");
+export const HTML_CSP = [...HTML_CSP_BASE_DIRECTIVES, "upgrade-insecure-requests"].join("; ");
 
 export const BASELINE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "X-Content-Type-Options": "nosniff",
@@ -38,12 +41,27 @@ export const BASELINE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Cross-Origin-Opener-Policy": "same-origin",
 };
 
-export function applySecurityHeaders(headers: Headers, isHtml: boolean): void {
+export function isHttpsRequest(request: Request): boolean {
+  try {
+    if (new URL(request.url).protocol === "https:") return true;
+  } catch {
+    // Ignore malformed request URLs
+  }
+  const forwardedProto = request.headers.get("x-forwarded-proto");
+  if (forwardedProto) {
+    const firstProto = forwardedProto.split(",")[0]?.trim().toLowerCase();
+    if (firstProto === "https") return true;
+  }
+  return false;
+}
+
+export function applySecurityHeaders(headers: Headers, isHtml: boolean, isHttps = true): void {
   for (const [name, value] of Object.entries(BASELINE_SECURITY_HEADERS)) {
+    if (!isHttps && name === "Strict-Transport-Security") continue;
     headers.set(name, value);
   }
   if (isHtml) {
-    headers.set("Content-Security-Policy", HTML_CSP);
+    headers.set("Content-Security-Policy", isHttps ? HTML_CSP : HTML_CSP_HTTP);
     if (!headers.get("Cache-Control")?.includes("no-store")) {
       headers.set("Cache-Control", "public, max-age=0, must-revalidate");
     }
@@ -69,10 +87,11 @@ export function createWeatherApiApp() {
     const contentType = c.res.headers.get("Content-Type")?.toLowerCase() ?? "";
     const isHtml =
       contentType.includes("text/html") || c.req.path === "/" || c.req.path === "/index.html";
-    applySecurityHeaders(c.res.headers, isHtml);
+    applySecurityHeaders(c.res.headers, isHtml, isHttpsRequest(c.req.raw));
   });
 
   app.get("/api/health", () => getHealth());
+  app.post("/api/telemetry", (c) => postTelemetry(c.req.raw));
   app.get("/api/location/resolve", (c) => getLocationResolve(c.req.raw));
   app.get("/api/location/search", (c) => getLocationSearch(c.req.raw));
   app.get("/api/tiles/basemap/:z/:x/:y", (c) =>
@@ -99,7 +118,7 @@ export function createWeatherApiApp() {
 
   app.notFound((c) => {
     const res = c.json({ error: "Not found" }, 404, { "Cache-Control": "no-store" });
-    applySecurityHeaders(res.headers, false);
+    applySecurityHeaders(res.headers, false, isHttpsRequest(c.req.raw));
     return res;
   });
 
@@ -116,7 +135,7 @@ export function createWeatherApiApp() {
       })
     );
     const res = c.json({ error: "Internal server error" }, 500, { "Cache-Control": "no-store" });
-    applySecurityHeaders(res.headers, false);
+    applySecurityHeaders(res.headers, false, isHttpsRequest(c.req.raw));
     return res;
   });
 

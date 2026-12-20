@@ -1,5 +1,5 @@
 import { attachRequestWaitUntil } from "@/services/application/server-cache";
-import { applySecurityHeaders, createWeatherApiApp } from "./app";
+import { applySecurityHeaders, createWeatherApiApp, isHttpsRequest } from "./app";
 
 interface WorkerEnv {
   ASSETS?: {
@@ -35,7 +35,7 @@ export default {
       const contentType = headers.get("Content-Type")?.toLowerCase() ?? "";
       const isHtml =
         contentType.includes("text/html") || url.pathname === "/" || url.pathname === "/index.html";
-      applySecurityHeaders(headers, isHtml);
+      applySecurityHeaders(headers, isHtml, isHttpsRequest(request));
       return new Response(assetResponse.body, {
         status: assetResponse.status,
         statusText: assetResponse.statusText,

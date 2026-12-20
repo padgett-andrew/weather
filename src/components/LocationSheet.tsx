@@ -119,6 +119,28 @@ function getGeolocationSupportError(): string | null {
   return null;
 }
 
+function createAbortableGate() {
+  let seq = 0;
+  let controller: AbortController | null = null;
+  return {
+    next() {
+      seq += 1;
+      controller?.abort();
+      controller = new AbortController();
+      return { seq, controller };
+    },
+    isCurrent: (id: number) => id === seq,
+    clearController: () => {
+      controller = null;
+    },
+    cancel() {
+      seq += 1;
+      controller?.abort();
+      controller = null;
+    },
+  };
+}
+
 function useLocationLookup(open: () => boolean) {
   const [query, setQuery] = createSignal("");
   const [results, setResults] = createSignal<GeocodedLocation[]>([]);
@@ -126,10 +148,8 @@ function useLocationLookup(open: () => boolean) {
   const [resolving, setResolving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
-  let searchSeq = 0;
-  let resolveSeq = 0;
-  let searchController: AbortController | null = null;
-  let resolveController: AbortController | null = null;
+  const searchGate = createAbortableGate();
+  const resolveGate = createAbortableGate();
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clearDebounce = () => {
@@ -141,33 +161,31 @@ function useLocationLookup(open: () => boolean) {
 
   const cancelPending = () => {
     clearDebounce();
-    searchSeq += 1;
-    resolveSeq += 1;
-    searchController?.abort();
-    searchController = null;
-    resolveController?.abort();
-    resolveController = null;
+    searchGate.cancel();
+    resolveGate.cancel();
     setSearching(false);
     setResolving(false);
   };
 
   async function executeSearch(trimmed: string) {
-    const seq = ++searchSeq;
-    searchController?.abort();
-    const controller = new AbortController();
-    searchController = controller;
+    const { seq, controller } = searchGate.next();
     setSearching(true);
     setError(null);
     const out = await fetchLocationSearch(trimmed, controller.signal);
-    if (seq !== searchSeq || out.aborted) return;
-    searchController = null;
+    if (!searchGate.isCurrent(seq) || out.aborted) return;
+    searchGate.clearController();
     setResults(out.results);
     setError(out.error);
     setSearching(false);
   }
 
   createEffect(open, (isOpen) => {
-    if (!isOpen) cancelPending();
+    if (!isOpen) {
+      cancelPending();
+      setQuery("");
+      setResults([]);
+      setError(null);
+    }
     return () => cancelPending();
   });
 
@@ -178,9 +196,7 @@ function useLocationLookup(open: () => boolean) {
       if (!isOpen) return;
       const trimmed = text.trim();
       if (trimmed.length < 2) {
-        searchSeq += 1;
-        searchController?.abort();
-        searchController = null;
+        searchGate.cancel();
         setSearching(false);
         setResults([]);
         setError(null);
@@ -209,15 +225,12 @@ function useLocationLookup(open: () => boolean) {
     name?: string,
     state?: string
   ) {
-    const seq = ++resolveSeq;
-    resolveController?.abort();
-    const controller = new AbortController();
-    resolveController = controller;
+    const { seq, controller } = resolveGate.next();
     setResolving(true);
     setError(null);
     const out = await fetchResolvedLocation(lat, lon, controller.signal, name, state);
-    if (seq !== resolveSeq || out.aborted) return;
-    resolveController = null;
+    if (!resolveGate.isCurrent(seq) || out.aborted) return;
+    resolveGate.clearController();
     if (out.location) {
       onSelect(out.location);
       setQuery("");
@@ -235,19 +248,17 @@ function useLocationLookup(open: () => boolean) {
       setError(supportErr);
       return;
     }
-    const seq = ++resolveSeq;
-    resolveController?.abort();
-    resolveController = null;
+    const { seq } = resolveGate.next();
     setResolving(true);
     setError(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        if (seq === resolveSeq) {
+        if (resolveGate.isCurrent(seq)) {
           void resolveAndSelect(pos.coords.latitude, pos.coords.longitude, onSelect, onClose);
         }
       },
       (geoErr) => {
-        if (seq !== resolveSeq) return;
+        if (!resolveGate.isCurrent(seq)) return;
         setResolving(false);
         setError(formatGeolocationError(geoErr));
       },

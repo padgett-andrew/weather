@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { sortAlertsBySeverity } from "@/components/AlertBanner";
 import { type LocationConfig, MINNEAPOLIS_LOCATION } from "@/lib/config/locations";
-import { formatRelativeAge } from "@/lib/dashboard-cache";
+import { formatRelativeAge, readDashboardCache, writeDashboardCache } from "@/lib/dashboard-cache";
 import {
   createDashboardLoader,
   type DashboardFetcher,
@@ -12,7 +12,12 @@ import {
 import { classifyDegradation } from "@/lib/degradation";
 import type * as Api from "@/lib/types/dashboard";
 import type { WindowAgreementSummary } from "@/lib/types/weather";
-import { buildWeatherUrl, parseWeatherUrlParams } from "@/lib/url-state";
+import {
+  buildWeatherUrl,
+  findMatchingLocation,
+  parseWeatherUrlParams,
+  syncWeatherUrl,
+} from "@/lib/url-state";
 import { buildPercentileBand } from "@/services/domain/ensemble-stats";
 
 const ISO = "2026-12-17T12:00:00Z";
@@ -554,5 +559,91 @@ describe("dashboard loader progressive settling, refresh preservation & race gua
       "Severe Thunderstorm Warning",
       "Wind Advisory",
     ]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("does not resurrect >24h expired dashboard cache on partial write and evicts oldest entries on QuotaExceededError", () => {
+    const store = new Map<string, string>();
+    let failFirstWriteForKey: string | null = null;
+    const fakeStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (failFirstWriteForKey === k) {
+          failFirstWriteForKey = null;
+          throw new DOMException("Quota exceeded", "QuotaExceededError");
+        }
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      get length() {
+        return store.size;
+      },
+    } as unknown as Storage;
+
+    vi.stubGlobal("window", { localStorage: fakeStorage });
+
+    const t0 = Date.parse("2026-12-15T12:00:00Z");
+    const denverData = makeCityPayloads(DENVER, "KDEN");
+    writeDashboardCache("denver-co", { observations: denverData.observations }, t0);
+    expect(
+      readDashboardCache("denver-co", 24 * 60 * 60_000, t0 + 1000)?.observations
+    ).not.toBeNull();
+
+    // After 25h (>24h), writing a fresh alerts patch must NOT resurrect expired observations
+    const tExpired = t0 + 25 * 60 * 60_000;
+    writeDashboardCache("denver-co", { alerts: denverData.alerts }, tExpired);
+    const refreshed = readDashboardCache("denver-co", 24 * 60 * 60_000, tExpired + 1000);
+    expect(refreshed?.alerts).not.toBeNull();
+    expect(refreshed?.observations).toBeNull();
+
+    // Populate 3 indexed cities (newest -> oldest: city-c, city-b, city-a)
+    store.clear();
+    writeDashboardCache("city-a", { alerts: denverData.alerts }, t0);
+    writeDashboardCache("city-b", { alerts: denverData.alerts }, t0 + 1000);
+    writeDashboardCache("city-c", { alerts: denverData.alerts }, t0 + 2000);
+
+    // Trigger QuotaExceededError on writing city-d -> oldest (city-a) is evicted & retry succeeds
+    failFirstWriteForKey = "weather:swr-cache:v1:city-d";
+    writeDashboardCache("city-d", { alerts: denverData.alerts }, t0 + 3000);
+
+    expect(store.has("weather:swr-cache:v1:city-a")).toBe(false);
+    expect(store.has("weather:swr-cache:v1:city-c")).toBe(true);
+    expect(store.has("weather:swr-cache:v1:city-d")).toBe(true);
+  });
+
+  it("matches saved candidates before isNearMinneapolis fallback and guards history.replaceState errors", () => {
+    const suburb: LocationConfig = {
+      ...MINNEAPOLIS_LOCATION,
+      id: "st-anthony-mn",
+      name: "St. Anthony",
+      lat: 44.995,
+      lon: -93.24,
+    };
+
+    // Suburb is within 0.05° of Minneapolis (isNearMinneapolis === true), yet saved candidate wins
+    const matched = findMatchingLocation(44.995, -93.24, [MINNEAPOLIS_LOCATION, suburb]);
+    expect(matched?.id).toBe("st-anthony-mn");
+
+    // Without a saved candidate nearby, Minneapolis fallback still applies within 0.05°
+    const fallback = findMatchingLocation(44.995, -93.24, [DENVER]);
+    expect(fallback?.id).toBe(MINNEAPOLIS_LOCATION.id);
+
+    vi.stubGlobal("window", {
+      location: { pathname: "/", search: "" },
+      history: {
+        replaceState: () => {
+          throw new DOMException("SecurityError", "SecurityError");
+        },
+      },
+    });
+    expect(() => syncWeatherUrl(DENVER, "radar")).not.toThrow();
   });
 });

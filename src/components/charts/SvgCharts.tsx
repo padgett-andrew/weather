@@ -1,4 +1,5 @@
-import { createMemo, Show } from "solid-js";
+import { ChartLiveRegion } from "@apadgett/design/solid";
+import { createEffect, createMemo, Show, untrack } from "solid-js";
 import { type AxisBounds, computeAxisBounds, tickValueAtSlot, Y_TICK_SLOTS } from "./chart-bounds";
 import type {
   ChartBand,
@@ -20,6 +21,7 @@ import {
   ChartLegendReadout,
   ChartSeriesLayer,
   ChartXAxisLabels,
+  formatChartLiveAnnouncement,
 } from "./SvgChartLayers";
 
 export type { ChartSeries };
@@ -140,8 +142,36 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
       resolveScrubIndex(clientX, rect, width(), pad().left, plotW(), props.labels.length),
   });
 
+  createEffect(
+    () => props.labels.length,
+    (len) => {
+      const idx = untrack(scrub.hoverIdx);
+      if (idx !== null && (len <= 0 || idx >= len)) {
+        scrub.clear();
+      }
+    }
+  );
+
+  const activeIndex = createMemo(() => {
+    const idx = scrub.hoverIdx();
+    return idx !== null && idx >= 0 && idx < props.labels.length ? idx : null;
+  });
+
+  const liveAnnouncement = createMemo(() =>
+    formatChartLiveAnnouncement({
+      labels: props.labels,
+      series: props.series,
+      readoutNotes: props.readoutNotes,
+      yUnit: props.yUnit,
+      yRightUnit: props.yRightUnit,
+      activeIndex: activeIndex(),
+      isCompact: chartBox.isCompact(),
+    })
+  );
+
   return (
     <div ref={chartBox.ref} class="relative w-full select-none">
+      <ChartLiveRegion text={liveAnnouncement()} />
       <ChartLegendReadout
         labels={props.labels}
         series={props.series}
@@ -149,20 +179,17 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
         readoutNotes={props.readoutNotes}
         yUnit={props.yUnit}
         yRightUnit={props.yRightUnit}
-        activeIndex={scrub.hoverIdx()}
+        activeIndex={activeIndex()}
         isCompact={chartBox.isCompact()}
-        pinned={scrub.pinned()}
+        pinned={scrub.pinned() && activeIndex() !== null}
         onClearPin={() => scrub.clear()}
       />
 
       <svg
         viewBox={`0 0 ${width()} ${height()}`}
-        tabindex={0}
         class="block h-auto w-full touch-pan-y overflow-visible rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-        role="img"
-        aria-roledescription="interactive chart"
         aria-label={props.ariaLabel ?? "Weather chart"}
-        {...scrub.handlers}
+        {...scrub.svgProps}
       >
         <SvgAxesLayer
           width={width()}
@@ -207,7 +234,7 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
         />
 
         <ChartCrosshairOverlay
-          activeIndex={scrub.hoverIdx()}
+          activeIndex={activeIndex()}
           series={props.series}
           topY={pad().top}
           bottomY={pad().top + plotH()}
