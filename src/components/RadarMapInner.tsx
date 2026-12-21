@@ -263,7 +263,7 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
       });
       basemapTheme = theme.resolved();
       basemap = L.tileLayer(basemapUrl(basemapTheme), {
-        attribution: "&copy; OpenStreetMap &copy; CARTO · IEM / NOAA",
+        attribution: "&copy; OpenStreetMap &copy; CARTO · NOAA / NWS",
         maxZoom: 15,
       }).addTo(inst);
       map = inst;

@@ -276,11 +276,21 @@ export interface WinterRealitySummary {
   readonly hourly: readonly HourlyThermalPoint[];
 }
 
+export interface RadarTileSource {
+  readonly url: string;
+  readonly kind: "wms" | "xyz";
+  readonly layers?: string;
+  readonly timeMode?: "point" | "window";
+}
+
 export interface NexradFrame {
   readonly id: string;
   readonly label: string;
   readonly minutesAgo: number;
   readonly tileUrlTemplate: string;
+  readonly wmsLayers?: string;
+  readonly wmsTimeMode?: "point" | "window";
+  readonly fallbackSources?: readonly RadarTileSource[];
 }
 
 export interface LocalStormReport {
