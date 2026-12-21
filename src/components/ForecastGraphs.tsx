@@ -1,53 +1,33 @@
-import type { ChartThemePalette } from "@apadgett/design/tokens";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { computePrecipRateAxisMax } from "@/components/charts/chart-bounds";
-import type { ChartSeries } from "@/components/charts/chart-types";
 import { WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { Cloud, CloudRain, type IconProps, Thermometer, Wind } from "@/components/ui/Icons";
 import { SegmentedControl, useChartTheme } from "@/components/ui/Primitives";
-import type { DailyForecastPoint, HourlyForecastPoint } from "@/lib/types/weather";
+import type {
+  DailyForecastPoint,
+  HourlyForecastPoint,
+  NwsGridpointDailySnow,
+} from "@/lib/types/weather";
 import { degToCompass16, formatHourTick } from "@/services/domain/forecast-utils";
 import { findCurrentHourIndex } from "@/services/domain/time-window";
 import { describeWmoCode } from "@/services/domain/wmo-codes";
 import { ForecastDaySummary } from "./ForecastDaySummary";
-
-type ForecastChartMetric = "temp" | "precip" | "wind" | "clouds";
-type ForecastChartScope = "day" | "48h" | "10d";
+import {
+  buildForecastChartSpec,
+  type ForecastChartDatum,
+  type ForecastChartMetric,
+  type ForecastChartScope,
+  type PrecipPlotMode,
+} from "./forecast-chart-spec";
 
 interface ForecastGraphsProps {
   readonly selectedDay: DailyForecastPoint | null;
   readonly selectedDayIndex: number;
   readonly todayIsoDate?: string;
   readonly hourly: readonly HourlyForecastPoint[];
+  readonly nwsDay?: NwsGridpointDailySnow | null;
   readonly timezone?: string;
   readonly now?: Date;
-}
-
-interface ForecastChartDatum {
-  readonly tick: string;
-  readonly condition: string;
-  readonly tempF: number | null;
-  readonly feelsLikeF: number | null;
-  readonly dewpointF: number | null;
-  readonly precipProbPct: number | null;
-  readonly precipIn: number | null;
-  readonly snowfallIn: number | null;
-  readonly windMph: number | null;
-  readonly windGustMph: number | null;
-  readonly windCompass: string;
-  readonly cloudCoverPct: number | null;
-  readonly humidityPct: number | null;
-}
-
-interface ForecastChartSpec {
-  readonly series: ChartSeries[];
-  readonly yUnit: string;
-  readonly yMin?: number;
-  readonly yMax?: number;
-  readonly yRightUnit?: string;
-  readonly yRightMin?: number;
-  readonly yRightMax?: number;
 }
 
 const METRIC_TABS: readonly {
@@ -79,135 +59,6 @@ export function sliceForecastHourlyScope(
     return hourly.slice(startIdx, startIdx + 48);
   }
   return hourly.slice(startIdx).filter((_, idx) => idx % 3 === 0);
-}
-
-function buildForecastChartSpec(
-  metric: ForecastChartMetric,
-  data: readonly ForecastChartDatum[],
-  ct: ChartThemePalette
-): ForecastChartSpec {
-  if (metric === "temp") {
-    return {
-      yUnit: "°",
-      series: [
-        {
-          id: "temp",
-          label: "Temp",
-          color: ct.amber,
-          values: data.map((d) => d.tempF),
-          kind: "area",
-          strokeWidth: 2.2,
-          unit: "°",
-        },
-        {
-          id: "feels",
-          label: "Feels like",
-          color: ct.accent,
-          values: data.map((d) => d.feelsLikeF),
-          dashed: true,
-          strokeWidth: 1.6,
-          unit: "°",
-        },
-        {
-          id: "dew",
-          label: "Dew Point",
-          color: ct.sage,
-          values: data.map((d) => d.dewpointF),
-          dashed: true,
-          strokeWidth: 1.4,
-          unit: "°",
-        },
-      ],
-    };
-  }
-  if (metric === "precip") {
-    const hasSnow = data.some((d) => (d.snowfallIn ?? 0) > 0);
-    const precipValues = data.map((d) => d.precipIn);
-    return {
-      yUnit: "%",
-      yMin: 0,
-      yMax: 100,
-      yRightUnit: '"',
-      yRightMin: 0,
-      yRightMax: computePrecipRateAxisMax(precipValues),
-      series: [
-        {
-          id: "prob",
-          label: "Chance",
-          color: ct.accent,
-          values: data.map((d) => d.precipProbPct),
-          kind: "area",
-          strokeWidth: 2,
-          unit: "%",
-        },
-        {
-          id: "precip",
-          label: hasSnow ? "Liquid (in/hr)" : "Rain (in/hr)",
-          color: ct.teal,
-          values: precipValues,
-          kind: "bar",
-          yAxis: "right",
-          fillOpacity: 0.65,
-          formatValue: (v) => `${v.toFixed(2)}"/hr`,
-        },
-      ],
-    };
-  }
-  if (metric === "wind") {
-    return {
-      yUnit: " mph",
-      yMin: 0,
-      series: [
-        {
-          id: "wind",
-          label: "Wind",
-          color: ct.teal,
-          values: data.map((d) => d.windMph),
-          kind: "area",
-          strokeWidth: 2,
-          unit: " mph",
-          formatValue: (v, idx) => {
-            const dir = data[idx]?.windCompass;
-            return dir && dir !== "—" ? `${dir} ${Math.round(v)} mph` : `${Math.round(v)} mph`;
-          },
-        },
-        {
-          id: "gust",
-          label: "Gusts",
-          color: ct.amber,
-          values: data.map((d) => d.windGustMph),
-          dashed: true,
-          strokeWidth: 1.7,
-          unit: " mph",
-        },
-      ],
-    };
-  }
-  return {
-    yUnit: "%",
-    yMin: 0,
-    yMax: 100,
-    series: [
-      {
-        id: "clouds",
-        label: "Clouds",
-        color: ct.muted,
-        values: data.map((d) => d.cloudCoverPct),
-        kind: "area",
-        strokeWidth: 2,
-        unit: "%",
-      },
-      {
-        id: "humidity",
-        label: "Humidity",
-        color: ct.accent,
-        values: data.map((d) => d.humidityPct),
-        dashed: true,
-        strokeWidth: 1.7,
-        unit: "%",
-      },
-    ],
-  };
 }
 
 function ForecastMetricTabs(props: {
@@ -270,6 +121,7 @@ function ForecastMetricTabs(props: {
 export function ForecastGraphs(props: ForecastGraphsProps) {
   const [metric, setMetric] = createSignal<ForecastChartMetric>("temp");
   const [scope, setScope] = createSignal<ForecastChartScope>("day");
+  const [precipMode, setPrecipMode] = createSignal<PrecipPlotMode>("snow");
   const getChartTheme = useChartTheme();
 
   createEffect(
@@ -308,6 +160,8 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
     }));
   });
 
+  const hasSnowInSlice = createMemo(() => chartData().some((d) => (d.snowfallIn ?? 0) > 0));
+
   const nowVerticalMarker = createMemo(() => {
     if (
       scope() !== "day" ||
@@ -335,7 +189,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
   });
 
   const chartSpec = createMemo(() =>
-    buildForecastChartSpec(metric(), chartData(), getChartTheme())
+    buildForecastChartSpec(metric(), chartData(), getChartTheme(), precipMode())
   );
 
   return (
@@ -346,6 +200,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
             day={day()}
             dayIndex={props.selectedDayIndex}
             todayIsoDate={props.todayIsoDate}
+            nwsDay={props.nwsDay}
           />
         )}
       </Show>
@@ -353,16 +208,30 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <ForecastMetricTabs metric={metric()} onSelect={setMetric} />
 
-        <SegmentedControl
-          value={scope()}
-          onChange={setScope}
-          ariaLabel="Forecast chart timeframe"
-          options={[
-            { value: "day", label: "Day" },
-            { value: "48h", label: "48h" },
-            { value: "10d", label: "10-Day" },
-          ]}
-        />
+        <div class="flex flex-wrap items-center gap-2">
+          <Show when={metric() === "precip" && hasSnowInSlice()}>
+            <SegmentedControl
+              value={precipMode()}
+              onChange={setPrecipMode}
+              ariaLabel="Precipitation display"
+              options={[
+                { value: "snow", label: "Snow" },
+                { value: "liquid", label: "Liquid" },
+              ]}
+            />
+          </Show>
+
+          <SegmentedControl
+            value={scope()}
+            onChange={setScope}
+            ariaLabel="Forecast chart timeframe"
+            options={[
+              { value: "day", label: "Day" },
+              { value: "48h", label: "48h" },
+              { value: "10d", label: "10-Day" },
+            ]}
+          />
+        </div>
       </div>
 
       <div class="w-full">

@@ -293,4 +293,76 @@ describe("PoP deconstruction", () => {
       expect(r.headline.toLowerCase()).not.toContain("precip");
     }
   });
+
+  it("reports snowfall volume instead of liquid QPF in detail copy when snow is expected", () => {
+    const snowyWindow: WindowAgreementSummary = {
+      ...makeWindow(75, 0.45, 0.72),
+      snowIn: { p10: 1.5, p50: 3.5, p90: 5.8, min: 0.5, max: 7.0, validMembers: 100 },
+      conditionalSnowIn: { p10: 2.0, p50: 4.0, p90: 6.2, min: 1.0, max: 7.0, validMembers: 75 },
+    };
+
+    const steadySnow = deconstructPop({
+      window24h: snowyWindow,
+      rainMm: [0, 0, 0],
+      showersMm: [0, 0, 0],
+      capeJKg: [0, 0, 0],
+      pressureMslHpa: [1014, 1013, 1012, 1011, 1010, 1009, 1008],
+      snowLikely: true,
+    });
+    expect(steadySnow.headline).toBe("Steady snow likely");
+    expect(steadySnow.detail).toContain('4.0"–6.2" snow');
+    expect(steadySnow.detail).not.toContain('0.45"');
+
+    const boomOrBustSnow = deconstructPop({
+      window24h: { ...snowyWindow, agreementPct: 35, wetMembers: 35 },
+      rainMm: [0, 0, 0],
+      showersMm: [0, 0, 0],
+      capeJKg: [0, 0, 0],
+      pressureMslHpa: [1014, 1012, 1010, 1008, 1006, 1004, 1002],
+      snowLikely: true,
+    });
+    expect(boomOrBustSnow.storyType).toBe("boom-or-bust-miss");
+    expect(boomOrBustSnow.detail).toContain('4.0"–6.2" snow');
+
+    const freezingOverride = deconstructPop({
+      window24h: snowyWindow,
+      rainMm: [3, 3, 2],
+      showersMm: [0, 0, 0],
+      capeJKg: [0, 0, 0],
+      pressureMslHpa: [1014, 1013, 1012, 1011, 1010, 1009, 1008],
+      freezingRainLikely: true,
+    });
+    expect(freezingOverride.headline).toBe("Freezing rain likely");
+    expect(freezingOverride.detail).toContain('0.45"–0.72"');
+    expect(freezingOverride.detail).not.toContain("snow");
+
+    const lightSnowWindow: WindowAgreementSummary = {
+      ...makeWindow(70, 0.12, 0.2),
+      snowIn: { p10: 0.4, p50: 0.8, p90: 1.5, min: 0.1, max: 2.0, validMembers: 100 },
+      conditionalSnowIn: { p10: 0.5, p50: 0.8, p90: 1.5, min: 0.2, max: 2.0, validMembers: 70 },
+    };
+    const lightWidespread = deconstructPop({
+      window24h: lightSnowWindow,
+      rainMm: [0, 0],
+      showersMm: [0, 0],
+      capeJKg: [0, 0],
+      pressureMslHpa: [1014, 1014, 1014, 1014, 1014, 1014, 1014],
+      snowLikely: true,
+    });
+    expect(lightWidespread.detail).toBe('Most models agree on light snow (0.8"–1.5").');
+    expect(lightWidespread.detail.match(/snow/gi)).toHaveLength(1);
+
+    const lightMinority = deconstructPop({
+      window24h: { ...lightSnowWindow, agreementPct: 30, wetMembers: 30 },
+      rainMm: [0, 0],
+      showersMm: [0, 0],
+      capeJKg: [0, 0],
+      pressureMslHpa: [1014, 1014, 1014, 1014, 1014, 1014, 1014],
+      snowLikely: true,
+    });
+    expect(lightMinority.detail).toBe(
+      'Only a minority of models bring snow, with 0.8"–1.5" possible.'
+    );
+    expect(lightMinority.detail.match(/snow/gi)).toHaveLength(1);
+  });
 });

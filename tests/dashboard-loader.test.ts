@@ -97,6 +97,7 @@ function createMockDashboardState() {
     models: null as Api.ModelsApiResponse | null,
     afd: null as Api.AfdApiResponse | null,
     convective: null as Api.ConvectiveApiResponse | null,
+    winterMap: null as Api.WinterMapApiResponse | null,
     climate: null as Api.ClimateApiResponse | null,
     clientErrors: [] as string[],
     failedAreas: [] as string[],
@@ -125,6 +126,9 @@ function createMockDashboardState() {
     },
     setConvective: (v) => {
       state.convective = v;
+    },
+    setWinterMap: (v) => {
+      state.winterMap = v;
     },
     setClimate: (v) => {
       state.climate = v;
@@ -229,6 +233,27 @@ function makeCityPayloads(loc: LocationConfig, stationId: string) {
       degradedSources: [],
       fetchedAt: ISO,
     } satisfies Api.ConvectiveApiResponse,
+    winterMap: {
+      fetchedAt: ISO,
+      activePwpfDay: 3,
+      activeChartDay: 3,
+      pwpfBands: [],
+      wsoBands: [],
+      chartPrecip: [],
+      chartFronts: [],
+      chartCenters: [],
+      regionalGrid: [],
+      pointOdds: {
+        snow4PctRange: "40–69%",
+        snow8PctRange: "10–39%",
+        snow12PctRange: null,
+        ice025PctRange: null,
+        wsoPct: 30,
+        activeDay: 3,
+        precipTypeAtPoint: "mix",
+      },
+      degradedSources: [],
+    } satisfies Api.WinterMapApiResponse,
     climate: {
       climate: {
         stationId,
@@ -257,6 +282,7 @@ function pickEndpoint<T>(url: string, src: ReturnType<typeof makeCityPayloads>):
   if (url.includes("/models?")) return src.models as T;
   if (url.includes("/afd?")) return src.afd as T;
   if (url.includes("/convective?")) return src.convective as T;
+  if (url.includes("/winter-map?")) return src.winterMap as T;
   return src.climate as T;
 }
 
@@ -365,7 +391,7 @@ describe("dashboard loader progressive settling, refresh preservation & race gua
       useCache: false,
     });
 
-    // Wait a couple microtasks so fast observations/forecast/alerts settle before slow models
+    // Wait a couple microtasks so fast observations/forecast/alerts/winter-map settle before slow models
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -374,15 +400,22 @@ describe("dashboard loader progressive settling, refresh preservation & race gua
     expect(state.forecast?.sourceModel).toBe("NBM");
     expect(state.loading).toBe(false);
     expect(state.refreshing).toBe(true);
-    // Secondary tabs (convective, afd, climate) are deferred on initial Today load
+    // Forecast carries NWS grid params and winterMap populates immediately in background on Today
+    expect(requestedUrls.some((u) => u.includes("/forecast?") && u.includes("office=MPX"))).toBe(
+      true
+    );
+    expect(requestedUrls.some((u) => u.includes("/winter-map?"))).toBe(true);
+    expect(state.winterMap?.pointOdds.snow4PctRange).toBe("40–69%");
+    // Secondary tabs (convective, afd, climate) remain deferred on initial Today load
     expect(requestedUrls.some((u) => u.includes("/convective?"))).toBe(false);
     expect(requestedUrls.some((u) => u.includes("/afd?"))).toBe(false);
 
-    // Switching to Radar triggers convective immediately without waiting for idle
+    // Switching to Radar triggers convective immediately without double-fetching winterMap
     loader.ensureTabLoaded("radar");
     await Promise.resolve();
     await Promise.resolve();
     expect(requestedUrls.some((u) => u.includes("/convective?"))).toBe(true);
+    expect(requestedUrls.filter((u) => u.includes("/winter-map?"))).toHaveLength(1);
     expect(state.convective?.spcDay1Category).toBe("NONE");
 
     slowModels.resolve();
@@ -611,12 +644,12 @@ describe("dashboard loader progressive settling, refresh preservation & race gua
     writeDashboardCache("city-c", { alerts: denverData.alerts }, t0 + 2000);
 
     // Trigger QuotaExceededError on writing city-d -> oldest (city-a) is evicted & retry succeeds
-    failFirstWriteForKey = "weather:swr-cache:v1:city-d";
+    failFirstWriteForKey = "weather:swr-cache:v2:city-d";
     writeDashboardCache("city-d", { alerts: denverData.alerts }, t0 + 3000);
 
-    expect(store.has("weather:swr-cache:v1:city-a")).toBe(false);
-    expect(store.has("weather:swr-cache:v1:city-c")).toBe(true);
-    expect(store.has("weather:swr-cache:v1:city-d")).toBe(true);
+    expect(store.has("weather:swr-cache:v2:city-a")).toBe(false);
+    expect(store.has("weather:swr-cache:v2:city-c")).toBe(true);
+    expect(store.has("weather:swr-cache:v2:city-d")).toBe(true);
   });
 
   it("matches saved candidates before isNearMinneapolis fallback and guards history.replaceState errors", () => {

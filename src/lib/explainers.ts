@@ -1,4 +1,4 @@
-import type { SemanticTone } from "@/lib/types/weather";
+import type { SemanticTone, SnowExceedanceOdds } from "@/lib/types/weather";
 
 interface ExplainerSection {
   readonly heading: string;
@@ -21,20 +21,36 @@ function formatConditionalRange(p50: number | null, p90: number | null): string 
   return `${p50.toFixed(2)}" if wet`;
 }
 
-function summarizePopToday(agreementPct: number | null, conditionalP50In: number | null): string {
+function formatConditionalSnowRange(p50: number | null, p90: number | null): string | null {
+  if (p50 === null || p50 < 0.3) return null;
+  if (p90 !== null && p90 >= p50 + 0.5) {
+    return `${p50.toFixed(1)}"–${p90.toFixed(1)}" snow if it hits`;
+  }
+  return `${p50.toFixed(1)}" snow if it hits`;
+}
+
+function summarizePopToday(
+  agreementPct: number | null,
+  conditionalP50In: number | null,
+  snowLikely?: boolean
+): string {
   if (agreementPct === null) return "Waiting for ensemble totals.";
   if (agreementPct < 15) {
     return "Nearly every model run stays dry over the next 24 hours.";
   }
   const wetP50 = conditionalP50In ?? 0;
   if (agreementPct < 50 && wetP50 >= 0.25) {
-    return "Fewer than half of model runs hit the area, but the wetter runs bring meaningful totals — storm track is the hinge.";
+    return snowLikely
+      ? "Fewer than half of model runs hit the area, but snowier tracks bring meaningful accumulation — storm track is the hinge."
+      : "Fewer than half of model runs hit the area, but the wetter runs bring meaningful totals — storm track is the hinge.";
   }
   if (agreementPct < 50) {
     return "Only a minority of runs bring precipitation, and even those stay light.";
   }
   if (wetP50 >= 0.35) {
-    return "Most model runs agree on measurable precipitation with solid totals.";
+    return snowLikely
+      ? "Most model runs agree on measurable snowfall with solid accumulation."
+      : "Most model runs agree on measurable precipitation with solid totals.";
   }
   return "Most model runs bring precipitation, though totals stay modest.";
 }
@@ -45,8 +61,18 @@ export function buildPopRealityExplainer(params: {
   readonly validMembers: number;
   readonly conditionalP50In: number | null;
   readonly conditionalP90In: number | null;
+  readonly snowLikely?: boolean;
+  readonly conditionalSnowP50In?: number | null;
+  readonly conditionalSnowP90In?: number | null;
 }): MeteorologyExplainer {
-  const condRange = formatConditionalRange(params.conditionalP50In, params.conditionalP90In);
+  const snowRange = params.snowLikely
+    ? formatConditionalSnowRange(
+        params.conditionalSnowP50In ?? null,
+        params.conditionalSnowP90In ?? null
+      )
+    : null;
+  const condRange =
+    snowRange ?? formatConditionalRange(params.conditionalP50In, params.conditionalP90In);
 
   const reading =
     params.agreementPct !== null
@@ -55,17 +81,17 @@ export function buildPopRealityExplainer(params: {
 
   return {
     id: "pop-reality",
-    title: "Rain Chance vs. Intensity",
+    title: params.snowLikely ? "Snow Chance vs. Amount" : "Rain Chance vs. Intensity",
     tone: "accent",
     currentReading: reading,
     sections: [
       {
         heading: "Today",
-        body: summarizePopToday(params.agreementPct, params.conditionalP50In),
+        body: summarizePopToday(params.agreementPct, params.conditionalP50In, params.snowLikely),
       },
       {
         heading: "How it works",
-        body: "Standard forecasts fold two questions into one percentage: whether precipitation reaches you, and how hard it falls. Separating model agreement from wet-run totals shows whether 30% means passing drizzle or a grazing storm.",
+        body: "Standard forecasts fold two questions into one percentage: whether precipitation reaches you, and how hard it falls. Separating model agreement from wet-run totals shows whether 30% means passing flurries or a grazing storm.",
       },
     ],
   };
@@ -100,30 +126,60 @@ function formatExplainerInches(v: number | null): string {
   return v === null ? "—" : `${v}"`;
 }
 
+function buildExceedanceSection(
+  ex: SnowExceedanceOdds | null | undefined
+): ExplainerSection | null {
+  if (!ex || ex.ge1Pct <= 0) return null;
+  const lines = [
+    `1"+ snow: ${ex.ge1Pct}%`,
+    `2"+ snow: ${ex.ge2Pct}%`,
+    `4"+ snow: ${ex.ge4Pct}%`,
+    ...(ex.ge6Pct > 0 ? [`6"+ snow: ${ex.ge6Pct}%`] : []),
+    ...(ex.ge8Pct > 0 ? [`8"+ snow: ${ex.ge8Pct}%`] : []),
+    ...(ex.ge12Pct > 0 ? [`12"+ snow: ${ex.ge12Pct}%`] : []),
+  ];
+  return {
+    heading: "Threshold odds",
+    body: lines.join(" · "),
+  };
+}
+
 export function buildEnsembleSpreadExplainer(params: {
   readonly totalMembers: number;
   readonly p10: number | null;
   readonly p50: number | null;
   readonly p90: number | null;
+  readonly mode?: "qpf" | "snow";
+  readonly horizonHours?: number;
+  readonly snowExceedance?: SnowExceedanceOdds | null;
 }): MeteorologyExplainer {
-  const isDry72h = params.p90 === 0 && (params.p50 === null || params.p50 === 0);
-  const currentReading = isDry72h
-    ? "Dry next 72h"
+  const hours = params.horizonHours ?? 72;
+  const isSnow = params.mode === "snow";
+  const isDry = params.p90 === 0 && (params.p50 === null || params.p50 === 0);
+  const currentReading = isDry
+    ? isSnow
+      ? `No accumulating snow next ${hours}h`
+      : `Dry next ${hours}h`
     : params.p50 !== null
-      ? `72h Low ${formatExplainerInches(params.p10)} · Median ${formatExplainerInches(params.p50)} · High ${formatExplainerInches(params.p90)}`
+      ? `${hours}h${isSnow ? " Snow" : ""} Low ${formatExplainerInches(params.p10)} · Median ${formatExplainerInches(params.p50)} · High ${formatExplainerInches(params.p90)}`
       : params.totalMembers > 0
         ? `${params.totalMembers} ensemble runs`
         : undefined;
 
+  const exceedanceSection = isSnow ? buildExceedanceSection(params.snowExceedance) : null;
+
   return {
     id: "ensemble-spread",
-    title: "Ensemble Spread",
+    title: isSnow ? "Snowfall Spread" : "Ensemble Spread",
     tone: "violet",
     currentReading,
     sections: [
+      ...(exceedanceSection ? [exceedanceSection] : []),
       {
         heading: "Reading the band",
-        body: "Median (P50) is the middle outcome across 100+ GEFS, ECMWF, and ICON runs. Low (P10) marks the drier end and High (P90) the wetter end.",
+        body: isSnow
+          ? "Median is the middle snowfall outcome across GEFS, ECMWF, and ICON runs. Low marks the lighter-end scenario and High marks the heavier-end storm track."
+          : "Median (P50) is the middle outcome across 100+ GEFS, ECMWF, and ICON runs. Low (P10) marks the drier end and High (P90) the wetter end.",
       },
       {
         heading: "Spread means uncertainty",

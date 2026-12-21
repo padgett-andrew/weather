@@ -10,6 +10,7 @@ import {
   loadCachedAfd,
   loadCachedClimate,
   loadCachedConvective,
+  loadCachedWinterMap,
 } from "./secondary-weather-loaders";
 import { type WaitUntilFn, withJsonRouteCache } from "./server-cache";
 import {
@@ -117,23 +118,25 @@ export async function assembleServerWeatherSnapshot(
   const customStations =
     !isNearMinneapolis(input.lat, input.lon) && Boolean(input.stations?.length);
 
-  const [obsRes, fcRes, ensRes, modRes, afdRes, convRes, climRes] = await Promise.allSettled([
-    loadCachedObservations(location, customStations, input.waitUntil),
-    loadCachedForecast(location, 10, input.waitUntil),
-    loadCachedEnsemble(location, input.waitUntil),
-    loadCachedModels(location, input.waitUntil),
-    loadCachedAfd(location.nwsOffice, input.waitUntil),
-    loadCachedConvective(location, input.waitUntil),
-    loadCachedClimate(
-      {
-        lat: location.lat,
-        lon: location.lon,
-        timezone: location.timezone,
-        stationId: location.stations[0]?.id,
-      },
-      input.waitUntil
-    ),
-  ]);
+  const [obsRes, fcRes, ensRes, modRes, afdRes, convRes, climRes, winterMapRes] =
+    await Promise.allSettled([
+      loadCachedObservations(location, customStations, input.waitUntil),
+      loadCachedForecast(location, 10, input.waitUntil),
+      loadCachedEnsemble(location, input.waitUntil),
+      loadCachedModels(location, input.waitUntil),
+      loadCachedAfd(location.nwsOffice, input.waitUntil),
+      loadCachedConvective(location, input.waitUntil),
+      loadCachedClimate(
+        {
+          lat: location.lat,
+          lon: location.lon,
+          timezone: location.timezone,
+          stationId: location.stations[0]?.id,
+        },
+        input.waitUntil
+      ),
+      loadCachedWinterMap(location, input.waitUntil),
+    ]);
 
   const observations = obsRes.status === "fulfilled" ? obsRes.value.value : null;
   const forecast = fcRes.status === "fulfilled" ? fcRes.value.value : null;
@@ -142,6 +145,7 @@ export async function assembleServerWeatherSnapshot(
   const afd = afdRes.status === "fulfilled" ? afdRes.value.value : null;
   const convective = convRes.status === "fulfilled" ? convRes.value.value : null;
   const climate = climRes.status === "fulfilled" ? (climRes.value?.value ?? null) : null;
+  const winterMap = winterMapRes.status === "fulfilled" ? winterMapRes.value.value : null;
 
   const degradedSources = [
     ...(observations?.degradedSources ?? ["NWS Observations (unavailable)"]),
@@ -162,6 +166,7 @@ export async function assembleServerWeatherSnapshot(
     afd,
     convective,
     climate,
+    winterMap,
     degradedSources,
     now: new Date(),
   });

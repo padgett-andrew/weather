@@ -8,6 +8,7 @@ import type {
   MetroSpreadSummary,
   ModelSummaryRow,
   NexradFrame,
+  NwsGridpointSnowSummary,
   ParsedAfd,
   PrimaryAtmosphereSeries,
   SpcDayOutlookSummary,
@@ -50,6 +51,7 @@ export interface EnsembleApiResponse {
     readonly h24: WindowAgreementSummary;
     readonly h48: WindowAgreementSummary;
     readonly h72: WindowAgreementSummary;
+    readonly h96?: WindowAgreementSummary;
   };
   readonly hourly: readonly HourlyEnsemblePoint[];
   readonly degradedSources: readonly string[];
@@ -93,8 +95,102 @@ export interface ForecastApiResponse {
   readonly sourceModel: string;
   readonly daily: readonly DailyForecastPoint[];
   readonly hourly: readonly HourlyForecastPoint[];
+  readonly nwsSnow?: NwsGridpointSnowSummary | null;
   readonly degradedSources: readonly string[];
   readonly fetchedAt: string;
+}
+
+export type WpcStormDay = 1 | 2 | 3;
+
+export type WinterPrecipZoneKind = "snow" | "mix" | "rain" | "freezingRain" | "heavySnow";
+
+export type WinterGeoJsonGeometry =
+  | { readonly type: "Point"; readonly coordinates: readonly number[] }
+  | { readonly type: "LineString"; readonly coordinates: readonly (readonly number[])[] }
+  | {
+      readonly type: "MultiLineString";
+      readonly coordinates: readonly (readonly (readonly number[])[])[];
+    }
+  | {
+      readonly type: "Polygon";
+      readonly coordinates: readonly (readonly (readonly number[])[])[];
+    }
+  | {
+      readonly type: "MultiPolygon";
+      readonly coordinates: readonly (readonly (readonly (readonly number[])[])[])[];
+    };
+
+export interface WpcProbBandFeature {
+  readonly threshold: "snow4" | "snow8" | "snow12" | "ice025";
+  readonly day: WpcStormDay;
+  readonly riskLevel: 1 | 2 | 3;
+  readonly label: string;
+  readonly probRangeText: string;
+  readonly validStart: string | null;
+  readonly validEnd: string | null;
+  readonly geometry: WinterGeoJsonGeometry;
+}
+
+export interface WpcWsoFeature {
+  readonly probPct: number;
+  readonly label: string;
+  readonly validTime: string | null;
+  readonly geometry: WinterGeoJsonGeometry;
+}
+
+export interface WpcChartPrecipFeature {
+  readonly kind: WinterPrecipZoneKind;
+  readonly day: WpcStormDay;
+  readonly label: string;
+  readonly geometry: WinterGeoJsonGeometry;
+}
+
+export interface WpcChartFrontFeature {
+  readonly kind: "cold" | "warm" | "stationary" | "occluded" | "trough";
+  readonly day: WpcStormDay;
+  readonly label: string;
+  readonly geometry: WinterGeoJsonGeometry;
+}
+
+export interface WpcChartCenterFeature {
+  readonly kind: "low" | "high";
+  readonly day: WpcStormDay;
+  readonly pressureHpa: number | null;
+  readonly lat: number;
+  readonly lon: number;
+}
+
+export interface RegionalSnowPoint {
+  readonly lat: number;
+  readonly lon: number;
+  readonly label: string | null;
+  readonly snow96hIn: number | null;
+  readonly rain96hIn: number | null;
+  readonly precip96hIn: number | null;
+}
+
+export interface WpcPointOdds {
+  readonly snow4PctRange: string | null;
+  readonly snow8PctRange: string | null;
+  readonly snow12PctRange: string | null;
+  readonly ice025PctRange: string | null;
+  readonly wsoPct: number | null;
+  readonly activeDay: WpcStormDay | null;
+  readonly precipTypeAtPoint: WinterPrecipZoneKind | null;
+}
+
+export interface WinterMapApiResponse {
+  readonly fetchedAt: string;
+  readonly activePwpfDay: WpcStormDay | null;
+  readonly activeChartDay: WpcStormDay | null;
+  readonly pwpfBands: readonly WpcProbBandFeature[];
+  readonly wsoBands: readonly WpcWsoFeature[];
+  readonly chartPrecip: readonly WpcChartPrecipFeature[];
+  readonly chartFronts: readonly WpcChartFrontFeature[];
+  readonly chartCenters: readonly WpcChartCenterFeature[];
+  readonly regionalGrid: readonly RegionalSnowPoint[];
+  readonly pointOdds: WpcPointOdds;
+  readonly degradedSources: readonly string[];
 }
 
 export function formatClockTime(

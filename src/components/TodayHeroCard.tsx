@@ -75,6 +75,14 @@ function formatConfidenceValue(mc: ModelConsensusSummary, loading: boolean): str
 
 function formatModelSpreadSub(mc: ModelConsensusSummary): string | null {
   if (mc.activeCount < 2) return null;
+  const snowSpread = mc.snowSpreadIn ?? null;
+  if (snowSpread !== null && snowSpread >= 2) {
+    const fmt =
+      Math.abs(snowSpread - Math.round(snowSpread)) < 0.05
+        ? `${Math.round(snowSpread)}`
+        : snowSpread.toFixed(1);
+    return `${fmt}" snow spread`;
+  }
   const hasQpf = mc.qpfSpreadIn !== null && mc.qpfSpreadIn >= 0.1;
   if (mc.tempSpreadF !== null && !hasQpf) {
     const rounded = Math.round(mc.tempSpreadF);

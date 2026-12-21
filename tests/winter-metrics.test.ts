@@ -181,5 +181,70 @@ describe("winter thermal profile & SLR analysis", () => {
     });
     expect(transition.slrSource).toBe("model-ratio");
     expect(transition.estimatedSlr).toBe(12);
+    expect(transition.totalSnowIn).toBe(4.8);
+    expect(transition.peakSnowRateInPerHr).toBe(1.2);
+  });
+
+  it("analyzes a 96h window by default so Day-3 winter storms populate totals and peak snow rates", () => {
+    const times = Array.from({ length: 84 }, (_, i) => {
+      const day = 20 + Math.floor(i / 24);
+      const hh = String(i % 24).padStart(2, "0");
+      return `2026-12-${day}T${hh}:00`;
+    });
+    const summary = analyzeWinterReality({
+      times,
+      temp2mC: times.map((_, i) => (i >= 54 ? -4 : 0)),
+      temp850C: times.map((_, i) => (i >= 54 ? -11 : -2)),
+      freezingLevelM: times.map((_, i) => (i >= 54 ? 0 : 400)),
+      precipMm: times.map((_, i) => (i >= 58 && i <= 63 ? 2.54 : 0)),
+      snowfallCm: times.map((_, i) => (i === 60 ? 3.81 : i >= 58 && i <= 63 ? 2.54 : 0)),
+    });
+
+    expect(summary.windowHours).toBe(84);
+    expect(summary.dominantPType).toBe("all-snow");
+    expect(summary.totalSnowIn).toBe(6.5);
+    expect(summary.totalPrecipIn).toBe(0.6);
+    expect(summary.peakSnowRateInPerHr).toBe(1.5);
+    expect(summary.peakSnowTime).toBe(times[60]);
+    expect(shouldShowThermalProfile(summary)).toBe(true);
+
+    const allNull = analyzeWinterReality({
+      times: ["2026-12-20T00:00", "2026-12-20T01:00"],
+      temp2mC: [null, null],
+      temp850C: [null, null],
+      freezingLevelM: [null, null],
+      precipMm: [null, null],
+      snowfallCm: [null, null],
+    });
+    expect(allNull.totalSnowIn).toBeNull();
+    expect(allNull.totalPrecipIn).toBeNull();
+    expect(allNull.peakSnowRateInPerHr).toBeNull();
+    expect(allNull.peakSnowTime).toBeNull();
+  });
+
+  it("falls back to 850 hPa thermal SLR when global models emit synthetic flat 7:1 snow in cold air aloft", () => {
+    // Open-Meteo GFS flat 0.7 cm/mm (7:1) despite dendritic -12C aloft
+    const coldFlatSeven = analyzeWinterReality({
+      times: ["2026-12-23T12:00", "2026-12-23T13:00", "2026-12-23T14:00"],
+      temp2mC: [-6, -7, -8],
+      temp850C: [-12, -13, -12],
+      freezingLevelM: [0, 0, 0],
+      precipMm: [4.0, 4.0, 4.0],
+      snowfallCm: [2.8, 2.8, 2.8],
+    });
+    expect(coldFlatSeven.slrSource).toBe("thermal-estimate");
+    expect(coldFlatSeven.estimatedSlr).toBeGreaterThanOrEqual(15);
+
+    // Genuine heavy wet 7:1 snow when aloft is near -1C stays model-ratio
+    const warmWetSeven = analyzeWinterReality({
+      times: ["2026-12-23T12:00", "2026-12-23T13:00"],
+      temp2mC: [0, 0],
+      temp850C: [-1.0, -1.0],
+      freezingLevelM: [300, 300],
+      precipMm: [5.0, 5.0],
+      snowfallCm: [3.5, 3.5],
+    });
+    expect(warmWetSeven.slrSource).toBe("model-ratio");
+    expect(warmWetSeven.estimatedSlr).toBe(7);
   });
 });

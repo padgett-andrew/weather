@@ -19,6 +19,7 @@ import type {
   ModelsApiResponse,
   ObservationsApiResponse,
   WeatherTab,
+  WinterMapApiResponse,
 } from "@/lib/types/dashboard";
 import {
   findMatchingLocation,
@@ -35,6 +36,7 @@ import { DashboardTabContent } from "./DashboardTabContent";
 import { ExplainerSheet } from "./ExplainerSheet";
 import { LocationSheet } from "./LocationSheet";
 import { MobileBottomNav } from "./MobileBottomNav";
+import type { RadarMapMode } from "./RadarMap";
 
 const FAVORITES_KEY = "msp-meteo:favorites:v1";
 const ACTIVE_LOC_KEY = "msp-meteo:active-location:v1";
@@ -122,6 +124,23 @@ function useVisibilityAndOnline(
   );
 }
 
+function formatDashboardStatusNotice(
+  online: boolean,
+  updated: number | null,
+  refreshing: boolean,
+  nowMs: number
+): string | null {
+  if (!online) {
+    return updated
+      ? `Offline · Updated ${formatRelativeAge(updated, nowMs)}`
+      : "Offline · Showing saved forecast when available";
+  }
+  if (updated && !refreshing && nowMs - updated > STALE_CACHE_NOTICE_MS) {
+    return `Updated ${formatRelativeAge(updated, nowMs)}`;
+  }
+  return null;
+}
+
 function useWeatherData(
   activeLocation: () => LocationConfig,
   activeTab: () => WeatherTab,
@@ -138,6 +157,7 @@ function useWeatherData(
   const [models, setModels] = createSignal<ModelsApiResponse | null>(null);
   const [afd, setAfd] = createSignal<AfdApiResponse | null>(null);
   const [convective, setConvective] = createSignal<ConvectiveApiResponse | null>(null);
+  const [winterMap, setWinterMap] = createSignal<WinterMapApiResponse | null>(null);
   const [climate, setClimate] = createSignal<ClimateApiResponse | null>(null);
   const [clientErrors, setClientErrors] = createSignal<string[]>([]);
   const [failedAreas, setFailedAreas] = createSignal<string[]>([]);
@@ -153,6 +173,7 @@ function useWeatherData(
     setModels,
     setAfd,
     setConvective,
+    setWinterMap,
     setClimate,
     setClientErrors,
     setFailedAreas,
@@ -203,6 +224,7 @@ function useWeatherData(
     ...(models()?.degradedSources ?? []),
     ...(afd()?.degradedSources ?? []),
     ...(convective()?.degradedSources ?? []),
+    ...(winterMap()?.degradedSources ?? []),
     ...(climate()?.degradedSources ?? []),
   ]);
   const degradation = createMemo(() =>
@@ -217,28 +239,21 @@ function useWeatherData(
       climate: climate(),
     })
   );
-  const statusNotice = createMemo(() => {
-    const updated = lastUpdatedAt();
-    if (!online()) {
-      return updated
-        ? `Offline · Updated ${formatRelativeAge(updated, now().getTime())}`
-        : "Offline · Showing saved forecast when available";
-    }
-    if (updated && !refreshing() && now().getTime() - updated > STALE_CACHE_NOTICE_MS) {
-      return `Updated ${formatRelativeAge(updated, now().getTime())}`;
-    }
-    return null;
-  });
+  const statusNotice = createMemo(() =>
+    formatDashboardStatusNotice(online(), lastUpdatedAt(), refreshing(), now().getTime())
+  );
   const primaryObsTempF = createMemo(
     () => observations()?.observations.find((o) => o.role === "primary")?.tempF ?? null
   );
   const nuance = createMemo(() =>
     buildWeatherNuanceSnapshot({
+      alerts: activeAlerts(),
       observations: observations(),
       forecast: forecast(),
       ensemble: ensemble(),
       models: models(),
       climate: climate(),
+      winterMap: winterMap(),
       now: now(),
     })
   );
@@ -250,6 +265,7 @@ function useWeatherData(
     models,
     afd,
     convective,
+    winterMap,
     climate,
     loading,
     refreshing,
@@ -276,6 +292,7 @@ export function DashboardClient() {
       : null;
 
   const [activeTab, setActiveTab] = createSignal<WeatherTab>(initialUrl.tab ?? "today");
+  const [preferredMapMode, setPreferredMapMode] = createSignal<RadarMapMode | null>(null);
   const [locationSheetOpen, setLocationSheetOpen] = createSignal(false);
   const [activeExplainer, setActiveExplainer] = createSignal<MeteorologyExplainer | null>(null);
   const { activeLocation, favorites, selectLocation, toggleFavorite, resolvingUrlCoords } =
@@ -298,6 +315,11 @@ export function DashboardClient() {
     setActiveTab(tab);
     weather.ensureTabLoaded(tab);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
+  };
+  const openMapMode = (mode: RadarMapMode) => {
+    setPreferredMapMode(mode);
+    handleSelectTab("radar");
+    if (typeof window !== "undefined") window.setTimeout(() => setPreferredMapMode(null), 0);
   };
 
   createEffect(
@@ -333,7 +355,7 @@ export function DashboardClient() {
           statusNotice={weather.statusNotice()}
           timeZone={activeLocation().timezone}
           onRetry={weather.refresh}
-          onViewRadar={() => handleSelectTab("radar")}
+          onViewRadar={() => openMapMode("radar")}
         />
         <DashboardTabContent
           activeTab={activeTab()}
@@ -345,6 +367,8 @@ export function DashboardClient() {
           models={weather.models()}
           afd={weather.afd()}
           convective={weather.convective()}
+          winterMap={weather.winterMap()}
+          preferredMapMode={preferredMapMode()}
           climate={weather.climate()}
           degradedSources={weather.degradedSources()}
           nuance={weather.nuance()}
@@ -352,6 +376,8 @@ export function DashboardClient() {
           now={now()}
           loading={weather.loading()}
           onOpenExplainer={setActiveExplainer}
+          onOpenSnowBands={() => openMapMode("bands")}
+          onOpenModels={() => handleSelectTab("models")}
         />
       </main>
       <MobileBottomNav activeTab={activeTab()} onSelectTab={handleSelectTab} />

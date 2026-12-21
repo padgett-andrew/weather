@@ -1,4 +1,9 @@
-import type { LocationConfig, MetroStation } from "@/lib/config/locations";
+import {
+  isNearMinneapolis,
+  type LocationConfig,
+  type MetroStation,
+  MINNEAPOLIS_LOCATION,
+} from "@/lib/config/locations";
 import type {
   AlertsApiResponse,
   EnsembleApiResponse,
@@ -8,6 +13,7 @@ import type {
 } from "@/lib/types/dashboard";
 import type { ActiveAlert, StationObservation } from "@/lib/types/weather";
 import { fetchActiveAlerts, fetchMetroObservations } from "@/providers/nws/client";
+import { fetchNwsGridpointSnow } from "@/providers/nws/gridpoints";
 import { fetchOpenMeteoEnsembles } from "@/providers/open-meteo/ensemble";
 import { fetchOpenMeteoForecast } from "@/providers/open-meteo/forecast";
 import { fetchOpenMeteoModels } from "@/providers/open-meteo/models";
@@ -30,6 +36,9 @@ export interface WeatherCoordsTarget {
   readonly lat: number;
   readonly lon: number;
   readonly timezone: string;
+  readonly nwsOffice?: string;
+  readonly nwsGridX?: number;
+  readonly nwsGridY?: number;
 }
 
 const DEGRADED_TTL_SPEC: CacheTtlSpec = { ttlMs: 45_000, swrMs: 60_000 };
@@ -182,27 +191,76 @@ export function loadCachedObservations(
   );
 }
 
+function resolveForecastNwsGrid(
+  loc: WeatherCoordsTarget
+): { office: string; gridX: number; gridY: number } | null {
+  if (
+    loc.nwsOffice &&
+    loc.nwsGridX !== undefined &&
+    loc.nwsGridY !== undefined &&
+    (loc.nwsGridX > 0 || loc.nwsGridY > 0)
+  ) {
+    return { office: loc.nwsOffice, gridX: loc.nwsGridX, gridY: loc.nwsGridY };
+  }
+  if (isNearMinneapolis(loc.lat, loc.lon)) {
+    return {
+      office: MINNEAPOLIS_LOCATION.nwsOffice,
+      gridX: MINNEAPOLIS_LOCATION.nwsGridX,
+      gridY: MINNEAPOLIS_LOCATION.nwsGridY,
+    };
+  }
+  return null;
+}
+
 export function loadCachedForecast(
   loc: WeatherCoordsTarget,
   days = 10,
   waitUntil?: WaitUntilFn
 ): Promise<GetOrFetchResult<ForecastApiResponse>> {
-  const cacheKey = `forecast:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${loc.timezone}:${days}`;
+  const nwsGrid = resolveForecastNwsGrid(loc);
+  const gridKey = nwsGrid ? `${nwsGrid.office}:${nwsGrid.gridX},${nwsGrid.gridY}` : "no-grid";
+  const cacheKey = `forecast:v2:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${loc.timezone}:${days}:${gridKey}`;
   return withJsonRouteCache(
     cacheKey,
     {
       ttlMs: 900_000,
       swrMs: 1_800_000,
-      resolveTtl: (v) =>
-        degradedAwareTtl(
-          v.degradedSources,
-          { ttlMs: 900_000, swrMs: 1_800_000 },
-          v.daily.length > 0 || v.hourly.length > 0
-        ),
+      resolveTtl: (v) => {
+        if (v.degradedSources.length > 0) {
+          return degradedAwareTtl(
+            v.degradedSources,
+            { ttlMs: 900_000, swrMs: 1_800_000 },
+            v.daily.length > 0 || v.hourly.length > 0
+          );
+        }
+        if (nwsGrid && v.nwsSnow === null) {
+          return { ttlMs: 120_000, swrMs: 180_000 };
+        }
+        return { ttlMs: 900_000, swrMs: 1_800_000 };
+      },
       waitUntil,
     },
     async () => {
-      const data = await fetchOpenMeteoForecast(loc.lat, loc.lon, loc.timezone, days);
+      const [omRes, nwsSnowRes] = await Promise.allSettled([
+        fetchOpenMeteoForecast(loc.lat, loc.lon, loc.timezone, days),
+        nwsGrid
+          ? fetchNwsGridpointSnow(nwsGrid.office, nwsGrid.gridX, nwsGrid.gridY, loc.timezone)
+          : Promise.resolve(null),
+      ]);
+      const data =
+        omRes.status === "fulfilled"
+          ? omRes.value
+          : {
+              sourceModel: "Open-Meteo Best Match",
+              timezone: loc.timezone,
+              daily: [],
+              hourly: [],
+              degradedSources: [
+                `10-Day Forecast (${omRes.reason instanceof Error ? omRes.reason.message : "unavailable"})`,
+              ],
+              fetchedAt: new Date().toISOString(),
+            };
+      const nwsSnow = nwsSnowRes.status === "fulfilled" ? nwsSnowRes.value : null;
       return {
         lat: loc.lat,
         lon: loc.lon,
@@ -210,6 +268,7 @@ export function loadCachedForecast(
         sourceModel: data.sourceModel,
         daily: data.daily,
         hourly: data.hourly,
+        nwsSnow,
         degradedSources: data.degradedSources,
         fetchedAt: data.fetchedAt,
       };
@@ -221,7 +280,7 @@ export function loadCachedEnsemble(
   loc: WeatherCoordsTarget,
   waitUntil?: WaitUntilFn
 ): Promise<GetOrFetchResult<EnsembleApiResponse>> {
-  const cacheKey = `ensemble:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${loc.timezone}`;
+  const cacheKey = `ensemble:v2:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${loc.timezone}`;
   return withJsonRouteCache(
     cacheKey,
     {
@@ -236,13 +295,13 @@ export function loadCachedEnsemble(
       waitUntil,
     },
     async () => {
-      const raw = await fetchOpenMeteoEnsembles(loc.lat, loc.lon, loc.timezone, 4);
+      const raw = await fetchOpenMeteoEnsembles(loc.lat, loc.lon, loc.timezone, 5);
       const startIdx = findCurrentHourIndex(raw.times, {
         timezone: loc.timezone,
         now: new Date(),
       });
-      const forwardTimes = raw.times.slice(startIdx, startIdx + 72);
-      const forwardMembers = sliceEnsembleMembers(raw.members, startIdx, 72);
+      const forwardTimes = raw.times.slice(startIdx, startIdx + 96);
+      const forwardMembers = sliceEnsembleMembers(raw.members, startIdx, 96);
       return {
         lat: loc.lat,
         lon: loc.lon,
@@ -253,6 +312,7 @@ export function loadCachedEnsemble(
           h24: summarizeEnsembleWindow(forwardMembers, 24),
           h48: summarizeEnsembleWindow(forwardMembers, 48),
           h72: summarizeEnsembleWindow(forwardMembers, 72),
+          h96: summarizeEnsembleWindow(forwardMembers, 96),
         },
         hourly: computeHourlyEnsemble(forwardTimes, forwardMembers),
         degradedSources: raw.degradedSources,
@@ -266,7 +326,7 @@ export function loadCachedModels(
   loc: WeatherCoordsTarget,
   waitUntil?: WaitUntilFn
 ): Promise<GetOrFetchResult<ModelsApiResponse>> {
-  const cacheKey = `models:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${loc.timezone}`;
+  const cacheKey = `models:v2:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${loc.timezone}`;
   return withJsonRouteCache(
     cacheKey,
     {
@@ -281,7 +341,7 @@ export function loadCachedModels(
       waitUntil,
     },
     async () => {
-      const data = await fetchOpenMeteoModels(loc.lat, loc.lon, loc.timezone, 4);
+      const data = await fetchOpenMeteoModels(loc.lat, loc.lon, loc.timezone, 5);
       const winter = data.primarySeries
         ? analyzeWinterReality(
             {
@@ -292,7 +352,7 @@ export function loadCachedModels(
               precipMm: data.primarySeries.precipMm,
               snowfallCm: data.primarySeries.snowfallCm,
             },
-            48
+            96
           )
         : null;
       return {

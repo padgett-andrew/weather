@@ -64,6 +64,21 @@ export function computePrecipRateAxisMax(values: readonly (number | null)[]): nu
   return Math.ceil(peak * 2) / 2;
 }
 
+/**
+ * Computes a clean right-hand axis ceiling (in inches/hr) for hourly snowfall
+ * rate bars so 0.2–2.5"/hr storm rates stay legible alongside precipitation chance.
+ */
+export function computeSnowRateAxisMax(values: readonly (number | null)[]): number {
+  let peak = 0;
+  for (const v of values) {
+    if (typeof v === "number" && Number.isFinite(v) && v > peak) peak = v;
+  }
+  if (peak <= 0.5) return 0.5;
+  if (peak <= 1.0) return 1.0;
+  if (peak <= 3.0) return Math.ceil(peak * 2) / 2;
+  return Math.ceil(peak);
+}
+
 export function formatReadoutValue(v: number, unit: string, compact: boolean): string {
   const trimmed = unit.trim();
   if (trimmed === "°" || trimmed === "°F" || trimmed === "%" || trimmed === "mph") {

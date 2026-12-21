@@ -186,15 +186,64 @@ function classifyPrecipRegime(params: {
   return "unknown";
 }
 
+function formatSnowAmount(median: number, p90: number | null): string {
+  if (p90 !== null && p90 >= median + 0.5) {
+    return `${median.toFixed(1)}"–${p90.toFixed(1)}"`;
+  }
+  return `around ${median.toFixed(1)}"`;
+}
+
+function formatStoryDetail(params: {
+  story: ActiveHeadlineStory | "boom-or-bust-miss";
+  useSnow: boolean;
+  condMedian: number | null;
+  condP90: number | null;
+  condSnowMedian: number | null;
+  condSnowP90: number | null;
+}): string {
+  const { story, useSnow, condMedian, condP90, condSnowMedian, condSnowP90 } = params;
+  if (story === "boom-or-bust-miss") {
+    return useSnow && condSnowMedian !== null
+      ? `Most runs miss the area, but snowier scenarios bring ${formatSnowAmount(condSnowMedian, condSnowP90)} snow.`
+      : `Most runs miss the area, but wet scenarios bring ${formatCondRange(condMedian!, condP90)}.`;
+  }
+  if (story === "light-scattered-cells") {
+    if (useSnow && condSnowMedian !== null) {
+      return `Only a minority of models bring snow, with ${formatSnowAmount(condSnowMedian, condSnowP90)} possible.`;
+    }
+    return condMedian !== null && condMedian >= 0.05
+      ? `Only a minority of models turn wet, averaging around ${condMedian.toFixed(2)}".`
+      : "Only a minority of models turn wet, with light amounts.";
+  }
+  if (story === "widespread-significant") {
+    return useSnow && condSnowMedian !== null
+      ? `Strong model agreement for ${formatSnowAmount(condSnowMedian, condSnowP90)} snow over the next 24 hours.`
+      : `Strong model agreement for ${formatCondRange(condMedian!, condP90)} over the next 24 hours.`;
+  }
+  if (useSnow && condSnowMedian !== null) {
+    return `Most models agree on light snow (${formatSnowAmount(condSnowMedian, condSnowP90)}).`;
+  }
+  return condMedian !== null && condMedian >= 0.05
+    ? `Most models agree on light amounts around ${condMedian.toFixed(2)}".`
+    : "Most models agree on light amounts through tomorrow.";
+}
+
 function buildStoryOutcome(params: {
   agreement: number | null;
   condMedian: number | null;
   condP90: number | null;
+  condSnowMedian: number | null;
+  condSnowP90: number | null;
   regime: PrecipRegime;
   snowLikely: boolean;
   freezingRainLikely: boolean;
 }): Pick<PopDeconstruction, "storyType" | "headline" | "detail"> {
-  const { agreement, condMedian, condP90, regime, snowLikely, freezingRainLikely } = params;
+  const { agreement, condMedian, regime, snowLikely, freezingRainLikely } = params;
+  const useSnow =
+    snowLikely &&
+    !freezingRainLikely &&
+    params.condSnowMedian !== null &&
+    params.condSnowMedian >= 0.3;
 
   if (agreement === null) {
     return {
@@ -204,53 +253,25 @@ function buildStoryOutcome(params: {
     };
   }
   if (agreement < 15) {
-    return {
-      storyType: "dry-high-confidence",
-      headline: "Dry next 24 hours",
-      detail: "",
-    };
+    return { storyType: "dry-high-confidence", headline: "Dry next 24 hours", detail: "" };
   }
   if (agreement < 50 && condMedian !== null && condMedian >= 0.25) {
     return {
       storyType: "boom-or-bust-miss",
       headline: "Boom-or-bust storm track",
-      detail: `Most runs miss the area, but wet scenarios bring ${formatCondRange(condMedian, condP90)}.`,
+      detail: formatStoryDetail({ ...params, story: "boom-or-bust-miss", useSnow }),
     };
   }
-  if (agreement < 50) {
-    return {
-      storyType: "light-scattered-cells",
-      headline: formatNaturalHeadline(
-        "light-scattered-cells",
-        regime,
-        snowLikely,
-        freezingRainLikely
-      ),
-      detail:
-        condMedian !== null && condMedian >= 0.05
-          ? `Only a minority of models turn wet, averaging around ${condMedian.toFixed(2)}".`
-          : "Only a minority of models turn wet, with light amounts.",
-    };
-  }
-  if (condMedian !== null && condMedian >= 0.35) {
-    return {
-      storyType: "widespread-significant",
-      headline: formatNaturalHeadline(
-        "widespread-significant",
-        regime,
-        snowLikely,
-        freezingRainLikely
-      ),
-      detail: `Strong model agreement for ${formatCondRange(condMedian, condP90)} over the next 24 hours.`,
-    };
-  }
+  const storyType: ActiveHeadlineStory =
+    agreement < 50
+      ? "light-scattered-cells"
+      : condMedian !== null && condMedian >= 0.35
+        ? "widespread-significant"
+        : "widespread-light";
   return {
-    storyType: "widespread-light",
-    headline: formatNaturalHeadline("widespread-light", regime, snowLikely, freezingRainLikely),
-    detail:
-      condMedian !== null && condMedian >= 0.05
-        ? `Most models agree on light amounts around ${condMedian.toFixed(2)}".`
-        : "Most models agree on light amounts through tomorrow.",
+    storyType,
+    headline: formatNaturalHeadline(storyType, regime, snowLikely, freezingRainLikely),
+    detail: formatStoryDetail({ ...params, story: storyType, useSnow }),
   };
 }
 
@@ -301,6 +322,8 @@ export function deconstructPop(input: RegimeInput): PopDeconstruction {
     agreement,
     condMedian: window24h.conditionalQpfIn.p50,
     condP90: window24h.conditionalQpfIn.p90,
+    condSnowMedian: window24h.conditionalSnowIn.p50,
+    condSnowP90: window24h.conditionalSnowIn.p90,
     regime,
     snowLikely,
     freezingRainLikely,

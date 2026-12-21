@@ -12,11 +12,13 @@ interface ModelSpec {
   readonly conusOnly?: boolean;
 }
 
+const MODEL_SLICE_HOURS = 96;
+
 const MULTI_MODELS: readonly ModelSpec[] = [
   {
     id: "ncep_nbm_conus",
     label: "NBM",
-    horizonHours: 72,
+    horizonHours: 96,
     supportsUpperAir: false,
     conusOnly: true,
   },
@@ -27,9 +29,9 @@ const MULTI_MODELS: readonly ModelSpec[] = [
     supportsUpperAir: true,
     conusOnly: true,
   },
-  { id: "gfs_seamless", label: "GFS", horizonHours: 72, supportsUpperAir: true },
-  { id: "ecmwf_ifs025", label: "ECMWF", horizonHours: 72, supportsUpperAir: true },
-  { id: "icon_seamless", label: "ICON", horizonHours: 72, supportsUpperAir: true },
+  { id: "gfs_seamless", label: "GFS", horizonHours: 96, supportsUpperAir: true },
+  { id: "ecmwf_ifs025", label: "ECMWF", horizonHours: 96, supportsUpperAir: true },
+  { id: "icon_seamless", label: "ICON", horizonHours: 96, supportsUpperAir: true },
 ];
 
 const numArraySchema = z.array(z.number().nullable()).optional();
@@ -78,6 +80,24 @@ function sumWindow(
   return hasAny ? sum : null;
 }
 
+function sumHorizonWindow(
+  arr: readonly (number | null)[] | undefined,
+  startIdx: number,
+  hours: number,
+  horizonHours: number
+): number | null {
+  if (!arr || horizonHours < hours) return null;
+  // On multi-day responses, require finite values beyond 48h before reporting 72h/96h sums
+  if (
+    hours > 48 &&
+    arr.length > startIdx + 48 &&
+    !hasAnyFiniteValue(arr, startIdx + 48, hours - 48)
+  ) {
+    return null;
+  }
+  return sumWindow(arr, startIdx, hours);
+}
+
 function minMaxWindow(
   arr: readonly (number | null)[] | undefined,
   startIdx: number,
@@ -113,13 +133,18 @@ function makeDegradedModelRow(spec: ModelSpec, error: string): ModelSummaryRow {
     error,
     qpf24hIn: null,
     qpf48hIn: null,
+    qpf72hIn: null,
+    qpf96hIn: null,
     snow24hIn: null,
     snow48hIn: null,
+    snow72hIn: null,
+    snow96hIn: null,
     minTemp24hF: null,
     maxTemp24hF: null,
     maxGust24hMph: null,
     peakCape24hJKg: null,
     hourlyPrecipIn: [],
+    hourlySnowIn: [],
     hourlyTempF: [],
   };
 }
@@ -154,22 +179,33 @@ function buildOkModelRow(spec: ModelSpec, hourly: ParsedHourly, startIdx: number
   const temp24 = minMaxWindow(hourly.temperature_2m, startIdx, 24);
   const gust24 = minMaxWindow(hourly.wind_gusts_10m, startIdx, 24);
   const cape24 = minMaxWindow(hourly.cape, startIdx, 24);
+  const sliceBounded = <T>(
+    arr: readonly (number | null)[] | undefined,
+    convert: (v: number | null) => T
+  ): (T | null)[] =>
+    (arr ?? [])
+      .slice(startIdx, startIdx + MODEL_SLICE_HOURS)
+      .map((v, i) => (i < spec.horizonHours ? convert(v) : null));
+
   return {
     modelId: spec.id,
     label: spec.label,
     status: "ok",
     qpf24hIn: mmToIn(sumWindow(hourly.precipitation, startIdx, 24)),
     qpf48hIn: mmToIn(sumWindow(hourly.precipitation, startIdx, 48)),
+    qpf72hIn: mmToIn(sumHorizonWindow(hourly.precipitation, startIdx, 72, spec.horizonHours)),
+    qpf96hIn: mmToIn(sumHorizonWindow(hourly.precipitation, startIdx, 96, spec.horizonHours)),
     snow24hIn: cmToIn(sumWindow(hourly.snowfall, startIdx, 24)),
     snow48hIn: cmToIn(sumWindow(hourly.snowfall, startIdx, 48)),
+    snow72hIn: cmToIn(sumHorizonWindow(hourly.snowfall, startIdx, 72, spec.horizonHours)),
+    snow96hIn: cmToIn(sumHorizonWindow(hourly.snowfall, startIdx, 96, spec.horizonHours)),
     minTemp24hF: cToF(temp24.min),
     maxTemp24hF: cToF(temp24.max),
     maxGust24hMph: kmhToMph(gust24.max),
     peakCape24hJKg: cape24.max !== null ? Math.round(cape24.max) : null,
-    hourlyPrecipIn: (hourly.precipitation ?? [])
-      .slice(startIdx, startIdx + 48)
-      .map((v) => mmToIn(v)),
-    hourlyTempF: (hourly.temperature_2m ?? []).slice(startIdx, startIdx + 48).map((v) => cToF(v)),
+    hourlyPrecipIn: sliceBounded(hourly.precipitation, mmToIn),
+    hourlySnowIn: sliceBounded(hourly.snowfall, cmToIn),
+    hourlyTempF: sliceBounded(hourly.temperature_2m, cToF),
   };
 }
 
@@ -177,7 +213,7 @@ export async function fetchOpenMeteoModels(
   lat: number,
   lon: number,
   timezone: string,
-  forecastDays = 4,
+  forecastDays = 5,
   now?: Date
 ): Promise<MultiModelFetchResult> {
   const resolvedNow = now ?? new Date();
@@ -251,7 +287,8 @@ export async function fetchOpenMeteoModels(
       return;
     }
 
-    if (times.length === 0) times = hourly.time.slice(startIdx, startIdx + 48);
+    const candidateTimes = hourly.time.slice(startIdx, startIdx + MODEL_SLICE_HOURS);
+    if (candidateTimes.length > times.length) times = candidateTimes;
     models.push(buildOkModelRow(spec, hourly, startIdx));
 
     if (spec.supportsUpperAir) {

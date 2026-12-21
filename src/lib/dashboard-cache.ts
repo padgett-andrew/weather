@@ -7,6 +7,7 @@ import type {
   ForecastApiResponse,
   ModelsApiResponse,
   ObservationsApiResponse,
+  WinterMapApiResponse,
 } from "@/lib/types/dashboard";
 
 export interface CachedDashboardSnapshot {
@@ -18,13 +19,14 @@ export interface CachedDashboardSnapshot {
   readonly models: ModelsApiResponse | null;
   readonly afd: AfdApiResponse | null;
   readonly convective: ConvectiveApiResponse | null;
+  readonly winterMap: WinterMapApiResponse | null;
   readonly climate: ClimateApiResponse | null;
 }
 
 export type DashboardSnapshotPatch = Partial<Omit<CachedDashboardSnapshot, "savedAt">>;
 
-const CACHE_PREFIX = "weather:swr-cache:v1:";
-const INDEX_KEY = "weather:swr-cache-index:v1";
+const CACHE_PREFIX = "weather:swr-cache:v2:";
+const INDEX_KEY = "weather:swr-cache-index:v2";
 const MAX_CACHED_LOCATIONS = 5;
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60_000;
 
@@ -87,6 +89,7 @@ export function readDashboardCache(
       models: (parsed.models as ModelsApiResponse | null) ?? null,
       afd: (parsed.afd as AfdApiResponse | null) ?? null,
       convective: (parsed.convective as ConvectiveApiResponse | null) ?? null,
+      winterMap: (parsed.winterMap as WinterMapApiResponse | null) ?? null,
       climate: (parsed.climate as ClimateApiResponse | null) ?? null,
     };
   } catch {
@@ -147,6 +150,7 @@ function mergeDashboardSnapshot(
     models: patch.models !== undefined ? patch.models : (existing?.models ?? null),
     afd: patch.afd !== undefined ? patch.afd : (existing?.afd ?? null),
     convective: patch.convective !== undefined ? patch.convective : (existing?.convective ?? null),
+    winterMap: patch.winterMap !== undefined ? patch.winterMap : (existing?.winterMap ?? null),
     climate: patch.climate !== undefined ? patch.climate : (existing?.climate ?? null),
   };
 }

@@ -2,6 +2,7 @@ import type {
   EnsembleMemberSeries,
   HourlyEnsemblePoint,
   PercentileBand,
+  SnowExceedanceOdds,
   WindowAgreementSummary,
 } from "@/lib/types/weather";
 import { cmToIn, mmToIn, round } from "./units";
@@ -210,7 +211,7 @@ function sumMemberWindow(
   let snowCmSum = 0;
   let snowValid = false;
 
-  const limit = Math.min(hours, member.precipMm.length);
+  const limit = Math.min(hours, Math.max(member.precipMm.length, member.snowfallCm.length));
   for (let i = 0; i < limit; i++) {
     const p = member.precipMm[i];
     if (p !== null && p !== undefined && !Number.isNaN(p)) {
@@ -228,8 +229,36 @@ function sumMemberWindow(
 }
 
 /**
+ * Computes the percentage (0..100) of valid ensemble members reaching standard
+ * snowfall accumulation thresholds. Returns null when no valid snow members exist.
+ */
+export function computeSnowExceedance(
+  totalsIn: readonly (number | null)[]
+): SnowExceedanceOdds | null {
+  const valid = totalsIn.filter((v): v is number => v !== null && Number.isFinite(v));
+  if (valid.length === 0) return null;
+
+  const pctAt = (threshold: number): number => {
+    let hits = 0;
+    for (const v of valid) {
+      if (v >= threshold) hits += 1;
+    }
+    return Math.round((hits / valid.length) * 100);
+  };
+
+  return {
+    ge1Pct: pctAt(1),
+    ge2Pct: pctAt(2),
+    ge4Pct: pctAt(4),
+    ge6Pct: pctAt(6),
+    ge8Pct: pctAt(8),
+    ge12Pct: pctAt(12),
+  };
+}
+
+/**
  * Summarizes member agreement vs. conditional intensity over the first `hours`
- * of the forecast window (e.g., 24h, 48h, or 72h).
+ * of the forecast window (e.g., 24h, 48h, 72h, or 96h).
  */
 export function summarizeEnsembleWindow(
   members: readonly EnsembleMemberSeries[],
@@ -279,5 +308,6 @@ export function summarizeEnsembleWindow(
     conditionalQpfIn: buildPercentileBand(wetTotalsPrecipIn, 2),
     snowIn: buildPercentileBand(memberTotalsSnowIn, 1),
     conditionalSnowIn: buildPercentileBand(snowyTotalsSnowIn, 1),
+    snowExceedance: computeSnowExceedance(memberTotalsSnowIn),
   };
 }

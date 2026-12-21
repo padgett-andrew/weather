@@ -221,6 +221,163 @@ describe("AI meteorologist interpreter", () => {
     expect(barrowSnap).not.toMatch(/kmsp|minneapolis|twin cities|mpx/i);
   });
 
+  it("serializes official NWS snowfall, WPC winter bands, 96h ensemble exceedance, 96h models, and AFD longTerm cleanly", () => {
+    const w96 = {
+      hours: 96,
+      totalMembers: 122,
+      validMembers: 122,
+      wetMembers: 90,
+      agreementPct: 74,
+      qpfIn: { p10: 0.05, p50: 0.64, p90: 1.42, min: 0, max: 2.0, validMembers: 122 },
+      conditionalQpfIn: { p10: 0.2, p50: 0.7, p90: 1.5, min: 0.1, max: 2.0, validMembers: 90 },
+      snowIn: { p10: 0.2, p50: 3.0, p90: 9.7, min: 0, max: 12.4, validMembers: 122 },
+      conditionalSnowIn: { p10: 0.8, p50: 3.8, p90: 10.1, min: 0.2, max: 12.4, validMembers: 90 },
+      snowExceedance: { ge1Pct: 74, ge2Pct: 60, ge4Pct: 43, ge6Pct: 26, ge8Pct: 16, ge12Pct: 3 },
+    };
+    const snap = buildMeteorologicalSnapshot({
+      observations: null,
+      forecast: {
+        lat: 44.9778,
+        lon: -93.265,
+        timezone: "America/Chicago",
+        sourceModel: "Open-Meteo Best Match",
+        daily: [],
+        hourly: [],
+        nwsSnow: {
+          office: "MPX",
+          gridX: 107,
+          gridY: 71,
+          updatedAt: "2026-12-21T00:00:00Z",
+          totalSnow96hIn: 7.0,
+          totalIce96hIn: 0,
+          totalQpf96hIn: 0.48,
+          impliedSlr: 14.6,
+          peakWindowStartIso: "2026-12-23T12:00:00Z",
+          peakWindowEndIso: "2026-12-23T18:00:00Z",
+          peakWindowSnowIn: 2.6,
+          daily: [{ date: "2026-12-23", snowIn: 5.7, iceIn: 0, qpfIn: 0.39 }],
+          bins: [],
+        },
+        degradedSources: [],
+        fetchedAt: "2026-12-21T00:00:00Z",
+      },
+      ensemble: {
+        lat: 44.9778,
+        lon: -93.265,
+        timezone: "America/Chicago",
+        totalMembers: 122,
+        modelCounts: { gfs_seamless: 31, ecmwf_ifs025: 51, icon_seamless: 40 },
+        windows: { h24: w96, h48: w96, h72: w96, h96: w96 },
+        hourly: [],
+        degradedSources: [],
+        fetchedAt: "2026-12-21T00:00:00Z",
+      },
+      models: {
+        lat: 44.9778,
+        lon: -93.265,
+        timezone: "America/Chicago",
+        times: [],
+        models: [
+          {
+            modelId: "ncep_hrrr_conus",
+            label: "HRRR",
+            status: "ok",
+            qpf24hIn: 0,
+            qpf48hIn: 0,
+            qpf72hIn: null,
+            qpf96hIn: null,
+            snow24hIn: 0,
+            snow48hIn: 0,
+            snow72hIn: null,
+            snow96hIn: null,
+            minTemp24hF: 18,
+            maxTemp24hF: 30,
+            maxGust24hMph: 18,
+            peakCape24hJKg: 0,
+            hourlyPrecipIn: [],
+            hourlySnowIn: [],
+            hourlyTempF: [],
+          },
+          {
+            modelId: "ecmwf_ifs025",
+            label: "ECMWF",
+            status: "ok",
+            qpf24hIn: 0,
+            qpf48hIn: 0.05,
+            qpf72hIn: 0.75,
+            qpf96hIn: 1.5,
+            snow24hIn: 0,
+            snow48hIn: 0.2,
+            snow72hIn: 5.3,
+            snow96hIn: 10.4,
+            minTemp24hF: 18,
+            maxTemp24hF: 30,
+            maxGust24hMph: 35,
+            peakCape24hJKg: 0,
+            hourlyPrecipIn: [],
+            hourlySnowIn: [],
+            hourlyTempF: [],
+          },
+        ],
+        primarySeries: null,
+        winter: null,
+        degradedSources: [],
+        fetchedAt: "2026-12-21T00:00:00Z",
+      },
+      winterMap: {
+        fetchedAt: "2026-12-21T00:00:00Z",
+        activePwpfDay: 3,
+        activeChartDay: 3,
+        pwpfBands: [],
+        wsoBands: [],
+        chartPrecip: [],
+        chartFronts: [],
+        chartCenters: [],
+        regionalGrid: [],
+        pointOdds: {
+          snow4PctRange: "40–69%",
+          snow8PctRange: "10–39%",
+          snow12PctRange: null,
+          ice025PctRange: null,
+          wsoPct: 30,
+          activeDay: 3,
+          precipTypeAtPoint: "mix",
+        },
+        degradedSources: [],
+      },
+      afd: {
+        afd: {
+          productId: "afd-2",
+          issuingOffice: "MPX",
+          issuedAt: "2026-12-21T00:00:00Z",
+          keyMessages: "Major pre-Christmas winter storm Wednesday.",
+          shortTerm: "Quiet Monday and Tuesday.",
+          longTerm: "Panhandle Hook brings narrow heavy snow band Wednesday with 25-35 mph gusts.",
+          discussion: null,
+          aviation: null,
+          forecaster: "BPH",
+          sections: [],
+          rawText: "",
+        },
+        degradedSources: [],
+        fetchedAt: "2026-12-21T00:00:00Z",
+      },
+      convective: null,
+      degradedSources: [],
+      now: new Date("2026-12-21T00:00:00Z"),
+    });
+
+    expect(snap).toContain("[OFFICIAL NWS SNOWFALL]");
+    expect(snap).toContain('96h Official Snow: 7"');
+    expect(snap).toContain("[WPC WINTER OUTLOOK & BANDS]");
+    expect(snap).toContain('Snow >=4": 40–69%');
+    expect(snap).toContain('Snow Odds >=1"/74% >=4"/43% >=8"/16%');
+    expect(snap).toContain("24/48/72/96h Snow 0/0.2/5.3/10.4 in");
+    expect(snap).toContain("HRRR: 24/48/72/96h QPF 0/0/unavailable/unavailable in");
+    expect(snap).toContain("Long Term Excerpt:\nPanhandle Hook");
+    expect(auditSnapshotIntegrity(snap)).toEqual({ ok: true, issues: [] });
+  });
+
   it("rejects client-supplied snapshotText, invalid coords/office, and oversized Q&A inputs with 400", async () => {
     process.env.GEMINI_API_KEY = "test-key";
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -803,8 +960,8 @@ describe("AI interpreter controller abort & cross-city race guards", () => {
       expect(geminiCalls).toBe(2);
 
       // Briefing mode must also be rate-limited after 15 requests per 10m window
-      for (let i = 2; i < 15; i++) {
-        const r = await POST(makeReq());
+      const batch = await Promise.all(Array.from({ length: 13 }, () => POST(makeReq())));
+      for (const r of batch) {
         expect(r.status).toBe(200);
       }
       const blocked = await POST(makeReq());

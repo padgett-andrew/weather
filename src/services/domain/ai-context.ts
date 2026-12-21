@@ -1,10 +1,4 @@
-import { z } from "zod";
-import {
-  icaoStationSchema,
-  type LocationConfig,
-  nwsOfficeAllowlistSchema,
-  timezoneSchema,
-} from "@/lib/config/locations";
+import type { LocationConfig } from "@/lib/config/locations";
 import type {
   AfdApiResponse,
   ClimateApiResponse,
@@ -13,52 +7,19 @@ import type {
   ForecastApiResponse,
   ModelsApiResponse,
   ObservationsApiResponse,
+  WinterMapApiResponse,
 } from "@/lib/types/dashboard";
-import type { AiBriefing } from "@/lib/types/weather";
 import { compareWithClimatology } from "./climate-context";
 import { deconstructPop } from "./pop-deconstruct";
 import { cToF } from "./units";
 
-export const MAX_QA_QUESTION_CHARS = 400;
-const MAX_QA_HISTORY_TURNS = 6;
-const MAX_QA_HISTORY_TURN_CHARS = 1000;
-const MAX_QA_HISTORY_TOTAL_CHARS = 3000;
-
-const aiHistoryTurnSchema = z
-  .object({
-    role: z.enum(["user", "assistant"]),
-    text: z.string().trim().min(1).max(MAX_QA_HISTORY_TURN_CHARS),
-  })
-  .strict();
-
-export const aiInterpretRequestSchema = z
-  .object({
-    mode: z.enum(["briefing", "qa"]),
-    lat: z.number().finite().min(18).max(72),
-    lon: z.number().finite().min(-179).max(-64),
-    office: nwsOfficeAllowlistSchema.optional(),
-    timezone: timezoneSchema.optional(),
-    stations: z.array(icaoStationSchema).max(4).optional(),
-    question: z.string().trim().min(2).max(MAX_QA_QUESTION_CHARS).optional(),
-    history: z
-      .array(aiHistoryTurnSchema)
-      .max(MAX_QA_HISTORY_TURNS)
-      .refine(
-        (turns) => turns.reduce((sum, t) => sum + t.text.length, 0) <= MAX_QA_HISTORY_TOTAL_CHARS,
-        { message: "Conversation history exceeds maximum length." }
-      )
-      .optional(),
-  })
-  .strict();
-
-export const aiBriefingSchema: z.ZodType<AiBriefing, z.ZodTypeDef, unknown> = z.object({
-  bottomLine: z.string(),
-  confidenceAndSpread: z.string(),
-  hazardsAndTiming: z.string(),
-  whatToWatch: z.string(),
-  suggestedQuestions: z.array(z.string()).max(4).default([]),
-});
-
+export {
+  aiBriefingSchema,
+  aiInterpretRequestSchema,
+  buildBriefingPrompt,
+  MAX_QA_QUESTION_CHARS,
+  METEOROLOGIST_SYSTEM_PROMPT,
+} from "./ai-prompts";
 export { auditSnapshotIntegrity } from "./snapshot-audit";
 
 export interface MeteorologicalSnapshotInput {
@@ -70,6 +31,7 @@ export interface MeteorologicalSnapshotInput {
   readonly afd: AfdApiResponse | null;
   readonly convective: ConvectiveApiResponse | null;
   readonly climate?: ClimateApiResponse | null;
+  readonly winterMap?: WinterMapApiResponse | null;
   readonly degradedSources: readonly string[];
   readonly now?: Date;
 }
@@ -162,20 +124,44 @@ function appendClimateSection(
   if (cmp.headline) lines.push(`- RECORD CALLOUT: ${cmp.headline}`);
 }
 
-function appendForecastSection(lines: string[], forecastData?: ForecastApiResponse | null): void {
-  const daily = forecastData?.daily ?? [];
-  if (daily.length === 0) return;
+function appendNwsSnowSection(
+  lines: string[],
+  nws: NonNullable<ForecastApiResponse["nwsSnow"]>
+): void {
+  lines.push(`\n[OFFICIAL NWS SNOWFALL] (NWS ${nws.office} grid ${nws.gridX},${nws.gridY})`);
   lines.push(
-    `\n[EXTENDED DAILY OUTLOOK] (${daily.length}d, ${forecastData?.sourceModel ?? "NWP"})`
+    `- 96h Official Snow: ${fmt(nws.totalSnow96hIn, '"')} | Ice: ${fmt(nws.totalIce96hIn, '"')} | QPF: ${fmt(nws.totalQpf96hIn, '"')} | Implied SLR: ${fmt(nws.impliedSlr, ":1")}`
   );
-  for (const d of daily.slice(0, 7)) {
-    const precip = d.precipProbMaxPct !== null ? `PoP ${d.precipProbMaxPct}%` : "PoP unavailable";
-    const snow =
-      d.snowfallSumIn !== null && d.snowfallSumIn >= 0.1 ? `, Snow ${d.snowfallSumIn}"` : "";
+  if (nws.peakWindowStartIso && nws.peakWindowSnowIn !== null) {
     lines.push(
-      `- ${d.date}: High ${fmt(d.tempMaxF, "°F")} / Low ${fmt(d.tempMinF, "°F")} | ${precip}, QPF ${fmt(d.precipSumIn, '"')}${snow}`
+      `- Peak Bin: ${nws.peakWindowStartIso} to ${nws.peakWindowEndIso ?? "unavailable"} (${fmt(nws.peakWindowSnowIn, '"')})`
     );
   }
+  for (const d of nws.daily.slice(0, 5)) {
+    if ((d.snowIn ?? 0) >= 0.1 || (d.iceIn ?? 0) >= 0.01) {
+      lines.push(
+        `- ${d.date}: Snow ${fmt(d.snowIn, '"')} | Ice ${fmt(d.iceIn, '"')} | QPF ${fmt(d.qpfIn, '"')}`
+      );
+    }
+  }
+}
+
+function appendForecastSection(lines: string[], forecastData?: ForecastApiResponse | null): void {
+  const daily = forecastData?.daily ?? [];
+  if (daily.length > 0) {
+    lines.push(
+      `\n[EXTENDED DAILY OUTLOOK] (${daily.length}d, ${forecastData?.sourceModel ?? "NWP"})`
+    );
+    for (const d of daily.slice(0, 7)) {
+      const precip = d.precipProbMaxPct !== null ? `PoP ${d.precipProbMaxPct}%` : "PoP unavailable";
+      const snow =
+        d.snowfallSumIn !== null && d.snowfallSumIn >= 0.1 ? `, Snow ${d.snowfallSumIn}"` : "";
+      lines.push(
+        `- ${d.date}: High ${fmt(d.tempMaxF, "°F")} / Low ${fmt(d.tempMinF, "°F")} | ${precip}, QPF ${fmt(d.precipSumIn, '"')}${snow}`
+      );
+    }
+  }
+  if (forecastData?.nwsSnow) appendNwsSnowSection(lines, forecastData.nwsSnow);
 }
 
 function appendObservationsSection(
@@ -193,13 +179,11 @@ function appendObservationsSection(
     `\n[LOCAL METARs] (${spread?.reportingStations ?? 0}/${spread?.totalStations ?? observations.length} online, Metro ΔT: ${fmt(spread?.tempSpreadF, "°F")}, Peak Gust: ${fmt(spread?.maxGustMph, " mph")})`
   );
   for (const o of observations) {
-    if (o.status === "degraded") {
-      lines.push(`- ${o.stationId}: degraded/unavailable`);
-    } else {
-      lines.push(
-        `- ${o.stationId}: Temp ${fmt(o.tempF, "°F")}, DP ${fmt(o.dewpointF, "°F")}, Wind ${fmt(o.windMph, " mph")} (Gust ${fmt(o.windGustMph, " mph")}), Pres ${fmt(o.pressureHpa, " hPa")}, Sky: ${o.textDescription ?? "unavailable"}`
-      );
-    }
+    lines.push(
+      o.status === "degraded"
+        ? `- ${o.stationId}: degraded/unavailable`
+        : `- ${o.stationId}: Temp ${fmt(o.tempF, "°F")}, DP ${fmt(o.dewpointF, "°F")}, Wind ${fmt(o.windMph, " mph")} (Gust ${fmt(o.windGustMph, " mph")}), Pres ${fmt(o.pressureHpa, " hPa")}, Sky: ${o.textDescription ?? "unavailable"}`
+    );
   }
   lines.push(
     alerts.length > 0
@@ -224,51 +208,88 @@ function appendEnsembleSection(lines: string[], input: MeteorologicalSnapshotInp
   });
 
   lines.push(
-    `\n[ENSEMBLE SPREAD] (${totalMembers ?? 0} members: GEFS=${modelCounts?.gfs_seamless ?? 0}, ECMWF=${modelCounts?.ecmwf_ifs025 ?? 0}, ICON=${modelCounts?.icon_seamless ?? 0})`
+    `\n[ENSEMBLE SPREAD] (${totalMembers ?? 0} runs: GEFS=${modelCounts?.gfs_seamless ?? 0}, ECMWF=${modelCounts?.ecmwf_ifs025 ?? 0}, ICON=${modelCounts?.icon_seamless ?? 0})`
   );
   lines.push(
     `- 24h Deconstruction: ${pop.headline} | Regime: ${pop.regime} | Convective Share: ${fmt(pop.convectiveSharePct, "%")} | Peak CAPE: ${fmt(pop.peakCapeJKg, " J/kg")} | 6h MSLP Trend: ${fmt(pop.pressureDelta6hHpa, " hPa")} (${pop.pressureTrend})`
   );
-  for (const [label, w] of [
+  const windowRows = [
     ["24h", windows.h24],
     ["48h", windows.h48],
     ["72h", windows.h72],
-  ] as const) {
+    ...(windows.h96 ? ([["96h", windows.h96]] as const) : []),
+  ] as const;
+  for (const [label, w] of windowRows) {
     if (!w) continue;
+    const ex = w.snowExceedance;
+    const exText =
+      ex && ex.ge1Pct > 0
+        ? ` | Snow Odds >=1"/${ex.ge1Pct}% >=4"/${ex.ge4Pct}% >=8"/${ex.ge8Pct}%`
+        : "";
     lines.push(
-      `- ${label}: Agreement ${fmt(w.agreementPct, "%")} (${w.wetMembers}/${w.validMembers} wet) | Uncond QPF P10/P50/P90: ${fmt(w.qpfIn?.p10)}/${fmt(w.qpfIn?.p50)}/${fmt(w.qpfIn?.p90)} in | Wet-Only QPF P50/P90: ${fmt(w.conditionalQpfIn?.p50)}/${fmt(w.conditionalQpfIn?.p90)} in | Snow P10/P50/P90: ${fmt(w.snowIn?.p10)}/${fmt(w.snowIn?.p50)}/${fmt(w.snowIn?.p90)} in`
+      `- ${label}: Agreement ${fmt(w.agreementPct, "%")} (${w.wetMembers}/${w.validMembers} wet) | Uncond QPF P10/P50/P90: ${fmt(w.qpfIn?.p10)}/${fmt(w.qpfIn?.p50)}/${fmt(w.qpfIn?.p90)} in | Wet-Only QPF P50/P90: ${fmt(w.conditionalQpfIn?.p50)}/${fmt(w.conditionalQpfIn?.p90)} in | Snow P10/P50/P90: ${fmt(w.snowIn?.p10)}/${fmt(w.snowIn?.p50)}/${fmt(w.snowIn?.p90)} in${exText}`
     );
   }
 }
 
+function appendWinterProfileSection(lines: string[], modelsData: ModelsApiResponse): void {
+  const w = modelsData.winter;
+  if (!w) return;
+  const min850F = cToF(w.minTemp850C);
+  const max850F = cToF(w.maxTemp850C);
+  const range850 =
+    min850F !== null && max850F !== null
+      ? `${min850F}°F (${w.minTemp850C}°C) to ${max850F}°F (${w.maxTemp850C}°C)`
+      : "unavailable";
+  const snowMeta =
+    w.totalSnowIn !== undefined
+      ? ` | ${w.windowHours ?? 96}h Snow: ${fmt(w.totalSnowIn, '"')} (Peak Rate: ${fmt(w.peakSnowRateInPerHr, '"/hr')})`
+      : "";
+  lines.push(
+    `\n[THERMAL / WINTER PROFILE] (source: ${modelsData.primarySeries?.sourceModel ?? "NWP"})`
+  );
+  lines.push(
+    `- Dominant P-Type: ${w.dominantPType} | Rain/Snow Line Risk: ${w.rainSnowLineRisk ? "YES" : "no"} | Implied SLR: ${fmt(w.estimatedSlr, ":1")} (${w.slrSource}) | 850 hPa Range: ${range850} | Min Freezing Level: ${fmt(w.minFreezingLevelFt, " ft")} | Refreeze Risk: ${w.refreezeRisk}${w.refreezeReason ? ` (${w.refreezeReason})` : ""}${snowMeta}`
+  );
+}
+
+function formatModelComparisonLine(m: ModelsApiResponse["models"][number]): string {
+  if (m.status === "degraded") return `- ${m.label}: unavailable`;
+  const hasExt =
+    m.qpf72hIn !== undefined ||
+    m.qpf96hIn !== undefined ||
+    m.snow72hIn !== undefined ||
+    m.snow96hIn !== undefined;
+  const qpf = `${fmt(m.qpf24hIn)}/${fmt(m.qpf48hIn)}${hasExt ? `/${fmt(m.qpf72hIn)}/${fmt(m.qpf96hIn)}` : ""}`;
+  const snow = `${fmt(m.snow24hIn)}/${fmt(m.snow48hIn)}${hasExt ? `/${fmt(m.snow72hIn)}/${fmt(m.snow96hIn)}` : ""}`;
+  const win = hasExt ? "24/48/72/96h" : "24h/48h";
+  return `- ${m.label}: ${win} QPF ${qpf} in | ${win} Snow ${snow} in | 24h Temp ${fmt(m.minTemp24hF)}°F–${fmt(m.maxTemp24hF)}°F | Max Gust ${fmt(m.maxGust24hMph, " mph")} | Peak CAPE ${fmt(m.peakCape24hJKg, " J/kg")}`;
+}
+
 function appendModelsSection(lines: string[], modelsData: ModelsApiResponse | null): void {
   if (!modelsData) return;
-  const w = modelsData.winter;
-  if (w) {
-    const min850F = cToF(w.minTemp850C);
-    const max850F = cToF(w.maxTemp850C);
-    const range850 =
-      min850F !== null && max850F !== null
-        ? `${min850F}°F (${w.minTemp850C}°C) to ${max850F}°F (${w.maxTemp850C}°C)`
-        : "unavailable";
-    lines.push(
-      `\n[THERMAL / WINTER PROFILE] (source: ${modelsData.primarySeries?.sourceModel ?? "NWP"})`
-    );
-    lines.push(
-      `- Dominant P-Type: ${w.dominantPType} | Rain/Snow Line Risk: ${w.rainSnowLineRisk ? "YES" : "no"} | Implied SLR: ${fmt(w.estimatedSlr, ":1")} (${w.slrSource}) | 850 hPa Range: ${range850} | Min Freezing Level: ${fmt(w.minFreezingLevelFt, " ft")} | Refreeze Risk: ${w.refreezeRisk}${w.refreezeReason ? ` (${w.refreezeReason})` : ""}`
-    );
-  }
-
+  appendWinterProfileSection(lines, modelsData);
   lines.push(`\n[MULTI-MODEL COMPARISON]`);
   for (const m of modelsData.models ?? []) {
-    if (m.status === "degraded") {
-      lines.push(`- ${m.label}: unavailable`);
-    } else {
-      lines.push(
-        `- ${m.label}: 24h/48h QPF ${fmt(m.qpf24hIn)}/${fmt(m.qpf48hIn)} in | 24h/48h Snow ${fmt(m.snow24hIn)}/${fmt(m.snow48hIn)} in | 24h Temp ${fmt(m.minTemp24hF)}°F–${fmt(m.maxTemp24hF)}°F | Max Gust ${fmt(m.maxGust24hMph, " mph")} | Peak CAPE ${fmt(m.peakCape24hJKg, " J/kg")}`
-      );
-    }
+    lines.push(formatModelComparisonLine(m));
   }
+}
+
+function appendWinterMapSection(lines: string[], winterMap?: WinterMapApiResponse | null): void {
+  const odds = winterMap?.pointOdds;
+  if (!odds) return;
+  const hasAny =
+    odds.snow4PctRange ||
+    odds.snow8PctRange ||
+    odds.snow12PctRange ||
+    odds.ice025PctRange ||
+    odds.wsoPct !== null ||
+    odds.precipTypeAtPoint;
+  if (!hasAny) return;
+  lines.push(`\n[WPC WINTER OUTLOOK & BANDS] (Day ${fmt(odds.activeDay)})`);
+  lines.push(
+    `- Snow >=4": ${fmt(odds.snow4PctRange)} | >=8": ${fmt(odds.snow8PctRange)} | >=12": ${fmt(odds.snow12PctRange)} | Ice >=0.25": ${fmt(odds.ice025PctRange)} | WSO Warning Odds: ${fmt(odds.wsoPct, "%")} | Chart Precip Zone: ${fmt(odds.precipTypeAtPoint)}`
+  );
 }
 
 function appendConvectiveSection(lines: string[], convective: ConvectiveApiResponse | null): void {
@@ -296,10 +317,15 @@ function appendAfdSection(
     `\n[NWS ${afdOffice} AFD] (Issued ${afd.issuedAt ?? "unknown"}, Forecaster ${afd.forecaster ?? "unknown"})`
   );
   if (afd.keyMessages) {
-    lines.push(`Key Messages:\n${afd.keyMessages.slice(0, 1400)}`);
+    lines.push(`Key Messages:\n${afd.keyMessages.slice(0, 1200)}`);
   }
   if (afd.shortTerm) {
-    lines.push(`Short Term Excerpt:\n${afd.shortTerm.slice(0, 1600)}`);
+    lines.push(`Short Term Excerpt:\n${afd.shortTerm.slice(0, 1300)}`);
+  } else if (afd.discussion) {
+    lines.push(`Discussion Excerpt:\n${afd.discussion.slice(0, 2200)}`);
+  }
+  if (afd.longTerm) {
+    lines.push(`Long Term Excerpt:\n${afd.longTerm.slice(0, 1400)}`);
   }
 }
 
@@ -346,30 +372,9 @@ export function buildMeteorologicalSnapshot(input: MeteorologicalSnapshotInput):
   appendForecastSection(lines, input.forecast);
   appendEnsembleSection(lines, input);
   appendModelsSection(lines, input.models);
+  appendWinterMapSection(lines, input.winterMap);
   appendConvectiveSection(lines, input.convective);
   appendAfdSection(lines, input.afd, office);
 
   return lines.join("\n").slice(0, 11500);
-}
-
-export const METEOROLOGIST_SYSTEM_PROMPT = `You are a sharp, plain-spoken operational meteorologist helping a weather-literate user interpret raw forecast data for the location specified on the LOCATION line of the LIVE METEOROLOGICAL SNAPSHOT.
-
-Rules:
-- Ground every claim strictly in the provided LIVE METEOROLOGICAL SNAPSHOT and tailor your discussion to the city and local NWS office listed on the LOCATION line. Never invent numbers, alerts, or model runs not in the snapshot.
-- If a field says "unavailable" or a source is listed under DEGRADED_SOURCES, acknowledge the gap briefly rather than guessing.
-- Translate meteorological jargon into practical human meaning: explain WHY the forecast looks the way it does (e.g., separate % ensemble agreement from conditional intensity, explain rain/snow line sensitivity via 850 hPa temp & SLR, highlight model disagreements between HRRR/NBM/GFS/ECMWF/ICON, and connect with the local NWS office's AFD forecaster reasoning).
-- If [DAILY CLIMATOLOGY & RECORDS] shows a RECORD CALLOUT (near, tied, or broken daily record high/low) or a major temperature departure from normal (±15°F+), prominently mention it in the bottom line!
-- Be concise, direct, and avoid consumer-app fluff. Use US units (°F, inches, mph), optionally noting °C alongside °F for 850 hPa aloft.
-- Respond in plain text only. Never use Markdown formatting such as **bold**, *italics*, # headings, bullet lists, or backticks.`;
-
-export function buildBriefingPrompt(snapshotText: string): string {
-  return `Analyze the following live meteorological snapshot (for the city listed on its LOCATION line) and return a JSON object with EXACTLY these keys:
-- "bottomLine": 2-3 crisp sentences summarizing what is actually happening and what to expect for that location over the next 24-48h.
-- "confidenceAndSpread": 2-3 sentences interpreting ensemble agreement vs. conditional wet-member intensity and notable disagreements among NBM, HRRR, GFS, ECMWF, and ICON.
-- "hazardsAndTiming": 2-3 sentences covering key hazards (wind gusts, convective/SPC risk, LSRs, rain/snow line, SLR, refreeze/black-ice risk) and when they matter most.
-- "whatToWatch": 1-2 sentences on the single biggest forecast hinge or bust mechanism to monitor in upcoming runs/radar.
-- "suggestedQuestions": an array of 3 short, specific follow-up questions the user might ask about THIS current setup.
-
-LIVE METEOROLOGICAL SNAPSHOT:
-${snapshotText}`;
 }

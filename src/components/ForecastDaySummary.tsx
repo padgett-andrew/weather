@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
-import { Cloud, Droplets, Sunrise, Sunset, Wind } from "@/components/ui/Icons";
+import { Cloud, Droplets, Snowflake, Sunrise, Sunset, Wind } from "@/components/ui/Icons";
 import { MetricTile } from "@/components/ui/Primitives";
-import type { DailyForecastPoint } from "@/lib/types/weather";
+import type { DailyForecastPoint, NwsGridpointDailySnow } from "@/lib/types/weather";
 import {
   formatDayLabel,
   formatLocalTimeHm,
@@ -15,6 +15,7 @@ interface ForecastDaySummaryProps {
   readonly day: DailyForecastPoint;
   readonly dayIndex: number;
   readonly todayIsoDate?: string;
+  readonly nwsDay?: NwsGridpointDailySnow | null;
 }
 
 export function ForecastDaySummary(props: ForecastDaySummaryProps) {
@@ -30,11 +31,42 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
     return maxDiff >= 3 || minDiff >= 3;
   };
 
-  const precipSub = () => {
-    if ((props.day.snowfallSumIn ?? 0) >= 0.1 && props.day.snowfallSumIn !== null) {
-      return `${props.day.snowfallSumIn.toFixed(1)}" snow`;
+  const primarySnowIn = (): number | null => {
+    const nws = props.nwsDay?.snowIn;
+    if (nws !== null && nws !== undefined && nws >= 0.1) return nws;
+    const om = props.day.snowfallSumIn;
+    if (om !== null && om >= 0.1) return om;
+    return null;
+  };
+
+  const liquidEquivalentIn = (): number | null => {
+    const nwsSnow = props.nwsDay?.snowIn;
+    const nwsQpf = props.nwsDay?.qpfIn;
+    if (
+      nwsSnow !== null &&
+      nwsSnow !== undefined &&
+      nwsSnow >= 0.1 &&
+      nwsQpf !== null &&
+      nwsQpf !== undefined &&
+      nwsQpf >= 0.01
+    ) {
+      return nwsQpf;
     }
-    if ((props.day.precipSumIn ?? 0) >= 0.01 && props.day.precipSumIn !== null) {
+    return props.day.precipSumIn !== null && props.day.precipSumIn >= 0.01
+      ? props.day.precipSumIn
+      : null;
+  };
+
+  const snowSub = (): string | null => {
+    const parts: string[] = [];
+    const liq = liquidEquivalentIn();
+    if (liq !== null) parts.push(`${liq.toFixed(2)}" liquid`);
+    if (props.day.precipProbMaxPct !== null) parts.push(`${props.day.precipProbMaxPct}%`);
+    return parts.length > 0 ? parts.join(" · ") : null;
+  };
+
+  const rainSub = (): string | null => {
+    if (props.day.precipSumIn !== null && props.day.precipSumIn >= 0.01) {
       return `${props.day.precipSumIn.toFixed(2)}"`;
     }
     return null;
@@ -71,13 +103,35 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
       </div>
 
       <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <MetricTile
-          compact
-          icon={<Droplets class="h-3 w-3 text-accent-bright" />}
-          label="Precip"
-          value={props.day.precipProbMaxPct !== null ? `${props.day.precipProbMaxPct}%` : "—"}
-          sub={precipSub()}
-        />
+        <Show
+          when={primarySnowIn()}
+          fallback={
+            <MetricTile
+              compact
+              icon={<Droplets class="h-3 w-3 text-accent-bright" />}
+              label="Precip"
+              value={props.day.precipProbMaxPct !== null ? `${props.day.precipProbMaxPct}%` : "—"}
+              sub={rainSub()}
+            />
+          }
+        >
+          {(snow) => {
+            const val = () =>
+              Math.abs(snow() - Math.round(snow())) < 0.05
+                ? `${Math.round(snow())}"`
+                : `${snow().toFixed(1)}"`;
+            return (
+              <MetricTile
+                compact
+                icon={<Snowflake class="h-3 w-3 text-teal-bright" />}
+                label="Snow"
+                value={val()}
+                sub={snowSub()}
+                accent="text-teal-bright"
+              />
+            );
+          }}
+        </Show>
         <MetricTile
           compact
           icon={<Wind class="h-3 w-3 text-teal-bright" />}

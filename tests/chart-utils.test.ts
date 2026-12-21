@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeAxisBounds,
   computePrecipRateAxisMax,
+  computeSnowRateAxisMax,
   formatReadoutValue,
 } from "@/components/charts/chart-bounds";
 import {
@@ -49,20 +50,29 @@ describe("chart utilities, dual-axis precip bounds & full-resolution model serie
     expect(formatChartTick(0.015, 0, 0.05, '"')).toBe('0.015"');
   });
 
-  it("scales ForecastGraphs precip amount on an independent right-hand inch axis without * 100 conflation", () => {
+  it("scales ForecastGraphs precip and snowfall rates on an independent right-hand inch axis without * 100 conflation", () => {
     expect(computePrecipRateAxisMax([0, 0.05, null])).toBe(0.25);
     expect(computePrecipRateAxisMax([0, 0.25])).toBe(0.25);
     expect(computePrecipRateAxisMax([0.1, 0.35])).toBe(0.5);
     expect(computePrecipRateAxisMax([0.2, 1.2])).toBe(1.5);
 
+    expect(computeSnowRateAxisMax([0, 0.2, null])).toBe(0.5);
+    expect(computeSnowRateAxisMax([0.4, 0.8])).toBe(1.0);
+    expect(computeSnowRateAxisMax([0.5, 1.2])).toBe(1.5);
+    expect(computeSnowRateAxisMax([0.5, 2.4])).toBe(2.5);
+    expect(computeSnowRateAxisMax([0.5, 3.2])).toBe(4);
+
     const fgSrc = read("src/components/ForecastGraphs.tsx");
+    const specSrc = read("src/components/forecast-chart-spec.ts");
     expect(fgSrc).not.toContain("precipIn * 100");
-    expect(fgSrc).toContain('yAxis: "right"');
     expect(fgSrc).toContain("yRightUnit={chartSpec().yRightUnit}");
-    expect(fgSrc).toContain("computePrecipRateAxisMax");
+    expect(specSrc).not.toContain("precipIn * 100");
+    expect(specSrc).toContain('yAxis: "right"');
+    expect(specSrc).toContain("computePrecipRateAxisMax");
+    expect(specSrc).toContain("computeSnowRateAxisMax");
   });
 
-  it("preserves odd-hour convective precipitation spikes in ModelComparison without idx % 2 === 0 aliasing", () => {
+  it("preserves odd-hour convective precipitation spikes and accumulates snow series with null preservation in ModelComparison", () => {
     const modelsData: ModelsApiResponse = {
       lat: 44.9778,
       lon: -93.265,
@@ -75,13 +85,18 @@ describe("chart utilities, dual-axis precip bounds & full-resolution model serie
           status: "ok",
           qpf24hIn: 1.15,
           qpf48hIn: 1.15,
-          snow24hIn: 0,
-          snow48hIn: 0,
+          qpf72hIn: null,
+          qpf96hIn: null,
+          snow24hIn: 1.5,
+          snow48hIn: 1.5,
+          snow72hIn: null,
+          snow96hIn: null,
           minTemp24hF: 55,
           maxTemp24hF: 78,
           maxGust24hMph: 45,
           peakCape24hJKg: 2200,
           hourlyPrecipIn: [0, 0.85, 0, 0.3],
+          hourlySnowIn: [0.5, 1.0, null, null],
           hourlyTempF: [72, 78, 70, 66],
         },
       ],
@@ -97,6 +112,9 @@ describe("chart utilities, dual-axis precip bounds & full-resolution model serie
 
     const tempChart = buildModelComparisonChartData(modelsData, "temp", () => "#e5929a");
     expect(tempChart.series[0]?.values).toEqual([72, 78, 70, 66]);
+
+    const snowChart = buildModelComparisonChartData(modelsData, "snow", () => "#6ec2b9");
+    expect(snowChart.series[0]?.values).toEqual([0.5, 1.5, null, null]);
 
     const mcSrc = read("src/components/ModelComparison.tsx");
     expect(mcSrc).not.toContain("idx % 2 === 0");

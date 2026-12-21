@@ -8,6 +8,7 @@ import {
   buildPercentileBand,
   computeHourlyEnsemble,
   computePercentile,
+  computeSnowExceedance,
   summarizeEnsembleWindow,
 } from "@/services/domain/ensemble-stats";
 
@@ -24,8 +25,8 @@ describe("ensemble statistics", () => {
     expect(computePercentile([0, 10, 20, 30, 40], 90)).toBe(36);
   });
 
-  it("separates agreement % from conditional wet-member intensity", () => {
-    // 10 members: 7 are dry (0 mm), 3 are heavy (~25.4 mm = 1.00 in)
+  it("separates agreement % from conditional wet-member intensity and computes snow exceedance odds", () => {
+    // 10 members: 7 are dry (0 mm), 3 are heavy (~25.4 mm = 1.00 in, 15.24 cm = 6.0 in snow)
     const members: EnsembleMemberSeries[] = Array.from({ length: 10 }, (_, i) => ({
       memberId: `gefs_m${i}`,
       model: "gfs_seamless",
@@ -42,6 +43,39 @@ describe("ensemble statistics", () => {
     // Conditional median among wet members is 1.00 in!
     expect(summary.conditionalQpfIn.p50).toBe(1);
     expect(summary.conditionalSnowIn.p50).toBe(6);
+    expect(summary.snowExceedance).toEqual({
+      ge1Pct: 30,
+      ge2Pct: 30,
+      ge4Pct: 30,
+      ge6Pct: 30,
+      ge8Pct: 0,
+      ge12Pct: 0,
+    });
+
+    expect(computeSnowExceedance([null, null])).toBeNull();
+    expect(computeSnowExceedance([0.5, 1.5, 4.2, 8.5, 13.0])).toEqual({
+      ge1Pct: 80,
+      ge2Pct: 60,
+      ge4Pct: 60,
+      ge6Pct: 40,
+      ge8Pct: 40,
+      ge12Pct: 20,
+    });
+
+    // 96h window captures snow arriving on Day 3 (hours 60-74)
+    const stormMembers: EnsembleMemberSeries[] = [
+      {
+        memberId: "m1",
+        model: "ecmwf_ifs025",
+        precipMm: Array.from({ length: 96 }, (_, h) => (h >= 60 && h < 70 ? 2.54 : 0)),
+        snowfallCm: Array.from({ length: 96 }, (_, h) => (h >= 60 && h < 70 ? 2.54 : 0)),
+      },
+    ];
+    expect(summarizeEnsembleWindow(stormMembers, 48).snowIn.p50).toBe(0);
+    const w96 = summarizeEnsembleWindow(stormMembers, 96);
+    expect(w96.hours).toBe(96);
+    expect(w96.snowIn.p50).toBe(10);
+    expect(w96.snowExceedance?.ge8Pct).toBe(100);
   });
 
   it("does not coerce null members into 0 or carry frozen cumulative totals past early-ending member horizons", () => {
