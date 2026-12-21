@@ -107,7 +107,7 @@ export async function fetchOpenMeteoEnsembles(
   lat: number,
   lon: number,
   timezone: string,
-  forecastDays = 4
+  forecastDays = 5
 ): Promise<EnsembleFetchResult> {
   const fetchedAt = new Date().toISOString();
   const degradedSources: string[] = [];

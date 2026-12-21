@@ -71,14 +71,17 @@ function computeEstimatedSlr(
 ): { estimatedSlr: number | null; slrSource: WinterRealitySummary["slrSource"] } {
   const snowIn = snowHoursSnowCm / 2.54;
   const liquidIn = snowHoursPrecipMm / 25.4;
+  const mean850C = snowWeightTotalMm > 0 ? snowWeighted850Sum / snowWeightTotalMm : null;
   if (snowIn >= 0.2 && liquidIn >= 0.03) {
-    return {
-      estimatedSlr: round(Math.min(30, Math.max(4, snowIn / liquidIn)), 1),
-      slrSource: "model-ratio",
-    };
+    const modelRatio = round(Math.min(30, Math.max(4, snowIn / liquidIn)), 1);
+    const isSyntheticFlatSeven =
+      modelRatio >= 6.5 && modelRatio <= 7.5 && mean850C !== null && mean850C <= -6;
+    if (!isSyntheticFlatSeven) {
+      return { estimatedSlr: modelRatio, slrSource: "model-ratio" };
+    }
   }
-  if (snowWeightTotalMm > 0) {
-    const thermalSlr = estimateSlrFrom850Temp(snowWeighted850Sum / snowWeightTotalMm);
+  if (mean850C !== null) {
+    const thermalSlr = estimateSlrFrom850Temp(mean850C);
     if (thermalSlr !== null) {
       return { estimatedSlr: thermalSlr, slrSource: "thermal-estimate" };
     }
@@ -145,6 +148,12 @@ interface ThermalAccumulators {
   snowHoursSnowCm: number;
   snowWeighted850Sum: number;
   snowWeightTotalMm: number;
+  totalPrecipMm: number;
+  hasPrecipData: boolean;
+  totalSnowCm: number;
+  hasSnowData: boolean;
+  peakSnowRateInPerHr: number | null;
+  peakSnowTime: string | null;
 }
 
 function finiteOrNull(v: number | null | undefined): number | null {
@@ -187,6 +196,14 @@ function accumulateThermalHour(
 
   if (t850 !== null) acc.valid850.push(t850);
   if (fzlFt !== null) acc.validFzl.push(fzlFt);
+  if (validPrecipMm !== null) {
+    acc.totalPrecipMm += Math.max(0, validPrecipMm);
+    acc.hasPrecipData = true;
+  }
+  if (validSnowCm !== null) {
+    acc.totalSnowCm += Math.max(0, validSnowCm);
+    acc.hasSnowData = true;
+  }
 
   const pTypeRisk = classifyPType(
     temp2mF,
@@ -197,20 +214,30 @@ function accumulateThermalHour(
   if (pTypeRisk !== "dry" && pTypeRisk !== "unknown") acc.wetTypes.push(pTypeRisk);
   recordSnowAccumulation(acc, pTypeRisk, t850, validPrecipMm, validSnowCm);
 
+  const snowIn = cmToIn(validSnowCm);
+  if (
+    snowIn !== null &&
+    snowIn > 0 &&
+    (acc.peakSnowRateInPerHr === null || snowIn > acc.peakSnowRateInPerHr)
+  ) {
+    acc.peakSnowRateInPerHr = snowIn;
+    acc.peakSnowTime = validTime;
+  }
+
   acc.hourly.push({
     validTime,
     temp2mF,
     temp850C: t850 !== null ? round(t850, 1) : null,
     freezingLevelFt: fzlFt,
     precipIn: mmToIn(validPrecipMm),
-    snowIn: cmToIn(validSnowCm),
+    snowIn,
     pTypeRisk,
   });
 }
 
 export function analyzeWinterReality(
   input: ThermalSeriesInput,
-  windowHours = 48
+  windowHours = 96
 ): WinterRealitySummary {
   const count = Math.min(windowHours, input.times.length);
   const acc: ThermalAccumulators = {
@@ -222,6 +249,12 @@ export function analyzeWinterReality(
     snowHoursSnowCm: 0,
     snowWeighted850Sum: 0,
     snowWeightTotalMm: 0,
+    totalPrecipMm: 0,
+    hasPrecipData: false,
+    totalSnowCm: 0,
+    hasSnowData: false,
+    peakSnowRateInPerHr: null,
+    peakSnowTime: null,
   };
 
   for (let i = 0; i < count; i++) {
@@ -252,6 +285,11 @@ export function analyzeWinterReality(
     dominantPType,
     refreezeRisk,
     refreezeReason,
+    totalSnowIn: acc.hasSnowData ? cmToIn(acc.totalSnowCm) : null,
+    totalPrecipIn: acc.hasPrecipData ? mmToIn(acc.totalPrecipMm) : null,
+    windowHours: count,
+    peakSnowRateInPerHr: acc.peakSnowRateInPerHr,
+    peakSnowTime: acc.peakSnowTime,
     hourly: acc.hourly,
   };
 }

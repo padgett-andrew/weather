@@ -14,6 +14,7 @@ import { GET as getForecast } from "@/app/api/weather/forecast/route";
 import { POST as postInterpret } from "@/app/api/weather/interpret/route";
 import { GET as getModels } from "@/app/api/weather/models/route";
 import { GET as getObservations } from "@/app/api/weather/observations/route";
+import { GET as getWinterMap } from "@/app/api/weather/winter-map/route";
 import { attachRequestWaitUntil, getRequestWaitUntil } from "@/services/application/server-cache";
 
 const HTML_CSP_BASE_DIRECTIVES: readonly string[] = [
@@ -113,6 +114,7 @@ export function createWeatherApiApp() {
   app.post("/api/weather/interpret", (c) => postInterpret(c.req.raw));
   app.get("/api/weather/models", (c) => getModels(c.req.raw));
   app.get("/api/weather/observations", (c) => getObservations(c.req.raw));
+  app.get("/api/weather/winter-map", (c) => getWinterMap(c.req.raw));
 
   app.all("/api/*", (c) => c.json({ error: "Not found" }, 404, { "Cache-Control": "no-store" }));
 

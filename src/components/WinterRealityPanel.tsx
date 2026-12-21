@@ -3,12 +3,13 @@ import { WeatherSvgChart } from "@/components/charts/SvgCharts";
 import { AlertOctagon, Snowflake, Thermometer } from "@/components/ui/Icons";
 import { Badge, InfoHint, MetricTile, Skeleton, useChartTheme } from "@/components/ui/Primitives";
 import { PTYPE_META } from "@/lib/explainers";
-import type { WinterRealitySummary } from "@/lib/types/weather";
+import type { NwsGridpointSnowSummary, WinterRealitySummary } from "@/lib/types/weather";
 import { formatHourTick } from "@/services/domain/forecast-utils";
 import { cToF } from "@/services/domain/units";
 
 interface WinterRealityPanelProps {
   readonly winter: WinterRealitySummary | null;
+  readonly nwsSnow?: NwsGridpointSnowSummary | null;
   readonly loading: boolean;
   readonly onExplain?: () => void;
 }
@@ -22,13 +23,86 @@ function slrCharacter(slr: number | null | undefined): string | null {
   return "Heavy, wet";
 }
 
+interface StormVolumeItem {
+  readonly label: string;
+  readonly value: string;
+  readonly detail?: string;
+}
+
+function formatSnowTotal(v: number): string {
+  return Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}"` : `${v.toFixed(1)}"`;
+}
+
+function buildNwsSnowVolumeItem(
+  nws: NwsGridpointSnowSummary | null | undefined
+): StormVolumeItem | null {
+  const nwsTotal = nws?.totalSnow96hIn ?? 0;
+  if (nwsTotal < 0.1) return null;
+  const details: string[] = [];
+  if ((nws?.totalQpf96hIn ?? 0) >= 0.05)
+    details.push(`(${nws!.totalQpf96hIn!.toFixed(2)}" liquid)`);
+  if ((nws?.totalIce96hIn ?? 0) >= 0.01) details.push(`+ ${nws!.totalIce96hIn!.toFixed(2)}" ice`);
+  return {
+    label: "NWS 96h forecast",
+    value: formatSnowTotal(nwsTotal),
+    detail: details.length > 0 ? details.join(" ") : undefined,
+  };
+}
+
+function buildStormVolumeItems(
+  w: WinterRealitySummary | null,
+  nws: NwsGridpointSnowSummary | null | undefined
+): readonly StormVolumeItem[] {
+  const items: StormVolumeItem[] = [];
+  const nwsItem = buildNwsSnowVolumeItem(nws);
+  if (nwsItem) {
+    items.push(nwsItem);
+  } else if ((w?.totalSnowIn ?? 0) >= 0.1) {
+    const liq = w?.totalPrecipIn ?? 0;
+    items.push({
+      label: `${w?.windowHours ?? 96}h snow`,
+      value: formatSnowTotal(w!.totalSnowIn!),
+      detail: liq >= 0.05 ? `(${liq.toFixed(2)}" liquid)` : undefined,
+    });
+  }
+  const peakRate = w?.peakSnowRateInPerHr ?? 0;
+  if (peakRate >= 0.1) {
+    items.push({
+      label: "Peak rate",
+      value: `${formatSnowTotal(peakRate)}/hr`,
+      detail: w?.peakSnowTime ? formatHourTick(w.peakSnowTime, true) : undefined,
+    });
+  }
+  return items;
+}
+
+function WinterRealitySkeleton() {
+  return (
+    <section
+      role="status"
+      aria-label="Loading thermal profile"
+      class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <Skeleton class="h-6 w-44 max-w-full rounded-lg" />
+        <Skeleton class="h-6 w-24 rounded-full" />
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <For each={[0, 1, 2, 3]}>{() => <Skeleton class="h-[68px] w-full rounded-[14px]" />}</For>
+      </div>
+      <Skeleton class="h-56 w-full rounded-2xl" />
+    </section>
+  );
+}
+
 export function WinterRealityPanel(props: WinterRealityPanelProps) {
   const getChartTheme = useChartTheme();
 
   const sampled = createMemo(() => {
     if (!props.winter) return [];
-    return props.winter.hourly
-      .filter((_, idx) => idx % 2 === 0)
+    const hourly = props.winter.hourly;
+    return hourly
+      .filter((_, idx) => idx % 2 === 0 || idx === hourly.length - 1)
       .map((h) => ({
         label: formatHourTick(h.validTime, true),
         temp2mF: h.temp2mF,
@@ -51,10 +125,16 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
     return code && ACTIVE_PTYPES.has(code) ? (PTYPE_META[code] ?? null) : null;
   };
 
-  const showSnowRatio = () =>
-    props.winter?.estimatedSlr !== null && props.winter?.estimatedSlr !== undefined;
+  const stormVolumeItems = createMemo(() => buildStormVolumeItems(props.winter, props.nwsSnow));
+  const effectiveSlr = (): number | null => {
+    const nwsSlr = props.nwsSnow?.impliedSlr;
+    if (nwsSlr !== null && nwsSlr !== undefined && nwsSlr > 0) return Math.round(nwsSlr);
+    return props.winter?.estimatedSlr ?? null;
+  };
+  const showSnowRatio = () => effectiveSlr() !== null;
   const showRefreeze = () =>
     props.winter?.refreezeRisk === "high" || props.winter?.refreezeRisk === "watch";
+
   const tileGridClass = () => {
     const count = 2 + (showSnowRatio() ? 1 : 0) + (showRefreeze() ? 1 : 0);
     if (count === 2) return "grid grid-cols-2 gap-2.5";
@@ -71,27 +151,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
   };
 
   return (
-    <Show
-      when={!(props.loading && !props.winter)}
-      fallback={
-        <section
-          role="status"
-          aria-label="Loading thermal profile"
-          class="space-y-4 border-t border-border/60 pt-7 sm:pt-8"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2.5">
-            <Skeleton class="h-6 w-44 max-w-full rounded-lg" />
-            <Skeleton class="h-6 w-24 rounded-full" />
-          </div>
-          <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <For each={[0, 1, 2, 3]}>
-              {() => <Skeleton class="h-[68px] w-full rounded-[14px]" />}
-            </For>
-          </div>
-          <Skeleton class="h-56 w-full rounded-2xl" />
-        </section>
-      }
-    >
+    <Show when={!(props.loading && !props.winter)} fallback={<WinterRealitySkeleton />}>
       <section class="space-y-4 border-t border-border/60 pt-7 sm:pt-8">
         <div class="flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center gap-2">
@@ -109,12 +169,31 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
           <Show when={activePType()}>{(pt) => <Badge tone={pt().tone}>{pt().label}</Badge>}</Show>
         </div>
 
+        <Show when={stormVolumeItems().length > 0}>
+          <div class="num flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+            <For each={stormVolumeItems()}>
+              {(item, idx) => (
+                <>
+                  <Show when={idx() > 0}>
+                    <span aria-hidden="true">·</span>
+                  </Show>
+                  <span>
+                    {item.label}{" "}
+                    <strong class="font-semibold text-teal-bright">{item.value}</strong>
+                    <Show when={item.detail}>{(d) => <span> {d()}</span>}</Show>
+                  </span>
+                </>
+              )}
+            </For>
+          </div>
+        </Show>
+
         <div class={tileGridClass()}>
           <Show when={showSnowRatio()}>
             <MetricTile
               label="Snow Ratio"
-              value={`${props.winter!.estimatedSlr}:1`}
-              sub={slrCharacter(props.winter?.estimatedSlr)}
+              value={`${effectiveSlr()}:1`}
+              sub={slrCharacter(effectiveSlr())}
             />
           </Show>
           <MetricTile label="Aloft (850 hPa)" value={aloftRangeLabel()} />

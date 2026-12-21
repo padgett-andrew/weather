@@ -119,9 +119,16 @@ function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : "unavailable";
 }
 
+function isExpiredOutlook(utcExpire: string | undefined, nowMs: number): boolean {
+  if (!utcExpire) return false;
+  const expireMs = Date.parse(utcExpire);
+  return Number.isFinite(expireMs) && expireMs <= nowMs;
+}
+
 function parseSpcPointResult(
   result: PromiseSettledResult<unknown>,
-  degradedSources: string[]
+  degradedSources: string[],
+  nowMs: number
 ): { spcDay1Category: string | null; spcOutlooks: SpcDayOutlookSummary[] } {
   const spcOutlooks: SpcDayOutlookSummary[] = [];
   if (result.status !== "fulfilled") {
@@ -136,6 +143,7 @@ function parseSpcPointResult(
   }
   for (const o of parsed.data.outlooks) {
     if (!o.threshold) continue;
+    if (isExpiredOutlook(o.utc_expire, nowMs)) continue;
     spcOutlooks.push({
       day: o.day ?? 1,
       category: o.threshold,
@@ -253,9 +261,10 @@ export async function fetchNationwideLsrGeoJson(): Promise<NationwideLsrGeoJson>
 export async function fetchIemConvectiveContext(
   lat: number,
   lon: number,
-  nationwideFeeds?: NationwideConvectiveFeeds
+  nationwideFeeds?: NationwideConvectiveFeeds,
+  nowMs = Date.now()
 ): Promise<ConvectiveContextResult> {
-  const fetchedAt = new Date().toISOString();
+  const fetchedAt = new Date(nowMs).toISOString();
   const degradedSources: string[] = [];
 
   const [pointRes, geoRes, lsrRes] = await Promise.allSettled([
@@ -268,7 +277,7 @@ export async function fetchIemConvectiveContext(
     nationwideFeeds ? nationwideFeeds.getNationwideLsrGeoJson() : fetchNationwideLsrGeoJson(),
   ]);
 
-  const { spcDay1Category, spcOutlooks } = parseSpcPointResult(pointRes, degradedSources);
+  const { spcDay1Category, spcOutlooks } = parseSpcPointResult(pointRes, degradedSources, nowMs);
   const spcDay1GeoJson = parseSpcGeoJsonResult(geoRes, degradedSources);
   const localStormReports = parseNearbyLsrs(lsrRes, lat, lon, degradedSources);
 

@@ -94,7 +94,7 @@ export function ChartLegendReadout(props: {
                 <For each={props.series}>
                   {(s) => {
                     const v = () => s.values[idx()];
-                    const fallbackUnit =
+                    const fallbackUnit = () =>
                       s.yAxis === "right" ? (props.yRightUnit ?? "") : (props.yUnit ?? "");
                     return (
                       <Show when={typeof v() === "number" && Number.isFinite(v())}>
@@ -106,7 +106,7 @@ export function ChartLegendReadout(props: {
                           <strong class="font-semibold text-text">
                             {s.formatValue
                               ? s.formatValue(v()!, idx())
-                              : formatReadoutValue(v()!, s.unit ?? fallbackUnit, props.isCompact)}
+                              : formatReadoutValue(v()!, s.unit ?? fallbackUnit(), props.isCompact)}
                           </strong>
                         </span>
                       </Show>

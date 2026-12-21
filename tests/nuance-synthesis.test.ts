@@ -137,6 +137,19 @@ describe("computeModelConsensus", () => {
     expect(res.tone).toBe("amber");
     expect(res.qpfSpreadIn).toBe(0.6);
   });
+
+  it("flags low agreement when 24h is quiet but 96h storm snowfall diverges across models", () => {
+    const res = computeModelConsensus([
+      makeModel("ncep_hrrr_conus", { maxTemp24hF: 28, qpf24hIn: 0, snow48hIn: 0, snow96hIn: null }),
+      makeModel("gfs_seamless", { maxTemp24hF: 29, qpf24hIn: 0, snow48hIn: 0, snow96hIn: 1.2 }),
+      makeModel("ncep_nbm_conus", { maxTemp24hF: 30, qpf24hIn: 0, snow48hIn: 0, snow96hIn: 5.0 }),
+      makeModel("ecmwf_ifs025", { maxTemp24hF: 29, qpf24hIn: 0, snow48hIn: 0, snow96hIn: 10.4 }),
+    ]);
+    expect(res.label).toBe("Low agreement");
+    expect(res.tone).toBe("amber");
+    expect(res.snowSpreadIn).toBe(9.2);
+    expect(res.detail).toContain('1.2"–10.4"');
+  });
 });
 
 describe("buildWeatherNuanceSnapshot", () => {

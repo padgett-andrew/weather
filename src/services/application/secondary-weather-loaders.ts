@@ -3,6 +3,7 @@ import type {
   AfdApiResponse,
   ClimateApiResponse,
   ConvectiveApiResponse,
+  WinterMapApiResponse,
 } from "@/lib/types/dashboard";
 import { fetchDailyClimateForLocation, getLocalDateForTimezone } from "@/providers/acis/client";
 import {
@@ -12,6 +13,7 @@ import {
   type NationwideConvectiveFeeds,
 } from "@/providers/iem/client";
 import { fetchLatestAfd } from "@/providers/nws/client";
+import { fetchWpcWinterMap } from "@/providers/wpc/client";
 import { type GetOrFetchResult, type WaitUntilFn, withJsonRouteCache } from "./server-cache";
 import { degradedAwareTtl, type WeatherCoordsTarget } from "./weather-loaders";
 
@@ -95,6 +97,31 @@ export function loadCachedConvective(
       lon: loc.lon,
       ...(await fetchIemConvectiveContext(loc.lat, loc.lon, nationwideFeeds)),
     })
+  );
+}
+
+export function loadCachedWinterMap(
+  loc: WeatherCoordsTarget,
+  waitUntil?: WaitUntilFn
+): Promise<GetOrFetchResult<WinterMapApiResponse>> {
+  const cacheKey = `winter-map:v1:${loc.lat.toFixed(2)},${loc.lon.toFixed(2)}:${loc.timezone}`;
+  return withJsonRouteCache(
+    cacheKey,
+    {
+      ttlMs: 1_800_000,
+      swrMs: 3_600_000,
+      resolveTtl: (v) =>
+        degradedAwareTtl(
+          v.degradedSources,
+          { ttlMs: 1_800_000, swrMs: 3_600_000 },
+          v.pwpfBands.length > 0 ||
+            v.wsoBands.length > 0 ||
+            v.chartPrecip.length > 0 ||
+            v.regionalGrid.length > 0
+        ),
+      waitUntil,
+    },
+    () => fetchWpcWinterMap(loc.lat, loc.lon, loc.timezone)
   );
 }
 

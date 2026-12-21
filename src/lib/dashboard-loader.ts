@@ -15,6 +15,7 @@ import type {
   ModelsApiResponse,
   ObservationsApiResponse,
   WeatherTab,
+  WinterMapApiResponse,
 } from "@/lib/types/dashboard";
 
 export interface DashboardLoadTargets {
@@ -25,6 +26,7 @@ export interface DashboardLoadTargets {
   readonly setModels: (value: ModelsApiResponse | null) => void;
   readonly setAfd: (value: AfdApiResponse | null) => void;
   readonly setConvective: (value: ConvectiveApiResponse | null) => void;
+  readonly setWinterMap?: (value: WinterMapApiResponse | null) => void;
   readonly setClimate: (value: ClimateApiResponse | null) => void;
   readonly setClientErrors: (value: string[]) => void;
   readonly setFailedAreas: (value: string[]) => void;
@@ -45,7 +47,15 @@ export interface DashboardLoadOptions {
 }
 
 type EndpointKey =
-  "alerts" | "observations" | "forecast" | "ensemble" | "models" | "convective" | "afd" | "climate";
+  | "alerts"
+  | "observations"
+  | "forecast"
+  | "ensemble"
+  | "models"
+  | "convective"
+  | "winterMap"
+  | "afd"
+  | "climate";
 
 type DashboardEndpointUrls = Record<EndpointKey, string>;
 type ErrorMap = Map<EndpointKey, { errLabel: string; area: string }>;
@@ -70,17 +80,24 @@ function buildDashboardUrls(loc: LocationConfig): DashboardEndpointUrls {
   if (loc.stations.length > 0) {
     obsParams.set("stations", loc.stations.map((s) => s.id).join(","));
   }
+  const forecastParams = new URLSearchParams(coordParams);
+  if (loc.nwsOffice && (loc.nwsGridX > 0 || loc.nwsGridY > 0)) {
+    forecastParams.set("office", loc.nwsOffice);
+    forecastParams.set("gridX", String(loc.nwsGridX));
+    forecastParams.set("gridY", String(loc.nwsGridY));
+  }
   const climParams = new URLSearchParams(coordParams);
   if (loc.stations[0]?.id) climParams.set("station", loc.stations[0].id);
 
   return {
     alerts: `/api/weather/alerts?${alertParams.toString()}`,
     observations: `/api/weather/observations?${obsParams.toString()}`,
-    forecast: `/api/weather/forecast?${coordParams.toString()}`,
+    forecast: `/api/weather/forecast?${forecastParams.toString()}`,
     ensemble: `/api/weather/ensemble?${coordParams.toString()}`,
     models: `/api/weather/models?${coordParams.toString()}`,
     afd: `/api/weather/afd?office=${encodeURIComponent(loc.nwsOffice)}`,
     convective: `/api/weather/convective?${coordParams.toString()}`,
+    winterMap: `/api/weather/winter-map?${coordParams.toString()}`,
     climate: `/api/weather/climate?${climParams.toString()}`,
   };
 }
@@ -101,13 +118,14 @@ const IMMEDIATE_SPECS: readonly EndpointSpec[] = [
 
 const DEFERRED_SPECS: readonly EndpointSpec[] = [
   { key: "convective", errLabel: "Convective API failed", area: "Radar" },
+  { key: "winterMap", errLabel: "Winter map API failed", area: "Radar" },
   { key: "afd", errLabel: "AFD API failed", area: "Discussion" },
   { key: "climate", errLabel: "Climate API failed", area: "Almanac" },
 ];
 
 const TAB_DEFERRED_KEYS: Record<WeatherTab, readonly EndpointKey[]> = {
   today: [],
-  radar: ["convective"],
+  radar: ["convective", "winterMap"],
   models: [],
   discussion: ["afd"],
 };
@@ -138,6 +156,7 @@ function clearTargetSignals(targets: DashboardLoadTargets): void {
   targets.setModels(null);
   targets.setAfd(null);
   targets.setConvective(null);
+  targets.setWinterMap?.(null);
   targets.setClimate(null);
   targets.setLastUpdatedAt?.(null);
 }
@@ -150,6 +169,7 @@ function hydrateTargetSignals(targets: DashboardLoadTargets, snap: CachedDashboa
   targets.setModels(snap.models);
   targets.setAfd(snap.afd);
   targets.setConvective(snap.convective);
+  targets.setWinterMap?.(snap.winterMap);
   targets.setClimate(snap.climate);
   targets.setLastUpdatedAt?.(snap.savedAt);
 }
@@ -180,6 +200,7 @@ function applyEndpointValue(
     models: (v) => targets.setModels(v as ModelsApiResponse),
     afd: (v) => targets.setAfd(v as AfdApiResponse),
     convective: (v) => targets.setConvective(v as ConvectiveApiResponse),
+    winterMap: (v) => targets.setWinterMap?.(v as WinterMapApiResponse),
     climate: (v) => targets.setClimate(v as ClimateApiResponse),
   };
   setters[key](value);
@@ -287,6 +308,12 @@ export function createDashboardLoader(
       : [...activeTabKeys];
     const eagerPromises = launchDeferred(eagerKeys, seq, controller.signal);
 
+    // Kick off winter-map immediately in the non-blocking background so Today's
+    // StormOutlookCard gets WPC point odds without slowing paint or refresh state.
+    const backgroundWinter = !startedDeferred.has("winterMap")
+      ? launchDeferred(["winterMap"], seq, controller.signal)
+      : [];
+
     await Promise.all([...immediatePromises, ...eagerPromises]);
     if (seq !== loadSeq) return false;
 
@@ -299,7 +326,7 @@ export function createDashboardLoader(
         if (seq !== loadSeq) return;
         void launchDeferred(remaining, seq, controller.signal);
       });
-    } else {
+    } else if (backgroundWinter.length === 0) {
       activeController = null;
     }
 

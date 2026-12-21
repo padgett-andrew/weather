@@ -1,9 +1,13 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
-import { CalendarDays, Droplets } from "@/components/ui/Icons";
+import { CalendarDays, Droplets, Snowflake } from "@/components/ui/Icons";
 import { Skeleton } from "@/components/ui/Primitives";
 import { Sheet } from "@/components/ui/Sheet";
 import type { ForecastApiResponse } from "@/lib/types/dashboard";
-import type { DailyForecastPoint } from "@/lib/types/weather";
+import type {
+  DailyForecastPoint,
+  NwsGridpointDailySnow,
+  NwsGridpointSnowSummary,
+} from "@/lib/types/weather";
 import {
   computeCurrentTempDotPct,
   computeThermalBarGeometry,
@@ -19,15 +23,39 @@ import { WeatherIcon } from "./WeatherIcon";
 interface TenDayForecastProps {
   readonly locationId?: string;
   readonly forecast: ForecastApiResponse | null;
+  readonly nwsSnow?: NwsGridpointSnowSummary | null;
   readonly currentTempF: number | null;
   readonly now?: Date;
   readonly loading: boolean;
 }
 
-function formatDayPrecipSuffix(day: DailyForecastPoint, hasSnow: boolean): string {
-  if (hasSnow && day.snowfallSumIn !== null) {
-    return ` · ${day.snowfallSumIn.toFixed(1)}"`;
+function formatSnowAmount(v: number): string {
+  return Math.abs(v - Math.round(v)) < 0.05 ? `${Math.round(v)}` : v.toFixed(1);
+}
+
+function formatDaySnowText(
+  day: DailyForecastPoint,
+  nwsDay: NwsGridpointDailySnow | null | undefined
+): string | null {
+  const om = day.snowfallSumIn !== null && day.snowfallSumIn >= 0.1 ? day.snowfallSumIn : null;
+  const nws =
+    nwsDay?.snowIn !== null && nwsDay?.snowIn !== undefined && nwsDay.snowIn >= 0.1
+      ? nwsDay.snowIn
+      : null;
+  if (nws !== null && om !== null) {
+    const low = Math.min(nws, om);
+    const high = Math.max(nws, om);
+    if (high - low >= 0.8 && high >= low * 1.4) {
+      return `${formatSnowAmount(low)}–${formatSnowAmount(high)}"`;
+    }
+    return `${formatSnowAmount(nws)}"`;
   }
+  if (nws !== null) return `${formatSnowAmount(nws)}"`;
+  if (om !== null) return `${formatSnowAmount(om)}"`;
+  return null;
+}
+
+function formatDayRainSuffix(day: DailyForecastPoint): string {
   if ((day.precipSumIn ?? 0) >= 0.05 && day.precipSumIn !== null) {
     return ` · ${day.precipSumIn.toFixed(2)}"`;
   }
@@ -41,6 +69,7 @@ function isMobileViewport(): boolean {
 
 function ForecastDayRow(props: {
   readonly day: DailyForecastPoint;
+  readonly nwsDay?: NwsGridpointDailySnow | null;
   readonly index: number;
   readonly todayIsoDate?: string;
   readonly selected: boolean;
@@ -55,9 +84,9 @@ function ForecastDayRow(props: {
   const label = () => formatDayLabel(props.day.date, props.index, props.todayIsoDate);
   const cond = () => describeWmoCode(props.day.weatherCode, true);
   const bar = () => computeThermalBarGeometry(props.day.tempMinF, props.day.tempMaxF, props.bounds);
-  const showPrecipBadge = () =>
-    props.day.precipProbMaxPct !== null && props.day.precipProbMaxPct >= 15;
-  const hasSnow = () => (props.day.snowfallSumIn ?? 0) >= 0.1;
+  const snowText = () => formatDaySnowText(props.day, props.nwsDay);
+  const hasProb = () => props.day.precipProbMaxPct !== null && props.day.precipProbMaxPct >= 15;
+  const showPrecipLine = () => snowText() !== null || hasProb();
 
   return (
     <button
@@ -88,12 +117,29 @@ function ForecastDayRow(props: {
         <WeatherIcon code={props.day.weatherCode} class="h-4 w-4" />
         <div class="min-w-0">
           <div class="truncate text-xs text-text-secondary">{cond().shortLabel}</div>
-          <Show when={showPrecipBadge()}>
+          <Show when={showPrecipLine()}>
             <div class="num flex items-center gap-1 text-[11px]">
-              <Droplets class="h-2.5 w-2.5 text-accent-bright" />
-              <span class={hasSnow() ? "text-teal-bright" : "text-accent-bright"}>
-                {props.day.precipProbMaxPct}%{formatDayPrecipSuffix(props.day, hasSnow())}
-              </span>
+              <Show
+                when={snowText()}
+                fallback={
+                  <>
+                    <Droplets class="h-2.5 w-2.5 shrink-0 text-accent-bright" />
+                    <span class="truncate text-accent-bright">
+                      {props.day.precipProbMaxPct}%{formatDayRainSuffix(props.day)}
+                    </span>
+                  </>
+                }
+              >
+                {(snow) => (
+                  <>
+                    <Snowflake class="h-3 w-3 shrink-0 text-teal-bright" />
+                    <span class="truncate text-teal-bright">
+                      {hasProb() ? `${props.day.precipProbMaxPct}% · ${snow()}` : snow()}
+                      <span class="sr-only"> snow</span>
+                    </span>
+                  </>
+                )}
+              </Show>
             </div>
           </Show>
         </div>
@@ -159,6 +205,14 @@ export function TenDayForecast(props: TenDayForecastProps) {
 
   const daily = () => props.forecast?.daily ?? [];
   const hourly = () => props.forecast?.hourly ?? [];
+  const nwsSnow = () => props.nwsSnow ?? props.forecast?.nwsSnow ?? null;
+  const nwsDailyByDate = createMemo(() => {
+    const map = new Map<string, NwsGridpointDailySnow>();
+    for (const d of nwsSnow()?.daily ?? []) {
+      map.set(d.date, d);
+    }
+    return map;
+  });
 
   const todayIndex = createMemo(() =>
     findTodayDailyIndex(daily(), {
@@ -181,6 +235,10 @@ export function TenDayForecast(props: TenDayForecastProps) {
 
   const safeIndex = () => (daily().length > 0 ? Math.min(selectedIndex(), daily().length - 1) : 0);
   const selectedDay = () => daily()[safeIndex()] ?? null;
+  const selectedNwsDay = () => {
+    const d = selectedDay();
+    return d ? (nwsDailyByDate().get(d.date) ?? null) : null;
+  };
   const mobileSheetDay = () => {
     const idx = mobileSheetDayIndex();
     return idx !== null ? (daily()[idx] ?? null) : null;
@@ -265,6 +323,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
                 selectedDayIndex={safeIndex()}
                 todayIsoDate={todayIsoDate()}
                 hourly={hourly()}
+                nwsDay={selectedNwsDay()}
                 timezone={props.forecast?.timezone}
                 now={props.now}
               />
@@ -279,6 +338,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
                 {(day, idx) => (
                   <ForecastDayRow
                     day={day}
+                    nwsDay={nwsDailyByDate().get(day.date) ?? null}
                     index={idx()}
                     todayIsoDate={todayIsoDate()}
                     selected={idx() === safeIndex()}
@@ -306,6 +366,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
                   selectedDayIndex={mobileSheetDayIndex() ?? safeIndex()}
                   todayIsoDate={todayIsoDate()}
                   hourly={hourly()}
+                  nwsDay={nwsDailyByDate().get(day().date) ?? null}
                   timezone={props.forecast?.timezone}
                   now={props.now}
                 />

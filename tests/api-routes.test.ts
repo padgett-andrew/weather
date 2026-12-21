@@ -3,10 +3,16 @@ import { GET as getAfd } from "@/app/api/weather/afd/route";
 import { GET as getAlerts } from "@/app/api/weather/alerts/route";
 import { GET as getConvective } from "@/app/api/weather/convective/route";
 import { GET as getEnsemble } from "@/app/api/weather/ensemble/route";
+import { GET as getForecast } from "@/app/api/weather/forecast/route";
 import { GET as getModels } from "@/app/api/weather/models/route";
 import { GET as getObservations } from "@/app/api/weather/observations/route";
+import { GET as getWinterMap } from "@/app/api/weather/winter-map/route";
 import type { LocationConfig } from "@/lib/config/locations";
-import type { AlertsApiResponse, ObservationsApiResponse } from "@/lib/types/dashboard";
+import type {
+  AlertsApiResponse,
+  ObservationsApiResponse,
+  WinterMapApiResponse,
+} from "@/lib/types/dashboard";
 import { clearAllServerCaches } from "@/services/application/server-cache";
 import { DEGRADED_CACHE_CONTROL } from "@/services/application/weather-loaders";
 import { buildMeteorologicalSnapshot } from "@/services/domain/ai-context";
@@ -372,5 +378,148 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(data.primarySeries?.sourceModel).toBe("ICON");
     // Out-of-domain CONUS models shouldn't spam degradedSources
     expect(data.degradedSources.some((s) => s.includes("NBM") || s.includes("HRRR"))).toBe(false);
+  });
+
+  it("computes 72h & 96h snow/QPF totals and hourlySnowIn while keeping HRRR null past 48h", async () => {
+    const startMs = Date.now() - 2 * 3_600_000;
+    const times = Array.from({ length: 120 }, (_, i) => {
+      const d = new Date(startMs + i * 3_600_000);
+      return d.toISOString().slice(0, 16);
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      const isHrrr = url.includes("ncep_hrrr_conus");
+      const snowCm = times.map((_, i) => {
+        if (isHrrr && i >= 50) return null;
+        return i >= 55 && i < 65 ? 2.54 : 0; // 1 in/hr for 10h during hours 55..64
+      });
+      const precipMm = times.map((_, i) => {
+        if (isHrrr && i >= 50) return null;
+        return i >= 55 && i < 65 ? 2.54 : 0; // 0.1 in/hr liquid
+      });
+      return Response.json({
+        timezone: "America/Chicago",
+        hourly: {
+          time: times,
+          temperature_2m: times.map((_, i) => (isHrrr && i >= 50 ? null : -4)),
+          precipitation: precipMm,
+          rain: times.map(() => 0),
+          showers: times.map(() => 0),
+          snowfall: snowCm,
+          pressure_msl: times.map(() => 1012),
+          wind_gusts_10m: times.map(() => 35),
+          cape: times.map(() => 0),
+          temperature_850hPa: times.map(() => -10),
+          freezing_level_height: times.map(() => 0),
+        },
+      });
+    });
+
+    const res = await getModels(new Request("http://localhost/api/weather/models"));
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      times: string[];
+      models: {
+        modelId: string;
+        qpf48hIn: number | null;
+        qpf72hIn: number | null;
+        qpf96hIn: number | null;
+        snow48hIn: number | null;
+        snow72hIn: number | null;
+        snow96hIn: number | null;
+        hourlySnowIn?: (number | null)[];
+      }[];
+    };
+
+    expect(data.times.length).toBeGreaterThanOrEqual(72);
+    const byId = new Map(data.models.map((m) => [m.modelId, m]));
+    const ecmwf = byId.get("ecmwf_ifs025")!;
+    expect(ecmwf.snow72hIn).toBeGreaterThanOrEqual(8);
+    expect(ecmwf.snow96hIn).toBe(10);
+    expect(ecmwf.qpf96hIn).toBe(1);
+    expect(ecmwf.hourlySnowIn?.length).toBeGreaterThanOrEqual(72);
+
+    const hrrr = byId.get("ncep_hrrr_conus")!;
+    // HRRR strictly caps at 48h -> 72h & 96h MUST be null, never 0
+    expect(hrrr.qpf72hIn).toBeNull();
+    expect(hrrr.snow72hIn).toBeNull();
+    expect(hrrr.qpf96hIn).toBeNull();
+    expect(hrrr.snow96hIn).toBeNull();
+    expect(hrrr.hourlySnowIn?.[60]).toBeNull();
+  });
+
+  it("serves /api/weather/winter-map with 400 validation and 200 cached spatial winter payload", async () => {
+    const badRes = await getWinterMap(
+      new Request("http://localhost/api/weather/winter-map?lat=99&lon=0")
+    );
+    expect(badRes.status).toBe(400);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("api.open-meteo.com/v1/forecast")) {
+        return Response.json([
+          {
+            latitude: 44.98,
+            longitude: -93.26,
+            daily: {
+              time: ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"],
+              snowfall_sum: [0, 0, 12.7, 0, 0],
+              rain_sum: [0, 0, 0, 0, 0],
+              precipitation_sum: [0, 0, 12.7, 0, 0],
+            },
+          },
+        ]);
+      }
+      return Response.json({ type: "FeatureCollection", features: [] });
+    });
+
+    const okRes = await getWinterMap(
+      new Request(
+        "http://localhost/api/weather/winter-map?lat=44.9778&lon=-93.265&tz=America/Chicago"
+      )
+    );
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get("Cache-Control")).toContain("s-maxage=1800");
+    const body = (await okRes.json()) as WinterMapApiResponse;
+    expect(body.degradedSources).toEqual([]);
+    expect(body.regionalGrid).toHaveLength(1);
+    expect(body.regionalGrid[0]?.snow96hIn).toBe(5);
+  });
+
+  it("rejects partial, empty, or non-integer NWS gridpoint params on /api/weather/forecast with 400", async () => {
+    const invalidUrls = [
+      "http://localhost/api/weather/forecast?lat=39.7392&lon=-104.9903&office=BOU&gridX=62",
+      "http://localhost/api/weather/forecast?lat=39.7392&lon=-104.9903&office=BOU&gridX=&gridY=60",
+      "http://localhost/api/weather/forecast?lat=39.7392&lon=-104.9903&office=BOU&gridX=%20%20&gridY=60",
+      "http://localhost/api/weather/forecast?lat=39.7392&lon=-104.9903&office=BOU&gridX=62.5&gridY=60",
+      "http://localhost/api/weather/forecast?lat=39.7392&lon=-104.9903&office=BOU&gridX=62&gridY=501",
+      "http://localhost/api/weather/forecast?lat=39.7392&lon=-104.9903&gridX=62&gridY=60",
+    ];
+    for (const url of invalidUrls) {
+      const res = await getForecast(new Request(url));
+      expect(res.status, url).toBe(400);
+    }
+
+    const calledUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      calledUrls.push(url);
+      if (url.includes("api.weather.gov/gridpoints")) {
+        return Response.json({ properties: { updateTime: null } });
+      }
+      return Response.json({
+        timezone: "America/Denver",
+        daily: { time: [] },
+        hourly: { time: [] },
+      });
+    });
+
+    const okRes = await getForecast(
+      new Request(
+        "http://localhost/api/weather/forecast?lat=39.7392&lon=-104.9903&tz=America/Denver&office=BOU&gridX=62&gridY=60"
+      )
+    );
+    expect(okRes.status).toBe(200);
+    expect(calledUrls).toContain("https://api.weather.gov/gridpoints/BOU/62,60");
   });
 });

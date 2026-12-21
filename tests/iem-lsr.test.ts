@@ -298,6 +298,71 @@ describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
     }
   });
 
+  it("ignores expired historical SPC outlooks from IEM last=1 while keeping active outlooks", async () => {
+    const nowMs = Date.parse("2026-12-21T00:45:00Z");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("spcoutlook.py")) {
+        return Response.json({
+          outlooks: [
+            {
+              day: 1,
+              threshold: "HIGH",
+              utc_issue: "2007-06-07T12:00:00Z",
+              utc_expire: "2007-06-08T12:00:00Z",
+            },
+            {
+              day: 1,
+              threshold: "SLGT",
+              utc_issue: "2026-10-28T12:00:00Z",
+              utc_expire: "2026-10-29T12:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.includes("day1otlk_cat.nolyr.geojson")) {
+        return Response.json({ type: "FeatureCollection", features: [] });
+      }
+      if (url.includes("lsr.geojson")) {
+        return Response.json({ type: "FeatureCollection", features: [] });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const winterResult = await fetchIemConvectiveContext(44.9778, -93.265, undefined, nowMs);
+    expect(winterResult.spcDay1Category).toBe("NONE");
+    expect(winterResult.spcOutlooks).toEqual([]);
+
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("spcoutlook.py")) {
+        return Response.json({
+          outlooks: [
+            {
+              day: 1,
+              threshold: "HIGH",
+              utc_issue: "2007-06-07T12:00:00Z",
+              utc_expire: "2007-06-08T12:00:00Z",
+            },
+            {
+              day: 1,
+              threshold: "MRGL",
+              utc_issue: "2026-12-20T12:00:00Z",
+              utc_expire: "2026-12-21T12:00:00Z",
+            },
+          ],
+        });
+      }
+      return Response.json({ type: "FeatureCollection", features: [] });
+    });
+
+    const activeResult = await fetchIemConvectiveContext(44.9778, -93.265, undefined, nowMs);
+    expect(activeResult.spcDay1Category).toBe("MRGL");
+    expect(activeResult.spcOutlooks).toHaveLength(1);
+    expect(activeResult.spcOutlooks[0]?.category).toBe("MRGL");
+  });
+
   it("mounts only the active Live NEXRAD frame initially and preloads adjacent frames when playback starts", () => {
     expect(computeFramesToMount(10, 11, false)).toEqual([10]);
     expect(computeFramesToMount(10, 11, true)).toEqual([10, 0, 1]);

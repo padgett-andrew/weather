@@ -109,6 +109,15 @@ export interface HourlyEnsemblePoint {
   readonly agreementPct: number | null;
 }
 
+export interface SnowExceedanceOdds {
+  readonly ge1Pct: number;
+  readonly ge2Pct: number;
+  readonly ge4Pct: number;
+  readonly ge6Pct: number;
+  readonly ge8Pct: number;
+  readonly ge12Pct: number;
+}
+
 export interface WindowAgreementSummary {
   readonly hours: number;
   readonly totalMembers: number;
@@ -124,6 +133,39 @@ export interface WindowAgreementSummary {
   readonly snowIn: PercentileBand;
   /** Conditional snowfall percentiles (inches) among members with >= 0.1 in snow */
   readonly conditionalSnowIn: PercentileBand;
+  /** Fraction (0..100) of valid snow members exceeding key accumulation thresholds */
+  readonly snowExceedance?: SnowExceedanceOdds | null;
+}
+
+export interface NwsGridpointSnowBin {
+  readonly startIso: string;
+  readonly endIso: string;
+  readonly snowIn: number | null;
+  readonly iceIn: number | null;
+  readonly qpfIn: number | null;
+}
+
+export interface NwsGridpointDailySnow {
+  readonly date: string;
+  readonly snowIn: number | null;
+  readonly iceIn: number | null;
+  readonly qpfIn: number | null;
+}
+
+export interface NwsGridpointSnowSummary {
+  readonly office: string;
+  readonly gridX: number;
+  readonly gridY: number;
+  readonly updatedAt: string | null;
+  readonly totalSnow96hIn: number | null;
+  readonly totalIce96hIn: number | null;
+  readonly totalQpf96hIn: number | null;
+  readonly impliedSlr: number | null;
+  readonly peakWindowStartIso: string | null;
+  readonly peakWindowEndIso: string | null;
+  readonly peakWindowSnowIn: number | null;
+  readonly daily: readonly NwsGridpointDailySnow[];
+  readonly bins: readonly NwsGridpointSnowBin[];
 }
 
 export interface DailyForecastPoint {
@@ -170,13 +212,18 @@ export interface ModelSummaryRow {
   readonly error?: string;
   readonly qpf24hIn: number | null;
   readonly qpf48hIn: number | null;
+  readonly qpf72hIn?: number | null;
+  readonly qpf96hIn?: number | null;
   readonly snow24hIn: number | null;
   readonly snow48hIn: number | null;
+  readonly snow72hIn?: number | null;
+  readonly snow96hIn?: number | null;
   readonly minTemp24hF: number | null;
   readonly maxTemp24hF: number | null;
   readonly maxGust24hMph: number | null;
   readonly peakCape24hJKg: number | null;
   readonly hourlyPrecipIn: readonly (number | null)[];
+  readonly hourlySnowIn?: readonly (number | null)[];
   readonly hourlyTempF: readonly (number | null)[];
 }
 
@@ -221,6 +268,11 @@ export interface WinterRealitySummary {
   readonly dominantPType: PTypeRisk;
   readonly refreezeRisk: RefreezeRisk;
   readonly refreezeReason: string | null;
+  readonly totalSnowIn?: number | null;
+  readonly totalPrecipIn?: number | null;
+  readonly windowHours?: number;
+  readonly peakSnowRateInPerHr?: number | null;
+  readonly peakSnowTime?: string | null;
   readonly hourly: readonly HourlyThermalPoint[];
 }
 
@@ -265,4 +317,23 @@ export interface AiBriefing {
   readonly hazardsAndTiming: string;
   readonly whatToWatch: string;
   readonly suggestedQuestions: readonly string[];
+}
+
+export interface UpcomingStormBriefing {
+  readonly headline: string;
+  readonly timingSummary: string;
+  readonly snowRangeText: string;
+  readonly nwsOfficialText: string | null;
+  readonly exceedanceText: string | null;
+  readonly uncertaintyText: string;
+  readonly impactsText: string | null;
+  readonly snowP10In: number | null;
+  readonly snowP50In: number | null;
+  readonly snowP90In: number | null;
+  readonly nwsOfficialSnowIn: number | null;
+  readonly modelMinSnowIn: number | null;
+  readonly modelMaxSnowIn: number | null;
+  readonly peakDayLabel: string | null;
+  readonly tone: "advisory" | "watch" | "warning";
+  readonly hasSpatialBands: boolean;
 }

@@ -18,8 +18,9 @@ import type {
   ModelsApiResponse,
   ObservationsApiResponse,
   WeatherTab,
+  WinterMapApiResponse,
 } from "@/lib/types/dashboard";
-import type { ActiveAlert } from "@/lib/types/weather";
+import type { ActiveAlert, PercentileBand } from "@/lib/types/weather";
 import type { WeatherNuanceSnapshot } from "@/services/domain/nuance-synthesis";
 import { shouldShowThermalProfile } from "@/services/domain/winter-metrics";
 import { AfdViewer } from "./AfdViewer";
@@ -29,7 +30,8 @@ import { EnsembleChart } from "./EnsembleChart";
 import { MetroStrip } from "./MetroStrip";
 import { ModelComparison } from "./ModelComparison";
 import { PanelErrorBoundary } from "./PanelErrorBoundary";
-import { RadarMap } from "./RadarMap";
+import { RadarMap, type RadarMapMode } from "./RadarMap";
+import { StormOutlookCard } from "./StormOutlookCard";
 import { TenDayForecast } from "./TenDayForecast";
 import { TodayHeroCard } from "./TodayHeroCard";
 import { WinterRealityPanel } from "./WinterRealityPanel";
@@ -44,6 +46,8 @@ export interface DashboardTabContentProps {
   readonly models: ModelsApiResponse | null;
   readonly afd: AfdApiResponse | null;
   readonly convective: ConvectiveApiResponse | null;
+  readonly winterMap?: WinterMapApiResponse | null;
+  readonly preferredMapMode?: RadarMapMode | null;
   readonly climate: ClimateApiResponse | null;
   readonly degradedSources: readonly string[];
   readonly nuance: WeatherNuanceSnapshot;
@@ -51,22 +55,16 @@ export interface DashboardTabContentProps {
   readonly now: Date;
   readonly loading: boolean;
   readonly onOpenExplainer: (explainer: MeteorologyExplainer) => void;
+  readonly onOpenSnowBands?: () => void;
+  readonly onOpenModels?: () => void;
 }
 
-export function DashboardTabContent(props: DashboardTabContentProps) {
-  const [radarMounted, setRadarMounted] = createSignal(false);
-  const [discussionMounted, setDiscussionMounted] = createSignal(false);
-
-  createEffect(
-    () => props.activeTab,
-    (tab) => {
-      if (tab === "radar") setRadarMounted(true);
-      if (tab === "discussion") setDiscussionMounted(true);
-    }
-  );
-
-  const openPopExplainer = () => {
+function createTabExplainers(props: DashboardTabContentProps) {
+  const pop = () => {
     const n = props.nuance;
+    const h24 = props.ensemble?.windows.h24;
+    const snowLikely =
+      props.models?.winter?.dominantPType === "all-snow" || (h24?.snowIn.p50 ?? 0) >= 0.3;
     props.onOpenExplainer(
       buildPopRealityExplainer({
         agreementPct: n.agreementPct,
@@ -74,10 +72,13 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
         validMembers: n.validMembers,
         conditionalP50In: n.conditionalP50In,
         conditionalP90In: n.conditionalP90In,
+        snowLikely,
+        conditionalSnowP50In: h24?.conditionalSnowIn.p50 ?? null,
+        conditionalSnowP90In: h24?.conditionalSnowIn.p90 ?? null,
       })
     );
   };
-  const openDewPointExplainer = () => {
+  const dewPoint = () => {
     const n = props.nuance;
     props.onOpenExplainer(
       buildDewPointExplainer({
@@ -86,7 +87,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
       })
     );
   };
-  const openModelsExplainer = () => {
+  const models = () => {
     const n = props.nuance;
     props.onOpenExplainer(
       buildModelConsensusExplainer({
@@ -95,18 +96,28 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
       })
     );
   };
-  const openEnsembleExplainer = () => {
+  const ensemble = (context?: {
+    readonly mode: "snow" | "qpf";
+    readonly hours: number;
+    readonly band: PercentileBand | null;
+  }) => {
     const e = props.ensemble;
+    const w = e?.windows.h96 && e.windows.h96.validMembers > 0 ? e.windows.h96 : e?.windows.h72;
+    const mode = context?.mode ?? "qpf";
+    const band = context?.band ?? (mode === "snow" ? w?.snowIn : w?.qpfIn) ?? null;
     props.onOpenExplainer(
       buildEnsembleSpreadExplainer({
         totalMembers: e?.totalMembers ?? 0,
-        p10: e?.windows.h72.qpfIn.p10 ?? null,
-        p50: e?.windows.h72.qpfIn.p50 ?? null,
-        p90: e?.windows.h72.qpfIn.p90 ?? null,
+        p10: band?.p10 ?? null,
+        p50: band?.p50 ?? null,
+        p90: band?.p90 ?? null,
+        mode,
+        horizonHours: context?.hours ?? w?.hours ?? 72,
+        snowExceedance: w?.snowExceedance ?? null,
       })
     );
   };
-  const openThermalExplainer = () => {
+  const thermal = () => {
     const m = props.models;
     props.onOpenExplainer(
       buildThermalSlrExplainer({
@@ -115,6 +126,21 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
       })
     );
   };
+  return { pop, dewPoint, models, ensemble, thermal };
+}
+
+export function DashboardTabContent(props: DashboardTabContentProps) {
+  const [radarMounted, setRadarMounted] = createSignal(false);
+  const [discussionMounted, setDiscussionMounted] = createSignal(false);
+  const explain = createTabExplainers(props);
+
+  createEffect(
+    () => props.activeTab,
+    (tab) => {
+      if (tab === "radar") setRadarMounted(true);
+      if (tab === "discussion") setDiscussionMounted(true);
+    }
+  );
 
   return (
     <>
@@ -127,14 +153,20 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             nuance={props.nuance}
             now={props.now}
             loading={props.loading}
-            onExplainPop={openPopExplainer}
-            onExplainDewPoint={openDewPointExplainer}
-            onExplainModels={openModelsExplainer}
+            onExplainPop={explain.pop}
+            onExplainDewPoint={explain.dewPoint}
+            onExplainModels={explain.models}
+          />
+          <StormOutlookCard
+            briefing={props.nuance.upcomingStorm}
+            onOpenSnowBands={() => props.onOpenSnowBands?.()}
+            onOpenModels={() => props.onOpenModels?.()}
           />
           <PanelErrorBoundary title="10-Day Forecast">
             <TenDayForecast
               locationId={props.activeLocation.id}
               forecast={props.forecast}
+              nwsSnow={props.forecast?.nwsSnow}
               currentTempF={props.primaryObsTempF}
               now={props.now}
               loading={props.loading}
@@ -153,6 +185,8 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             <RadarMap
               location={props.activeLocation}
               convective={props.convective}
+              winterMap={props.winterMap}
+              preferredMode={props.preferredMapMode}
               alerts={props.alerts}
               visible={props.activeTab === "radar"}
             />
@@ -170,26 +204,27 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
 
       <Show when={props.activeTab === "models"}>
         <div class="space-y-8 sm:space-y-10">
-          <PanelErrorBoundary title="72h Precipitation Spread">
+          <PanelErrorBoundary title="Precipitation Spread">
             <EnsembleChart
               ensemble={props.ensemble}
               loading={props.loading}
-              onExplain={openEnsembleExplainer}
+              onExplain={explain.ensemble}
             />
           </PanelErrorBoundary>
           <PanelErrorBoundary title="Model Comparison">
             <ModelComparison
               modelsData={props.models}
               loading={props.loading}
-              onExplain={openModelsExplainer}
+              onExplain={explain.models}
             />
           </PanelErrorBoundary>
           <Show when={shouldShowThermalProfile(props.models?.winter ?? null)}>
             <PanelErrorBoundary title="Thermal Profile">
               <WinterRealityPanel
                 winter={props.models?.winter ?? null}
+                nwsSnow={props.forecast?.nwsSnow}
                 loading={props.loading}
-                onExplain={openThermalExplainer}
+                onExplain={explain.thermal}
               />
             </PanelErrorBoundary>
           </Show>

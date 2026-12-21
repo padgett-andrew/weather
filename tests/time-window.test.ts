@@ -184,16 +184,18 @@ describe("rolling current-hour time-slicing regressions (15:00 local on 00:00-an
     expect(slice48[47]?.validTime).toBe("2026-12-19T14:00");
   });
 
-  it("anchors fetchOpenMeteoModels 24h/48h QPF, temps, and primarySeries to 15:00", async () => {
-    const times = buildMidnightTimes(72);
+  it("anchors fetchOpenMeteoModels 24h/48h/72h/96h QPF, temps, and primarySeries to 15:00", async () => {
+    const times = buildMidnightTimes(120);
     // Morning 00:00..14:00: cold (-15°C = 5°F) and heavy rain (25.4 mm = 1.00")
     // Rolling [15:00, 15:00+24h): warm (10°C = 50°F) and 6.35 mm (= 0.25")
     // Rolling [+24h, +48h): extra 6.35 mm (= 0.25", so 48h = 0.50")
+    // Rolling [+72h, +96h): extra 6.35 mm (= 0.25", so 96h = 0.75")
     const tempsC = times.map((_, i) => (i < 15 ? -15 : 10));
     const precipMm = times.map((_, i) => {
       if (i === 4) return 25.4; // Elapsed morning rain
       if (i === 20) return 6.35; // Inside rolling 24h
       if (i === 45) return 6.35; // Inside rolling 48h
+      if (i === 95) return 6.35; // Inside rolling 96h (+80h from 15:00)
       return 0;
     });
 
@@ -220,27 +222,30 @@ describe("rolling current-hour time-slicing regressions (15:00 local on 00:00-an
       44.9778,
       -93.265,
       "America/Chicago",
-      3,
+      5,
       AFTERNOON_3PM_CST
     );
     expect(res.times[0]).toBe("2026-12-17T15:00");
-    expect(res.times).toHaveLength(48);
+    expect(res.times).toHaveLength(96);
     expect(res.primarySeries?.times[0]).toBe("2026-12-17T15:00");
 
     const gfs = res.models.find((m) => m.modelId === "gfs_seamless");
     expect(gfs?.qpf24hIn).toBe(0.25);
     expect(gfs?.qpf48hIn).toBe(0.5);
+    expect(gfs?.qpf72hIn).toBe(0.5);
+    expect(gfs?.qpf96hIn).toBe(0.75);
     expect(gfs?.minTemp24hF).toBe(50);
     expect(gfs?.maxTemp24hF).toBe(50);
   });
 
-  it("anchors /api/weather/ensemble 24h/48h/72h windows to 15:00 and excludes elapsed morning precip", async () => {
+  it("anchors /api/weather/ensemble 24h/48h/72h/96h windows to 15:00 and excludes elapsed morning precip", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(AFTERNOON_3PM_CST);
 
-    const times = buildMidnightTimes(96);
-    // Elapsed morning hour 4 had 25.4mm across all members; [15:00, +24h) is dry; hour 45 (+30h) has 12.7mm
-    const precip = times.map((_, i) => (i === 4 ? 25.4 : i === 45 ? 12.7 : 0));
+    const times = buildMidnightTimes(120);
+    // Elapsed morning hour 4 had 25.4mm across all members; [15:00, +24h) is dry;
+    // hour 45 (+30h) has 12.7mm; hour 95 (+80h) has 12.7mm
+    const precip = times.map((_, i) => (i === 4 ? 25.4 : i === 45 || i === 95 ? 12.7 : 0));
     const snow = times.map(() => 0);
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
@@ -267,15 +272,19 @@ describe("rolling current-hour time-slicing regressions (15:00 local on 00:00-an
       windows: {
         h24: { agreementPct: number | null; qpfIn: { p50: number | null } };
         h48: { agreementPct: number | null; qpfIn: { p50: number | null } };
+        h72: { agreementPct: number | null; qpfIn: { p50: number | null } };
+        h96?: { agreementPct: number | null; qpfIn: { p50: number | null } };
       };
     };
 
     expect(body.hourly[0]?.validTime).toBe("2026-12-17T15:00");
-    expect(body.hourly).toHaveLength(72);
+    expect(body.hourly).toHaveLength(96);
     expect(body.windows.h24.agreementPct).toBe(0);
     expect(body.windows.h24.qpfIn.p50).toBe(0);
     expect(body.windows.h48.agreementPct).toBe(100);
     expect(body.windows.h48.qpfIn.p50).toBe(0.5);
+    expect(body.windows.h72.qpfIn.p50).toBe(0.5);
+    expect(body.windows.h96?.qpfIn.p50).toBe(1);
   });
 
   it("distinguishes first vs second 1:00 AM on DST fall-back, clamps slightly stale series to end, and resolves today after midnight rollover", () => {

@@ -92,7 +92,7 @@ describe("/api/weather/forecast route handler", () => {
     vi.restoreAllMocks();
   });
 
-  it("rejects invalid days or coordinates with 400", async () => {
+  it("rejects invalid days, coordinates, or NWS gridpoint parameters with 400", async () => {
     const badDays = await getForecast(new Request("http://localhost/api/weather/forecast?days=15"));
     expect(badDays.status).toBe(400);
 
@@ -100,50 +100,69 @@ describe("/api/weather/forecast route handler", () => {
       new Request("http://localhost/api/weather/forecast?lat=90&lon=0")
     );
     expect(badCoords.status).toBe(400);
+
+    const badGrid = await getForecast(
+      new Request("http://localhost/api/weather/forecast?office=ZZZ&gridX=10&gridY=10")
+    );
+    expect(badGrid.status).toBe(400);
   });
 
-  it("parses Open-Meteo daily & hourly payload and preserves nulls", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          timezone: "America/Chicago",
-          daily: {
-            time: ["2026-11-20", "2026-11-21"],
-            weather_code: [1, 71],
-            temperature_2m_max: [5.0, null],
-            temperature_2m_min: [-2.0, -5.0],
-            apparent_temperature_max: [2.0, -4.0],
-            apparent_temperature_min: [-6.0, -10.0],
-            sunrise: ["2026-11-20T07:18", "2026-11-21T07:20"],
-            sunset: ["2026-11-20T16:39", "2026-11-21T16:38"],
-            uv_index_max: [2.4, 1.1],
-            precipitation_sum: [0, 5.08],
-            snowfall_sum: [0, 5.08],
-            precipitation_probability_max: [10, 80],
-            wind_speed_10m_max: [20, 32],
-            wind_gusts_10m_max: [35, 50],
-            wind_direction_10m_dominant: [315, 290],
+  it("parses Open-Meteo daily & hourly payload alongside NWS gridpoints snow and preserves nulls", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("api.weather.gov/gridpoints")) {
+        const startIso = new Date(Date.now() + 24 * 3_600_000).toISOString();
+        return Response.json({
+          properties: {
+            updateTime: new Date().toISOString(),
+            snowfallAmount: {
+              uom: "wmoUnit:mm",
+              values: [{ validTime: `${startIso}/PT6H`, value: 127 }],
+            },
+            quantitativePrecipitation: {
+              uom: "wmoUnit:mm",
+              values: [{ validTime: `${startIso}/PT6H`, value: 10.16 }],
+            },
           },
-          hourly: {
-            time: ["2026-11-20T12:00", "2026-11-20T13:00", "2026-11-21T12:00"],
-            temperature_2m: [4.0, 5.0, -3.0],
-            apparent_temperature: [1.0, 2.0, -8.0],
-            dew_point_2m: [-2.0, -2.0, -5.0],
-            relative_humidity_2m: [60, 58, 85],
-            precipitation_probability: [5, 10, 75],
-            precipitation: [0, 0, 2.54],
-            snowfall: [0, 0, 2.54],
-            weather_code: [1, 2, 71],
-            cloud_cover: [20, 40, 100],
-            wind_speed_10m: [16, 18, 28],
-            wind_gusts_10m: [25, 30, 45],
-            wind_direction_10m: [310, 315, 290],
-            is_day: [1, 1, 1],
-          },
-        }),
-        { status: 200 }
-      )
-    );
+        });
+      }
+      return Response.json({
+        timezone: "America/Chicago",
+        daily: {
+          time: ["2026-11-20", "2026-11-21"],
+          weather_code: [1, 71],
+          temperature_2m_max: [5.0, null],
+          temperature_2m_min: [-2.0, -5.0],
+          apparent_temperature_max: [2.0, -4.0],
+          apparent_temperature_min: [-6.0, -10.0],
+          sunrise: ["2026-11-20T07:18", "2026-11-21T07:20"],
+          sunset: ["2026-11-20T16:39", "2026-11-21T16:38"],
+          uv_index_max: [2.4, 1.1],
+          precipitation_sum: [0, 5.08],
+          snowfall_sum: [0, 5.08],
+          precipitation_probability_max: [10, 80],
+          wind_speed_10m_max: [20, 32],
+          wind_gusts_10m_max: [35, 50],
+          wind_direction_10m_dominant: [315, 290],
+        },
+        hourly: {
+          time: ["2026-11-20T12:00", "2026-11-20T13:00", "2026-11-21T12:00"],
+          temperature_2m: [4.0, 5.0, -3.0],
+          apparent_temperature: [1.0, 2.0, -8.0],
+          dew_point_2m: [-2.0, -2.0, -5.0],
+          relative_humidity_2m: [60, 58, 85],
+          precipitation_probability: [5, 10, 75],
+          precipitation: [0, 0, 2.54],
+          snowfall: [0, 0, 2.54],
+          weather_code: [1, 2, 71],
+          cloud_cover: [20, 40, 100],
+          wind_speed_10m: [16, 18, 28],
+          wind_gusts_10m: [25, 30, 45],
+          wind_direction_10m: [310, 315, 290],
+          is_day: [1, 1, 1],
+        },
+      });
+    });
 
     const res = await getForecast(new Request("http://localhost/api/weather/forecast?days=10"));
     expect(res.status).toBe(200);
@@ -159,6 +178,7 @@ describe("/api/weather/forecast route handler", () => {
         cloudCoverMeanPct: number | null;
       }[];
       hourly: { tempF: number | null; precipIn: number | null }[];
+      nwsSnow: { totalSnow96hIn: number | null; impliedSlr: number | null } | null;
       degradedSources: string[];
     };
 
@@ -173,11 +193,13 @@ describe("/api/weather/forecast route handler", () => {
     expect(data.daily[1]?.snowfallSumIn).toBe(2);
     expect(data.hourly).toHaveLength(3);
     expect(data.hourly[2]?.precipIn).toBe(0.1);
+    expect(data.nwsSnow?.totalSnow96hIn).toBe(5);
+    expect(data.nwsSnow?.impliedSlr).toBe(12.5);
   });
 
-  it("degrades gracefully when Open-Meteo returns 503", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("Service Unavailable", { status: 503 })
+  it("degrades gracefully when Open-Meteo and NWS return 503", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response("Service Unavailable", { status: 503 })
     );
 
     const res = await getForecast(new Request("http://localhost/api/weather/forecast"));
@@ -185,10 +207,12 @@ describe("/api/weather/forecast route handler", () => {
     const data = (await res.json()) as {
       daily: unknown[];
       hourly: unknown[];
+      nwsSnow: unknown;
       degradedSources: string[];
     };
     expect(data.daily).toEqual([]);
     expect(data.hourly).toEqual([]);
+    expect(data.nwsSnow).toBeNull();
     expect(data.degradedSources[0]).toContain("10-Day Forecast");
   });
 });

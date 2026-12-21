@@ -344,7 +344,7 @@ describe("v1.7 primitives, WCAG fixes, chart/radar/sheet polish & client telemet
     expect(requestedUrls).toEqual(["/api/location/resolve?lat=39.7392&lon=-104.9903"]);
 
     resolveLocationReq(Response.json({ location: denver }));
-    await flush();
+    await new Promise((r) => setTimeout(r, 0));
     await flush();
 
     const weatherCalls = requestedUrls.filter((u) => u.startsWith("/api/weather/"));
