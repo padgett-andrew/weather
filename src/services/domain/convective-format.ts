@@ -1,89 +1,102 @@
-import type { NexradFrame } from "@/lib/types/weather";
+import type { NexradFrame, RadarTileSource } from "@/lib/types/weather";
 
 /**
- * Pure convective/radar domain helpers: NEXRAD tile loop specs, LSR distance
- * and label formatting, and SPC Day 1 outlook categorization/polygon checks.
+ * Pure convective/radar domain helpers: official NOAA MRMS radar tile loop specs
+ * with multi-source fallbacks, LSR distance/label formatting, and SPC formatting.
  */
 
-export const NEXRAD_LOOP_FRAMES: readonly NexradFrame[] = [
-  {
-    id: "m50m",
-    label: "-50m",
-    minutesAgo: 50,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m50m/{z}/{x}/{y}.png",
-  },
-  {
-    id: "m45m",
-    label: "-45m",
-    minutesAgo: 45,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m45m/{z}/{x}/{y}.png",
-  },
-  {
-    id: "m40m",
-    label: "-40m",
-    minutesAgo: 40,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m40m/{z}/{x}/{y}.png",
-  },
-  {
-    id: "m35m",
-    label: "-35m",
-    minutesAgo: 35,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m35m/{z}/{x}/{y}.png",
-  },
-  {
-    id: "m30m",
-    label: "-30m",
-    minutesAgo: 30,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m30m/{z}/{x}/{y}.png",
-  },
-  {
-    id: "m25m",
-    label: "-25m",
-    minutesAgo: 25,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m25m/{z}/{x}/{y}.png",
-  },
-  {
-    id: "m20m",
-    label: "-20m",
-    minutesAgo: 20,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m20m/{z}/{x}/{y}.png",
-  },
-  {
-    id: "m15m",
-    label: "-15m",
-    minutesAgo: 15,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m15m/{z}/{x}/{y}.png",
-  },
-  {
-    id: "m10m",
-    label: "-10m",
-    minutesAgo: 10,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m10m/{z}/{x}/{y}.png",
-  },
-  {
-    id: "m05m",
-    label: "-5m",
-    minutesAgo: 5,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913-m05m/{z}/{x}/{y}.png",
-  },
-  {
-    id: "live",
-    label: "Live",
-    minutesAgo: 0,
-    tileUrlTemplate:
-      "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913/{z}/{x}/{y}.png",
-  },
-];
+type OpenGeoRadarRegion = "conus" | "alaska" | "hawaii" | "carib" | "guam";
+
+const RADAR_FRAME_OFFSETS = [50, 45, 40, 35, 30, 25, 20, 15, 10, 5, 0] as const;
+const NOAA_MAPSERVICES_RADAR_WMS =
+  "https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity_time/ImageServer/WMSServer";
+const NOAA_MAPSERVICES_RADAR_LAYER = "radar_base_reflectivity_time";
+
+function resolveOpenGeoRadarRegion(lat?: number, lon?: number): OpenGeoRadarRegion | null {
+  if (lat === undefined || lon === undefined) return "conus";
+  if (lat >= 23 && lat <= 51 && lon >= -127 && lon <= -65) return "conus";
+  if (lat > 50 && lon >= -180 && lon <= -125) return "alaska";
+  if (lat >= 17 && lat <= 24 && lon >= -162 && lon <= -153) return "hawaii";
+  if (lat >= 15 && lat <= 23 && lon >= -72 && lon <= -62) return "carib";
+  if (lat >= 11 && lat <= 18 && lon >= 141 && lon <= 148) return "guam";
+  return null;
+}
+
+function buildIemFallbackSource(minutesAgo: number): RadarTileSource {
+  const suffix = minutesAgo > 0 ? `-m${String(minutesAgo).padStart(2, "0")}m` : "";
+  return {
+    url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0r-900913${suffix}/{z}/{x}/{y}.png`,
+    kind: "xyz",
+  };
+}
+
+export function buildRadarLoopFrames(lat?: number, lon?: number): NexradFrame[] {
+  const region = resolveOpenGeoRadarRegion(lat, lon);
+  const openGeoSource: RadarTileSource | null = region
+    ? {
+        url: `https://opengeo.ncep.noaa.gov/geoserver/${region}/${region}_bref_qcd/ows`,
+        kind: "wms",
+        layers: `${region}_bref_qcd`,
+        timeMode: "point",
+      }
+    : null;
+  const mapServicesSource: RadarTileSource = {
+    url: NOAA_MAPSERVICES_RADAR_WMS,
+    kind: "wms",
+    layers: NOAA_MAPSERVICES_RADAR_LAYER,
+    timeMode: "window",
+  };
+
+  // CONUS & Alaska use NCEP OpenGeo primary (2-min cadence + cacheable + nearestValue)
+  // with NOAA MapServices automatic fallback; HI/PR/Guam prefer unified MapServices primary.
+  const preferOpenGeo = openGeoSource !== null && (region === "conus" || region === "alaska");
+
+  return RADAR_FRAME_OFFSETS.map((minutesAgo) => {
+    const id = minutesAgo === 0 ? "live" : `m${String(minutesAgo).padStart(2, "0")}m`;
+    const label = minutesAgo === 0 ? "Live" : `-${minutesAgo}m`;
+    const primary = preferOpenGeo ? openGeoSource : mapServicesSource;
+    const fallbacks: RadarTileSource[] = [];
+    if (preferOpenGeo) {
+      fallbacks.push(mapServicesSource);
+      if (region === "conus") fallbacks.push(buildIemFallbackSource(minutesAgo));
+    } else if (openGeoSource) {
+      fallbacks.push(openGeoSource);
+    }
+    return {
+      id,
+      label,
+      minutesAgo,
+      tileUrlTemplate: primary.url,
+      wmsLayers: primary.layers,
+      wmsTimeMode: primary.timeMode,
+      fallbackSources: fallbacks,
+    };
+  });
+}
+
+function formatUtcIsoSeconds(ms: number): string {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/**
+ * Computes a WMS TIME parameter for a historical radar frame (`minutesAgo > 0`).
+ * Returns undefined for the Live frame so NOAA returns its latest available scan.
+ */
+export function formatRadarWmsTime(
+  minutesAgo: number,
+  timeMode: "point" | "window",
+  nowMs: number
+): string | undefined {
+  if (minutesAgo <= 0 || !Number.isFinite(nowMs)) return undefined;
+  const anchorMs = Math.floor(nowMs / 300_000) * 300_000;
+  const targetMs = anchorMs - minutesAgo * 60_000;
+  if (timeMode === "point") {
+    return formatUtcIsoSeconds(targetMs);
+  }
+  const startMs = targetMs - 6 * 60_000;
+  const endMs = Math.min(nowMs, targetMs + 4 * 60_000);
+  return `${formatUtcIsoSeconds(startMs)}/${formatUtcIsoSeconds(Math.max(startMs, endMs))}`;
+}
 
 export const LSR_RADIUS_MILES = 100;
 

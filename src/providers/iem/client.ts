@@ -1,11 +1,44 @@
 import { z } from "zod";
 import type { LocalStormReport, NexradFrame, SpcDayOutlookSummary } from "@/lib/types/weather";
-import { fetchJson } from "@/providers/http";
+import { fetchJson, getNwsUserAgent } from "@/providers/http";
 import {
+  buildRadarLoopFrames,
   haversineMiles,
   LSR_RADIUS_MILES,
-  NEXRAD_LOOP_FRAMES,
 } from "@/services/domain/convective-format";
+import { deriveSpcDay1FromGeoJson } from "@/services/domain/spc-outlook";
+
+const SPC_DAY1_GEOJSON_URL = "https://www.spc.noaa.gov/products/outlook/day1otlk_cat.nolyr.geojson";
+const NOAA_SPC_DAY1_MAPSERVER_URL =
+  "https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer/1/query";
+const NOAA_LSR_MAPSERVER_URL =
+  "https://mapservices.weather.noaa.gov/vector/rest/services/obs/nws_local_storm_reports/MapServer/0/query";
+const IEM_LSR_FALLBACK_URL = "https://mesonet.agron.iastate.edu/geojson/lsr.geojson?hours=24";
+
+const optionalStr = z.string().nullable().optional();
+const optionalNum = z.number().nullable().optional();
+
+const spcFeaturePropsSchema = z
+  .object({
+    LABEL: optionalStr,
+    LABEL2: optionalStr,
+    DN: optionalNum,
+    stroke: optionalStr,
+    fill: optionalStr,
+    VALID: optionalStr,
+    EXPIRE: optionalStr,
+    ISSUE: optionalStr,
+    VALID_ISO: optionalStr,
+    EXPIRE_ISO: optionalStr,
+    ISSUE_ISO: optionalStr,
+    label: optionalStr,
+    label2: optionalStr,
+    dn: optionalNum,
+    valid: optionalStr,
+    expire: optionalStr,
+    issue: optionalStr,
+  })
+  .passthrough();
 
 const spcOutlookGeoJsonSchema = z.object({
   type: z.literal("FeatureCollection"),
@@ -13,18 +46,7 @@ const spcOutlookGeoJsonSchema = z.object({
     z.object({
       type: z.literal("Feature"),
       geometry: z.unknown().nullable(),
-      properties: z
-        .object({
-          LABEL: z.string().optional(),
-          LABEL2: z.string().optional(),
-          DN: z.number().optional(),
-          stroke: z.string().optional(),
-          fill: z.string().optional(),
-          VALID: z.string().optional(),
-          EXPIRE: z.string().optional(),
-          ISSUE: z.string().optional(),
-        })
-        .passthrough(),
+      properties: spcFeaturePropsSchema.nullable().optional(),
     })
   ),
 });
@@ -43,32 +65,28 @@ const lsrGeoJsonSchema = z.object({
         .optional(),
       properties: z
         .object({
-          typetext: z.string().optional(),
+          // Official NOAA nws_local_storm_reports fields
+          descript: optionalStr,
+          units: optionalStr,
+          loc_desc: optionalStr,
+          lsr_validtime: optionalNum,
+          valid_time: optionalStr,
+          remarks: optionalStr,
+          // IEM lsr.geojson fallback fields
+          typetext: optionalStr,
           magnitude: z.union([z.number(), z.string()]).nullable().optional(),
-          unit: z.string().nullable().optional(),
-          city: z.string().optional(),
-          county: z.string().optional(),
-          state: z.string().optional(),
-          valid: z.string().optional(),
-          remark: z.string().nullable().optional(),
+          unit: optionalStr,
+          city: optionalStr,
+          county: optionalStr,
+          state: optionalStr,
+          valid: optionalStr,
+          remark: optionalStr,
         })
-        .passthrough(),
+        .passthrough()
+        .nullable()
+        .optional(),
     })
   ),
-});
-
-const spcPointSchema = z.object({
-  outlooks: z
-    .array(
-      z.object({
-        day: z.number().optional(),
-        threshold: z.string().optional(),
-        category: z.string().optional(),
-        utc_issue: z.string().optional(),
-        utc_expire: z.string().optional(),
-      })
-    )
-    .optional(),
 });
 
 export type SpcOutlookGeoJson = z.infer<typeof spcOutlookGeoJsonSchema>;
@@ -89,96 +107,64 @@ export interface NationwideConvectiveFeeds {
   readonly getNationwideLsrGeoJson: () => Promise<NationwideLsrGeoJson>;
 }
 
-const SPC_RISK_RANK: Record<string, number> = {
-  NONE: 0,
-  "NO THUNDERSTORM": 0,
-  "NO THUNDERSTORMS": 0,
-  "NO TSTM": 0,
-  "NO SEVERE": 0,
-  TSTM: 1,
-  "GENERAL THUNDERSTORMS": 1,
-  "GENERAL THUNDERSTORMS RISK": 1,
-  MRGL: 2,
-  "MARGINAL RISK": 2,
-  SLGT: 3,
-  "SLIGHT RISK": 3,
-  ENH: 4,
-  "ENHANCED RISK": 4,
-  MDT: 5,
-  "MODERATE RISK": 5,
-  HIGH: 6,
-  "HIGH RISK": 6,
-};
-
-function spcRiskRank(category: string): number {
-  const upper = category.trim().toUpperCase();
-  return SPC_RISK_RANK[upper] ?? (upper ? 1 : 0);
-}
+const UNKNOWN_MAG_TOKENS = new Set(["", "UNK", "NONE", "N/A"]);
 
 function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : "unavailable";
 }
 
-function isExpiredOutlook(utcExpire: string | undefined, nowMs: number): boolean {
-  if (!utcExpire) return false;
-  const expireMs = Date.parse(utcExpire);
-  return Number.isFinite(expireMs) && expireMs <= nowMs;
+function normalizeSpcGeoJson(parsed: SpcOutlookGeoJson): SpcOutlookGeoJson {
+  return {
+    type: "FeatureCollection",
+    features: parsed.features.map((f) => {
+      const p = f.properties ?? {};
+      const label = p.LABEL ?? p.label ?? undefined;
+      const label2 = p.LABEL2 ?? p.label2 ?? undefined;
+      const dn = p.DN ?? p.dn ?? undefined;
+      const valid = p.VALID ?? p.valid ?? undefined;
+      const expire = p.EXPIRE ?? p.expire ?? undefined;
+      const issue = p.ISSUE ?? p.issue ?? undefined;
+      return {
+        type: "Feature",
+        geometry: f.geometry,
+        properties: {
+          ...p,
+          ...(label !== undefined ? { LABEL: label } : {}),
+          ...(label2 !== undefined ? { LABEL2: label2 } : {}),
+          ...(dn !== undefined ? { DN: dn } : {}),
+          ...(valid !== undefined ? { VALID: valid } : {}),
+          ...(expire !== undefined ? { EXPIRE: expire } : {}),
+          ...(issue !== undefined ? { ISSUE: issue } : {}),
+        },
+      };
+    }),
+  };
 }
 
-function parseSpcPointResult(
-  result: PromiseSettledResult<unknown>,
-  degradedSources: string[],
-  nowMs: number
-): { spcDay1Category: string | null; spcOutlooks: SpcDayOutlookSummary[] } {
-  const spcOutlooks: SpcDayOutlookSummary[] = [];
-  if (result.status !== "fulfilled") {
-    degradedSources.push(`IEM SPC Point Outlook (${errorMessage(result.reason)})`);
-    return { spcDay1Category: null, spcOutlooks };
+function normalizeLsrValidTime(fields: {
+  lsr_validtime?: number | null;
+  valid?: string | null;
+  valid_time?: string | null;
+}): string | null {
+  if (typeof fields.lsr_validtime === "number" && Number.isFinite(fields.lsr_validtime)) {
+    return new Date(fields.lsr_validtime).toISOString();
   }
-
-  const parsed = spcPointSchema.safeParse(result.value);
-  if (!parsed.success || !parsed.data.outlooks) {
-    degradedSources.push("IEM SPC Point Outlook (invalid payload)");
-    return { spcDay1Category: null, spcOutlooks };
-  }
-  for (const o of parsed.data.outlooks) {
-    if (!o.threshold) continue;
-    if (isExpiredOutlook(o.utc_expire, nowMs)) continue;
-    spcOutlooks.push({
-      day: o.day ?? 1,
-      category: o.threshold,
-      issuedAt: o.utc_issue ?? null,
-      expiresAt: o.utc_expire ?? null,
-    });
-  }
-
-  let bestCategory: string | null = null;
-  let bestRank = -1;
-  for (const o of spcOutlooks) {
-    if (o.day !== 1) continue;
-    const rank = spcRiskRank(o.category);
-    if (rank > bestRank) {
-      bestRank = rank;
-      bestCategory = o.category;
-    }
-  }
-  return { spcDay1Category: bestCategory ?? "NONE", spcOutlooks };
+  const raw = fields.valid?.trim() || fields.valid_time?.trim() || "";
+  if (!raw) return null;
+  const normalized = raw.replace(" ", "T").replace(/\+00(?::00)?$/, "Z");
+  return Number.isFinite(Date.parse(normalized)) ? normalized : raw;
 }
 
-function parseSpcGeoJsonResult(
-  result: PromiseSettledResult<unknown>,
-  degradedSources: string[]
-): SpcOutlookGeoJson | null {
-  if (result.status !== "fulfilled") {
-    degradedSources.push(`SPC Day 1 Polygons (${errorMessage(result.reason)})`);
-    return null;
-  }
-  const parsed = spcOutlookGeoJsonSchema.safeParse(result.value);
-  if (!parsed.success) {
-    degradedSources.push("SPC Day 1 Polygons (invalid payload)");
-    return null;
-  }
-  return parsed.data;
+function formatLsrMagnitudeField(
+  magnitude: number | string | null | undefined,
+  unit: string | null | undefined
+): string | null {
+  if (magnitude === null || magnitude === undefined) return null;
+  const magStr = String(magnitude).trim();
+  if (UNKNOWN_MAG_TOKENS.has(magStr.toUpperCase())) return null;
+  const unitStr = unit?.trim() ?? "";
+  const cleanUnit = UNKNOWN_MAG_TOKENS.has(unitStr.toUpperCase()) ? "" : unitStr;
+  return cleanUnit ? `${magStr} ${cleanUnit}` : magStr;
 }
 
 function filterNearbyLsrs(
@@ -195,14 +181,21 @@ function filterNearbyLsrs(
     const distanceMiles = haversineMiles(lat, lon, featureLat, featureLon);
     if (distanceMiles > LSR_RADIUS_MILES) continue;
 
-    const p = f.properties;
-    const hasMag = p.magnitude !== null && p.magnitude !== undefined && String(p.magnitude) !== "";
+    const p = f.properties ?? {};
+    const type = p.descript?.trim() || p.typetext?.trim() || "Report";
+    const magnitude = formatLsrMagnitudeField(p.magnitude, p.units ?? p.unit);
+    const locationParts = p.loc_desc?.trim()
+      ? [p.loc_desc.trim(), p.state?.trim()]
+      : [p.city?.trim(), p.county?.trim(), p.state?.trim()];
+    const location = locationParts.filter(Boolean).join(", ") || "Nearby";
+    const remark = (p.remarks ?? p.remark)?.trim() || null;
+
     nearby.push({
-      type: p.typetext ?? "Report",
-      magnitude: hasMag ? `${p.magnitude}${p.unit ? ` ${p.unit}` : ""}` : null,
-      location: [p.city, p.county, p.state].filter(Boolean).join(", ") || "Nearby",
-      validAt: p.valid ?? null,
-      remark: p.remark ?? null,
+      type,
+      magnitude,
+      location,
+      validAt: normalizeLsrValidTime(p),
+      remark,
       lat: featureLat,
       lon: featureLon,
       distanceMiles: Math.round(distanceMiles),
@@ -218,6 +211,113 @@ function filterNearbyLsrs(
   return nearby.slice(0, 25);
 }
 
+function buildLsrBboxParam(lat: number, lon: number): string {
+  const dLat = 1.8;
+  const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+  const dLon = Math.min(15, 1.8 / cosLat);
+  const xmin = Math.max(-179.9, lon - dLon).toFixed(2);
+  const ymin = Math.max(-85, lat - dLat).toFixed(2);
+  const xmax = Math.min(179.9, lon + dLon).toFixed(2);
+  const ymax = Math.min(85, lat + dLat).toFixed(2);
+  return `${xmin},${ymin},${xmax},${ymax}`;
+}
+
+export async function fetchSpcDay1GeoJson(): Promise<SpcOutlookGeoJson> {
+  const headers = { "User-Agent": getNwsUserAgent() };
+  try {
+    const raw = await fetchJson("spc:day1-geojson", SPC_DAY1_GEOJSON_URL, {
+      timeoutMs: 7000,
+      headers,
+    });
+    const parsed = spcOutlookGeoJsonSchema.safeParse(raw);
+    if (!parsed.success) throw new Error("invalid payload");
+    return normalizeSpcGeoJson(parsed.data);
+  } catch (primaryErr) {
+    const params = new URLSearchParams({
+      where: "1=1",
+      outFields: "dn,label,label2,valid,expire,issue,stroke,fill",
+      outSR: "4326",
+      f: "geojson",
+    });
+    try {
+      const fallbackRaw = await fetchJson(
+        "noaa:spc-day1-geojson",
+        `${NOAA_SPC_DAY1_MAPSERVER_URL}?${params.toString()}`,
+        { timeoutMs: 7000, retries: 0, headers }
+      );
+      const parsed = spcOutlookGeoJsonSchema.safeParse(fallbackRaw);
+      if (!parsed.success) throw new Error("invalid payload");
+      return normalizeSpcGeoJson(parsed.data);
+    } catch {
+      throw primaryErr;
+    }
+  }
+}
+
+async function fetchNwsLocalStormReports(lat: number, lon: number): Promise<NationwideLsrGeoJson> {
+  const params = new URLSearchParams({
+    where: "1=1",
+    geometry: buildLsrBboxParam(lat, lon),
+    geometryType: "esriGeometryEnvelope",
+    inSR: "4326",
+    spatialRel: "esriSpatialRelIntersects",
+    outFields: "descript,magnitude,units,loc_desc,state,lsr_validtime,valid_time,remarks",
+    outSR: "4326",
+    f: "geojson",
+  });
+  const raw = await fetchJson("noaa:lsr", `${NOAA_LSR_MAPSERVER_URL}?${params.toString()}`, {
+    timeoutMs: 7000,
+    headers: { "User-Agent": getNwsUserAgent() },
+  });
+  const parsed = lsrGeoJsonSchema.safeParse(raw);
+  if (!parsed.success) throw new Error("invalid payload");
+  return parsed.data;
+}
+
+export async function fetchNationwideLsrGeoJson(): Promise<NationwideLsrGeoJson> {
+  const raw = await fetchJson("iem:lsr", IEM_LSR_FALLBACK_URL, {
+    timeoutMs: 4000,
+    retries: 0,
+  });
+  const parsed = lsrGeoJsonSchema.safeParse(raw);
+  if (!parsed.success) throw new Error("invalid payload");
+  return parsed.data;
+}
+
+async function fetchLocalStormReportsWithFallback(
+  lat: number,
+  lon: number,
+  nationwideFeeds?: NationwideConvectiveFeeds
+): Promise<NationwideLsrGeoJson> {
+  try {
+    return await fetchNwsLocalStormReports(lat, lon);
+  } catch (noaaErr) {
+    try {
+      return nationwideFeeds
+        ? await nationwideFeeds.getNationwideLsrGeoJson()
+        : await fetchNationwideLsrGeoJson();
+    } catch {
+      throw noaaErr;
+    }
+  }
+}
+
+function parseSpcGeoJsonResult(
+  result: PromiseSettledResult<unknown>,
+  degradedSources: string[]
+): SpcOutlookGeoJson | null {
+  if (result.status !== "fulfilled") {
+    degradedSources.push(`SPC Day 1 Outlook (${errorMessage(result.reason)})`);
+    return null;
+  }
+  const parsed = spcOutlookGeoJsonSchema.safeParse(result.value);
+  if (!parsed.success) {
+    degradedSources.push("SPC Day 1 Outlook (invalid payload)");
+    return null;
+  }
+  return normalizeSpcGeoJson(parsed.data);
+}
+
 function parseNearbyLsrs(
   result: PromiseSettledResult<unknown>,
   lat: number,
@@ -225,37 +325,15 @@ function parseNearbyLsrs(
   degradedSources: string[]
 ): LocalStormReport[] {
   if (result.status !== "fulfilled") {
-    degradedSources.push(`IEM Local Storm Reports (${errorMessage(result.reason)})`);
+    degradedSources.push(`NWS Local Storm Reports (${errorMessage(result.reason)})`);
     return [];
   }
   const parsed = lsrGeoJsonSchema.safeParse(result.value);
   if (!parsed.success) {
-    degradedSources.push("IEM Local Storm Reports (invalid payload)");
+    degradedSources.push("NWS Local Storm Reports (invalid payload)");
     return [];
   }
   return filterNearbyLsrs(parsed.data, lat, lon);
-}
-
-export async function fetchSpcDay1GeoJson(): Promise<SpcOutlookGeoJson> {
-  const raw = await fetchJson(
-    "spc:day1-geojson",
-    "https://www.spc.noaa.gov/products/outlook/day1otlk_cat.nolyr.geojson",
-    { timeoutMs: 7000 }
-  );
-  const parsed = spcOutlookGeoJsonSchema.safeParse(raw);
-  if (!parsed.success) throw new Error("invalid payload");
-  return parsed.data;
-}
-
-export async function fetchNationwideLsrGeoJson(): Promise<NationwideLsrGeoJson> {
-  const raw = await fetchJson(
-    "iem:lsr",
-    "https://mesonet.agron.iastate.edu/geojson/lsr.geojson?hours=24",
-    { timeoutMs: 7000 }
-  );
-  const parsed = lsrGeoJsonSchema.safeParse(raw);
-  if (!parsed.success) throw new Error("invalid payload");
-  return parsed.data;
 }
 
 export async function fetchIemConvectiveContext(
@@ -267,18 +345,15 @@ export async function fetchIemConvectiveContext(
   const fetchedAt = new Date(nowMs).toISOString();
   const degradedSources: string[] = [];
 
-  const [pointRes, geoRes, lsrRes] = await Promise.allSettled([
-    fetchJson(
-      "iem:spc-point",
-      `https://mesonet.agron.iastate.edu/json/spcoutlook.py?lon=${lon.toFixed(4)}&lat=${lat.toFixed(4)}&last=1&day=1&cat=categorical`,
-      { timeoutMs: 7000 }
-    ),
+  const [geoRes, lsrRes] = await Promise.allSettled([
     nationwideFeeds ? nationwideFeeds.getSpcDay1GeoJson() : fetchSpcDay1GeoJson(),
-    nationwideFeeds ? nationwideFeeds.getNationwideLsrGeoJson() : fetchNationwideLsrGeoJson(),
+    fetchLocalStormReportsWithFallback(lat, lon, nationwideFeeds),
   ]);
 
-  const { spcDay1Category, spcOutlooks } = parseSpcPointResult(pointRes, degradedSources, nowMs);
   const spcDay1GeoJson = parseSpcGeoJsonResult(geoRes, degradedSources);
+  const { spcDay1Category, spcOutlooks } = spcDay1GeoJson
+    ? deriveSpcDay1FromGeoJson(spcDay1GeoJson, lat, lon, nowMs)
+    : { spcDay1Category: null, spcOutlooks: [] };
   const localStormReports = parseNearbyLsrs(lsrRes, lat, lon, degradedSources);
 
   return {
@@ -286,7 +361,7 @@ export async function fetchIemConvectiveContext(
     spcOutlooks,
     spcDay1GeoJson,
     localStormReports,
-    nexradFrames: NEXRAD_LOOP_FRAMES,
+    nexradFrames: buildRadarLoopFrames(lat, lon),
     degradedSources,
     fetchedAt,
   };

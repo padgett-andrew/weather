@@ -3,46 +3,51 @@ import { GET as getConvective } from "@/app/api/weather/convective/route";
 import { fetchIemConvectiveContext } from "@/providers/iem/client";
 import { clearAllServerCaches } from "@/services/application/server-cache";
 import {
+  buildRadarLoopFrames,
   computeFramesToMount,
   formatLsrLocation,
   formatLsrMagnitude,
   formatLsrType,
+  formatRadarWmsTime,
   formatSpcCategory,
   hasSpcOutlookPolygons,
   haversineMiles,
 } from "@/services/domain/convective-format";
+import { deriveSpcDay1FromGeoJson } from "@/services/domain/spc-outlook";
 
-describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
+const MPLS_BOX = [
+  [-94.5, 44.2],
+  [-92.0, 44.2],
+  [-92.0, 45.8],
+  [-94.5, 45.8],
+  [-94.5, 44.2],
+];
+
+describe("NOAA/NWS convective outlook, Local Storm Reports & radar loop feeds", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it("computes accurate haversine distances in miles", () => {
-    // Minneapolis to St. Paul (~9-10 mi)
     const mplsToStPaul = haversineMiles(44.9778, -93.265, 44.9537, -93.09);
     expect(mplsToStPaul).toBeGreaterThan(7);
     expect(mplsToStPaul).toBeLessThan(12);
 
-    // Minneapolis to Eau Claire, WI (~88 mi — inside 100 mi radius)
     const mplsToEauClaire = haversineMiles(44.9778, -93.265, 44.8113, -91.4985);
     expect(mplsToEauClaire).toBeGreaterThan(80);
     expect(mplsToEauClaire).toBeLessThan(95);
 
-    // Minneapolis to Champaign, IL (~410 mi — outside 100 mi radius)
     const mplsToChampaign = haversineMiles(44.9778, -93.265, 40.31, -88.15);
     expect(mplsToChampaign).toBeGreaterThan(380);
   });
 
-  it("filters nationwide IEM LSR feed to <= 100 mi and sorts newest first", async () => {
+  it("filters official NOAA NWS Local Storm Reports to <= 100 mi, normalizes fields, and sorts newest first", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
-      if (url.includes("spcoutlook.py")) {
-        return Response.json({ outlooks: [{ day: 1, threshold: "NONE" }] });
-      }
       if (url.includes("day1otlk_cat.nolyr.geojson")) {
         return Response.json({ type: "FeatureCollection", features: [] });
       }
-      if (url.includes("lsr.geojson")) {
+      if (url.includes("nws_local_storm_reports")) {
         return Response.json({
           type: "FeatureCollection",
           features: [
@@ -50,28 +55,78 @@ describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
               type: "Feature",
               geometry: { type: "Point", coordinates: [-88.15, 40.31] },
               properties: {
-                typetext: "SNOW",
-                magnitude: 3,
-                unit: "Inch",
-                city: "1 NE Rantoul",
-                county: "Champaign",
+                descript: "Snow",
+                magnitude: "3.0",
+                units: "inch",
+                loc_desc: "1 NE Rantoul",
                 state: "IL",
-                valid: "2026-12-15T12:00:00Z",
+                lsr_validtime: Date.parse("2026-12-15T12:00:00Z"),
+                remarks: " ",
               },
             },
             {
               type: "Feature",
-              geometry: { type: "Point", coordinates: [-72.09, 44.45] },
+              geometry: { type: "Point", coordinates: [-93.09, 44.9537] },
               properties: {
-                typetext: "NON-TSTM WND GST",
-                magnitude: 21,
-                unit: "MPH",
-                city: "1 S North Danville",
-                county: "Caledonia",
-                state: "VT",
-                valid: "2026-12-15T11:00:00Z",
+                descript: "Snow",
+                magnitude: "2.5",
+                units: "inch",
+                loc_desc: "St. Paul",
+                state: "MN",
+                valid_time: "2026-12-15 06:00:00+00",
+                remarks: " ",
               },
             },
+            {
+              type: "Feature",
+              geometry: { type: "Point", coordinates: [-91.4985, 44.8113] },
+              properties: {
+                descript: "Non-Tstm Wnd Gst",
+                magnitude: "52",
+                units: "mph",
+                loc_desc: "Eau Claire",
+                state: "WI",
+                lsr_validtime: Date.parse("2026-12-15T10:30:00Z"),
+                remarks: "Measured at airport",
+              },
+            },
+          ],
+        });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const result = await fetchIemConvectiveContext(44.9778, -93.265);
+    expect(result.degradedSources).toEqual([]);
+    expect(result.localStormReports).toHaveLength(2);
+    expect(result.localStormReports[0]).toMatchObject({
+      type: "Non-Tstm Wnd Gst",
+      magnitude: "52 mph",
+      location: "Eau Claire, WI",
+      remark: "Measured at airport",
+    });
+    expect(result.localStormReports[1]).toMatchObject({
+      type: "Snow",
+      magnitude: "2.5 inch",
+      location: "St. Paul, MN",
+      validAt: "2026-12-15T06:00:00Z",
+      remark: null,
+    });
+  });
+
+  it("falls back to IEM nationwide LSRs when NOAA LSR MapServer fails and caches fallback feed", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("day1otlk_cat.nolyr.geojson")) {
+        return Response.json({ type: "FeatureCollection", features: [] });
+      }
+      if (url.includes("nws_local_storm_reports")) {
+        return new Response("Service Unavailable", { status: 503 });
+      }
+      if (url.includes("lsr.geojson")) {
+        return Response.json({
+          type: "FeatureCollection",
+          features: [
             {
               type: "Feature",
               geometry: { type: "Point", coordinates: [-93.09, 44.9537] },
@@ -85,19 +140,6 @@ describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
                 valid: "2026-12-15T06:00:00Z",
               },
             },
-            {
-              type: "Feature",
-              geometry: { type: "Point", coordinates: [-91.4985, 44.8113] },
-              properties: {
-                typetext: "SNOW",
-                magnitude: 4,
-                unit: "Inch",
-                city: "Eau Claire",
-                county: "Eau Claire",
-                state: "WI",
-                valid: "2026-12-15T10:30:00Z",
-              },
-            },
           ],
         });
       }
@@ -105,14 +147,14 @@ describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
     });
 
     const result = await fetchIemConvectiveContext(44.9778, -93.265);
-    expect(result.localStormReports).toHaveLength(2);
-    // Newest first (Eau Claire 10:30Z before St. Paul 06:00Z)
-    expect(result.localStormReports[0]?.location).toBe("Eau Claire, Eau Claire, WI");
-    expect(result.localStormReports[1]?.location).toBe("St. Paul, Ramsey, MN");
+    expect(result.degradedSources).toEqual([]);
+    expect(result.localStormReports).toHaveLength(1);
+    expect(result.localStormReports[0]?.location).toBe("St. Paul, Ramsey, MN");
   });
 
   it("formats raw NWS storm report types, magnitudes, and duplicate city/county locations cleanly", () => {
     expect(formatLsrType("NON-TSTM WND GST")).toBe("Wind Gust");
+    expect(formatLsrType("Non-Tstm Wnd Gst")).toBe("Wind Gust");
     expect(formatLsrType("SNOW")).toBe("Snow");
     expect(formatLsrMagnitude("52 MPH")).toBe("52 mph");
     expect(formatLsrMagnitude("2.5 Inch")).toBe("2.5 in");
@@ -226,32 +268,107 @@ describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
     ).toBe(true);
   });
 
-  it("picks highest Day 1 SPC risk category, records Zod parse failures, and caches nationwide SPC/LSR feeds across cities", async () => {
+  it("derives highest active Day 1 SPC risk from official GeoJSON, respects holes & expiry, falls back to NOAA MapServer, and caches across cities", async () => {
+    const nowMs = Date.parse("2026-12-21T17:00:00Z");
+    const hole = [
+      [-93.4, 44.8],
+      [-93.1, 44.8],
+      [-93.1, 45.1],
+      [-93.4, 45.1],
+      [-93.4, 44.8],
+    ];
+    const derived = deriveSpcDay1FromGeoJson(
+      {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Polygon", coordinates: [MPLS_BOX] },
+            properties: {
+              LABEL: "HIGH",
+              ISSUE_ISO: "2026-10-20T12:00:00Z",
+              EXPIRE_ISO: "2026-10-21T12:00:00Z",
+            },
+          },
+          {
+            type: "Feature",
+            geometry: { type: "Polygon", coordinates: [MPLS_BOX, hole] },
+            properties: { LABEL: "MDT", EXPIRE: "202612221200" },
+          },
+          {
+            type: "Feature",
+            geometry: { type: "Polygon", coordinates: [MPLS_BOX] },
+            properties: { LABEL: "TSTM", ISSUE: "202612211629", EXPIRE: "202612221200" },
+          },
+          {
+            type: "Feature",
+            geometry: { type: "MultiPolygon", coordinates: [[MPLS_BOX]] },
+            properties: { LABEL: "ENH", ISSUE: "202612211629", EXPIRE: "202612221200" },
+          },
+        ],
+      },
+      44.9778,
+      -93.265,
+      nowMs
+    );
+    expect(derived.spcDay1Category).toBe("ENH");
+    expect(derived.spcOutlooks).toHaveLength(2);
+    expect(derived.spcOutlooks[0]?.issuedAt).toBe("2026-12-21T16:29:00Z");
+    expect(derived.spcOutlooks[0]?.expiresAt).toBe("2026-12-22T12:00:00Z");
+
+    // Falls back to official NOAA SPC_wx_outlks MapServer and normalizes lowercase label -> LABEL
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
-      if (url.includes("spcoutlook.py")) {
+      if (url.includes("day1otlk_cat.nolyr.geojson")) {
+        return new Response("Down", { status: 503 });
+      }
+      if (url.includes("SPC_wx_outlks")) {
         return Response.json({
-          outlooks: [
-            { day: 1, threshold: "TSTM" },
-            { day: 1, threshold: "ENH" },
-            { day: 1, threshold: "MRGL" },
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "Polygon", coordinates: [MPLS_BOX] },
+              properties: {
+                label: "MRGL",
+                label2: "Marginal Risk",
+                issue: "202612211629",
+                expire: "202612221200",
+              },
+            },
           ],
         });
       }
-      if (url.includes("day1otlk_cat.nolyr.geojson")) {
+      if (url.includes("nws_local_storm_reports")) {
+        return Response.json({ type: "FeatureCollection", features: [] });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const fallbackSpc = await fetchIemConvectiveContext(44.9778, -93.265, undefined, nowMs);
+    expect(fallbackSpc.degradedSources).toEqual([]);
+    expect(fallbackSpc.spcDay1Category).toBe("MRGL");
+    expect(hasSpcOutlookPolygons(fallbackSpc.spcDay1GeoJson)).toBe(true);
+
+    // Records Zod parse failures when both primary and fallback return invalid payloads
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("day1otlk_cat") || url.includes("SPC_wx_outlks")) {
         return Response.json({ notAFeatureCollection: true });
       }
-      if (url.includes("lsr.geojson")) {
+      if (url.includes("nws_local_storm_reports") || url.includes("lsr.geojson")) {
         return Response.json({ badLsr: true });
       }
       return new Response("Not found", { status: 404 });
     });
 
-    const parsed = await fetchIemConvectiveContext(44.9778, -93.265);
-    expect(parsed.spcDay1Category).toBe("ENH");
-    expect(parsed.degradedSources).toContain("SPC Day 1 Polygons (invalid payload)");
-    expect(parsed.degradedSources).toContain("IEM Local Storm Reports (invalid payload)");
+    const failed = await fetchIemConvectiveContext(44.9778, -93.265, undefined, nowMs);
+    expect(failed.spcDay1Category).toBeNull();
+    expect(failed.degradedSources).toContain("SPC Day 1 Outlook (invalid payload)");
+    expect(failed.degradedSources).toContain("NWS Local Storm Reports (invalid payload)");
 
+    // Nationwide SPC Day 1 GeoJSON is cached once across distinct cities
     vi.restoreAllMocks();
     clearAllServerCaches();
 
@@ -262,18 +379,13 @@ describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
     delete env.VITEST;
     try {
       let spcGeoCalls = 0;
-      let lsrCalls = 0;
       vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
         const url = String(input);
-        if (url.includes("spcoutlook.py")) {
-          return Response.json({ outlooks: [{ day: 1, threshold: "NONE" }] });
-        }
         if (url.includes("day1otlk_cat.nolyr.geojson")) {
           spcGeoCalls += 1;
           return Response.json({ type: "FeatureCollection", features: [] });
         }
-        if (url.includes("lsr.geojson")) {
-          lsrCalls += 1;
+        if (url.includes("nws_local_storm_reports")) {
           return Response.json({ type: "FeatureCollection", features: [] });
         }
         return new Response("Not found", { status: 404 });
@@ -288,7 +400,6 @@ describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
       expect(mplsRes.status).toBe(200);
       expect(denverRes.status).toBe(200);
       expect(spcGeoCalls).toBe(1);
-      expect(lsrCalls).toBe(1);
     } finally {
       if (prevNodeEnv === undefined) delete env.NODE_ENV;
       else env.NODE_ENV = prevNodeEnv;
@@ -298,72 +409,39 @@ describe("IEM Local Storm Reports spatial filtering & SPC formatting", () => {
     }
   });
 
-  it("ignores expired historical SPC outlooks from IEM last=1 while keeping active outlooks", async () => {
-    const nowMs = Date.parse("2026-12-21T00:45:00Z");
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.includes("spcoutlook.py")) {
-        return Response.json({
-          outlooks: [
-            {
-              day: 1,
-              threshold: "HIGH",
-              utc_issue: "2007-06-07T12:00:00Z",
-              utc_expire: "2007-06-08T12:00:00Z",
-            },
-            {
-              day: 1,
-              threshold: "SLGT",
-              utc_issue: "2026-10-28T12:00:00Z",
-              utc_expire: "2026-10-29T12:00:00Z",
-            },
-          ],
-        });
-      }
-      if (url.includes("day1otlk_cat.nolyr.geojson")) {
-        return Response.json({ type: "FeatureCollection", features: [] });
-      }
-      if (url.includes("lsr.geojson")) {
-        return Response.json({ type: "FeatureCollection", features: [] });
-      }
-      return new Response("Not found", { status: 404 });
+  it("builds regional NOAA MRMS radar frames with automatic fallbacks and pure WMS time parameters", () => {
+    const conus = buildRadarLoopFrames(44.9778, -93.265);
+    expect(conus).toHaveLength(11);
+    expect(conus[10]).toMatchObject({
+      id: "live",
+      label: "Live",
+      minutesAgo: 0,
+      wmsLayers: "conus_bref_qcd",
+      wmsTimeMode: "point",
     });
-
-    const winterResult = await fetchIemConvectiveContext(44.9778, -93.265, undefined, nowMs);
-    expect(winterResult.spcDay1Category).toBe("NONE");
-    expect(winterResult.spcOutlooks).toEqual([]);
-
-    vi.restoreAllMocks();
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.includes("spcoutlook.py")) {
-        return Response.json({
-          outlooks: [
-            {
-              day: 1,
-              threshold: "HIGH",
-              utc_issue: "2007-06-07T12:00:00Z",
-              utc_expire: "2007-06-08T12:00:00Z",
-            },
-            {
-              day: 1,
-              threshold: "MRGL",
-              utc_issue: "2026-12-20T12:00:00Z",
-              utc_expire: "2026-12-21T12:00:00Z",
-            },
-          ],
-        });
-      }
-      return Response.json({ type: "FeatureCollection", features: [] });
+    expect(conus[10]?.fallbackSources?.[0]).toMatchObject({
+      kind: "wms",
+      layers: "radar_base_reflectivity_time",
+      timeMode: "window",
     });
+    expect(conus[10]?.fallbackSources?.[1]?.url).toContain("mesonet.agron.iastate.edu");
 
-    const activeResult = await fetchIemConvectiveContext(44.9778, -93.265, undefined, nowMs);
-    expect(activeResult.spcDay1Category).toBe("MRGL");
-    expect(activeResult.spcOutlooks).toHaveLength(1);
-    expect(activeResult.spcOutlooks[0]?.category).toBe("MRGL");
-  });
+    const alaska = buildRadarLoopFrames(61.2181, -149.9003);
+    expect(alaska[10]?.wmsLayers).toBe("alaska_bref_qcd");
+    expect(alaska[10]?.fallbackSources?.[0]?.layers).toBe("radar_base_reflectivity_time");
 
-  it("mounts only the active Live NEXRAD frame initially and preloads adjacent frames when playback starts", () => {
+    const hawaii = buildRadarLoopFrames(21.3069, -157.8583);
+    expect(hawaii[10]?.wmsLayers).toBe("radar_base_reflectivity_time");
+    expect(hawaii[10]?.fallbackSources?.[0]?.layers).toBe("hawaii_bref_qcd");
+
+    const nowMs = Date.parse("2026-12-21T17:23:45Z");
+    expect(formatRadarWmsTime(0, "point", nowMs)).toBeUndefined();
+    expect(formatRadarWmsTime(0, "window", nowMs)).toBeUndefined();
+    expect(formatRadarWmsTime(15, "point", nowMs)).toBe("2026-12-21T17:05:00Z");
+    expect(formatRadarWmsTime(15, "window", nowMs)).toBe(
+      "2026-12-21T16:59:00Z/2026-12-21T17:09:00Z"
+    );
+
     expect(computeFramesToMount(10, 11, false)).toEqual([10]);
     expect(computeFramesToMount(10, 11, true)).toEqual([10, 0, 1]);
     expect(computeFramesToMount(4, 11, true)).toEqual([4, 5, 6]);

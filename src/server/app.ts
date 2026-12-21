@@ -21,7 +21,7 @@ const HTML_CSP_BASE_DIRECTIVES: readonly string[] = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://mesonet.agron.iastate.edu",
+  "img-src 'self' data: blob: https://opengeo.ncep.noaa.gov https://mapservices.weather.noaa.gov https://mesonet.agron.iastate.edu",
   "font-src 'self'",
   "connect-src 'self'",
   "frame-ancestors 'none'",

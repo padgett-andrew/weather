@@ -113,10 +113,9 @@ function mockWeatherAndGemini(geminiResponder: (url: string, init?: RequestInit)
         },
       });
     }
-    if (url.includes("spcoutlook")) return Response.json({ outlooks: [] });
-    if (url.includes("day1otlk_cat"))
+    if (url.includes("day1otlk_cat") || url.includes("SPC_wx_outlks"))
       return Response.json({ type: "FeatureCollection", features: [] });
-    if (url.includes("lsr.geojson"))
+    if (url.includes("nws_local_storm_reports") || url.includes("lsr.geojson"))
       return Response.json({ type: "FeatureCollection", features: [] });
     if (url.includes("data.rcc-acis.org")) {
       return Response.json({

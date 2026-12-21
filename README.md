@@ -11,7 +11,7 @@ Deployed on **Cloudflare Workers** at [`weather.apadgett.com`](https://weather.a
 - **NWS Area Forecast Discussion Reader:** Parsed tabs for `.KEY MESSAGES`, `.SHORT TERM`, `.LONG TERM`, `.AVIATION`, and raw text with forecaster signature.
 - **72h Ensemble Spread (Low / Median / High):** Interactive SVG fan chart toggling between cumulative snowfall and liquid-equivalent QPF alongside hourly member agreement.
 - **Winter Storm Thermal Profile:** Implied snow-to-liquid ratio (SLR), 850 hPa temperature vs. surface temperature profile with `32°F` (`0°C`) reference line, minimum freezing level, rain/snow/freezing-rain risk, and 12-hour black-ice refreeze alerts.
-- **Interactive NEXRAD Radar & Convective Map:** 50-minute animated IEM NEXRAD base reflectivity loop, SPC Day 1 convective outlook polygons, active NWS alert polygons, and recent Local Storm Reports.
+- **Interactive NEXRAD Radar & Convective Map:** 50-minute animated NOAA MRMS base reflectivity loop (with automatic multi-source failover), SPC Day 1 convective outlook polygons, active NWS alert polygons, and recent NWS Local Storm Reports.
 - **Multi-Model Comparison:** Side-by-side table and full-resolution hourly overlay chart for NOAA NBM, NOAA HRRR, GFS, ECMWF IFS, and ICON.
 - **Server-Grounded AI Forecast Briefing & Q&A:** `POST /api/weather/interpret` assembles live weather snapshots strictly server-side from cached providers, caches briefings for 15 minutes per location, and enforces strict input and rate bounds on interactive Q&A.
 - **Edge & Isolate SWR Caching:** Bounded LRU + stale-while-revalidate cache backed by Cloudflare `caches.default` and `ctx.waitUntil` on Workers (with automatic in-memory fallback in Node/Docker) protects free-tier weather APIs (NWS, Open-Meteo, IEM/SPC, ACIS, CARTO).
@@ -63,7 +63,7 @@ docker compose up -d --build
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Optional Gemini model override. |
 | `TRUST_PROXY` | `false` | Set to `true` only when running behind a trusted reverse proxy (e.g., Caddy) so `/api/weather/interpret` rate limiting reads `X-Real-IP` / rightmost `X-Forwarded-For`. |
 
-> **Outbound network note:** Requires outbound HTTPS (`443`) to `api.weather.gov`, `*.open-meteo.com`, `mesonet.agron.iastate.edu`, `www.spc.noaa.gov`, `data.rcc-acis.org`, `*.basemaps.cartocdn.com`, and optionally `generativelanguage.googleapis.com`.
+> **Outbound network note:** Requires outbound HTTPS (`443`) to `api.weather.gov`, `opengeo.ncep.noaa.gov`, `mapservices.weather.noaa.gov`, `www.spc.noaa.gov`, `*.open-meteo.com`, `data.rcc-acis.org`, `*.basemaps.cartocdn.com`, and optionally `mesonet.agron.iastate.edu` (fallback) and `generativelanguage.googleapis.com`.
 
 - **Healthcheck Endpoint:** `GET /api/health` returns HTTP `200` with `Cache-Control: no-store` and zero external upstream API calls.
 - **Common Docker Commands:** `npm run docker:build`, `npm run docker:up`, `npm run docker:down`.

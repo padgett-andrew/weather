@@ -53,10 +53,11 @@ function expectBaselineSecurityHeaders(res: Response, expectHttps = false): void
 function spcGeo(LABEL: string, poly = true) {
   const coords = [
     [
-      [-94, 44],
-      [-93, 44],
-      [-93, 45],
-      [-94, 44],
+      [-106, 39],
+      [-104, 39],
+      [-104, 40.5],
+      [-106, 40.5],
+      [-106, 39],
     ],
   ];
   const geometry = poly ? { type: "Polygon", coordinates: coords } : null;
@@ -224,9 +225,8 @@ describe("HTTP security headers, caching policy, and end-to-end API safety", () 
       if (u.includes("/stations/KAPA/")) return new Response("Down", { status: 503 });
       if (u.includes("/stations/KBJC/")) return json(bjc);
       if (u.includes("alerts/active")) return json({ features: [] });
-      if (u.includes("spcoutlook")) return json({ outlooks: [{ day: 1, threshold: "SLGT" }] });
       if (u.includes("day1otlk_cat")) return json(spcGeo("SLGT", true));
-      if (u.includes("lsr.geojson")) {
+      if (u.includes("nws_local_storm_reports") || u.includes("lsr.geojson")) {
         return json({
           type: "FeatureCollection",
           features: [

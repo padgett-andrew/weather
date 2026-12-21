@@ -56,7 +56,7 @@ function createCachedNationwideFeeds(waitUntil?: WaitUntilFn): NationwideConvect
   return {
     getSpcDay1GeoJson: async () => {
       const { value } = await withJsonRouteCache(
-        "convective:global:spc-day1-geojson",
+        "convective:global:spc-day1-geojson:v2",
         { ttlMs: 300_000, swrMs: 600_000, waitUntil },
         () => fetchSpcDay1GeoJson()
       );
@@ -64,7 +64,7 @@ function createCachedNationwideFeeds(waitUntil?: WaitUntilFn): NationwideConvect
     },
     getNationwideLsrGeoJson: async () => {
       const { value } = await withJsonRouteCache(
-        "convective:global:lsr-24h",
+        "convective:global:lsr-24h:v2",
         { ttlMs: 300_000, swrMs: 600_000, waitUntil },
         () => fetchNationwideLsrGeoJson()
       );
@@ -77,7 +77,7 @@ export function loadCachedConvective(
   loc: Pick<LocationConfig, "lat" | "lon">,
   waitUntil?: WaitUntilFn
 ): Promise<GetOrFetchResult<ConvectiveApiResponse>> {
-  const cacheKey = `convective:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
+  const cacheKey = `convective:v2:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`;
   const nationwideFeeds = createCachedNationwideFeeds(waitUntil);
   return withJsonRouteCache(
     cacheKey,

@@ -265,7 +265,7 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(data.degradedSources[0]).toContain("NWS MPX AFD");
   });
 
-  it("returns NEXRAD frames with short degraded TTL when IEM/SPC JSON endpoints fail", async () => {
+  it("returns NOAA radar frames with short degraded TTL when SPC and LSR endpoints fail", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("timeout"));
 
     const res = await getConvective(new Request("http://localhost/api/weather/convective"));
@@ -273,11 +273,18 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(res.headers.get("Cache-Control")).toBe(DEGRADED_CACHE_CONTROL);
 
     const data = (await res.json()) as {
-      nexradFrames: unknown[];
+      nexradFrames: {
+        tileUrlTemplate: string;
+        wmsLayers?: string;
+        fallbackSources?: unknown[];
+      }[];
       degradedSources: string[];
     };
     expect(data.nexradFrames.length).toBe(11);
-    expect(data.degradedSources.length).toBe(3);
+    expect(data.nexradFrames[10]?.tileUrlTemplate).toContain("opengeo.ncep.noaa.gov");
+    expect(data.nexradFrames[10]?.wmsLayers).toBe("conus_bref_qcd");
+    expect(data.nexradFrames[10]?.fallbackSources?.length).toBeGreaterThanOrEqual(1);
+    expect(data.degradedSources.length).toBe(2);
   });
 
   it("returns valid winter analysis from /api/weather/models with mocked Open-Meteo", async () => {

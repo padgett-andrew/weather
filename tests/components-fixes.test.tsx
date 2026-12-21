@@ -355,13 +355,15 @@ describe("v1.7 primitives, WCAG fixes, chart/radar/sheet polish & client telemet
 
   it("guards stale radar tile listeners on reset, detects mid-session error bursts, and captures touchstart", () => {
     type Listener = () => void;
-    const createdLayers: {
+    type FakeLayer = {
       listeners: Map<string, Listener[]>;
+      on: (evt: string, fn: Listener) => FakeLayer;
       off: ReturnType<typeof vi.fn>;
       setOpacity: ReturnType<typeof vi.fn>;
       addTo: ReturnType<typeof vi.fn>;
       emit: (evt: string) => void;
-    }[] = [];
+    };
+    const createdLayers: FakeLayer[] = [];
 
     vi.spyOn(L, "tileLayer").mockImplementation(() => {
       const listeners = new Map<string, Listener[]>();
@@ -420,6 +422,91 @@ describe("v1.7 primitives, WCAG fixes, chart/radar/sheet polish & client telemet
     staleErrorCb?.();
     staleErrorCb?.();
     expect(states.at(-1)).toBe(false);
+
+    // WMS layers with automatic failover stay healthy when fallback loads, and degrade only after exhaustion
+    const wmsCalls: { url: string; opts: Record<string, unknown> }[] = [];
+    const wmsLayers: FakeLayer[] = [];
+    vi.spyOn(L.tileLayer, "wms").mockImplementation((url, opts) => {
+      wmsCalls.push({ url, opts: (opts ?? {}) as Record<string, unknown> });
+      const listeners = new Map<string, Listener[]>();
+      const layer: FakeLayer = {
+        listeners,
+        on(evt: string, fn: Listener) {
+          const list = listeners.get(evt) ?? [];
+          list.push(fn);
+          listeners.set(evt, list);
+          return layer;
+        },
+        off: vi.fn(() => {
+          listeners.clear();
+          return layer;
+        }),
+        setOpacity: vi.fn(() => layer),
+        addTo: vi.fn(() => layer),
+        emit(evt: string) {
+          for (const fn of listeners.get(evt) ?? []) fn();
+        },
+      };
+      wmsLayers.push(layer);
+      return layer as unknown as L.TileLayer.WMS;
+    });
+
+    const wmsFrames: NexradFrame[] = [
+      {
+        id: "m10m",
+        label: "-10m",
+        minutesAgo: 10,
+        tileUrlTemplate: "https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/ows",
+        wmsLayers: "conus_bref_qcd",
+        wmsTimeMode: "point",
+        fallbackSources: [
+          {
+            url: "https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity_time/ImageServer/WMSServer",
+            kind: "wms",
+            layers: "radar_base_reflectivity_time",
+            timeMode: "window",
+          },
+        ],
+      },
+      {
+        id: "live",
+        label: "Live",
+        minutesAgo: 0,
+        tileUrlTemplate: "https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/ows",
+        wmsLayers: "conus_bref_qcd",
+        wmsTimeMode: "point",
+        fallbackSources: [
+          {
+            url: "https://mapservices.weather.noaa.gov/eventdriven/services/radar/radar_base_reflectivity_time/ImageServer/WMSServer",
+            kind: "wms",
+            layers: "radar_base_reflectivity_time",
+            timeMode: "window",
+          },
+        ],
+      },
+    ];
+    states.length = 0;
+    mgr.sync(map as unknown as L.Map, wmsFrames, 1, true, false);
+    expect(wmsCalls[0]?.url).toContain("opengeo.ncep.noaa.gov");
+    expect(wmsCalls[0]?.opts.time).toBeUndefined();
+
+    // Primary WMS fails -> silently switches to MapServices fallback without emitting degraded=true
+    wmsLayers[0]!.emit("tileerror");
+    wmsLayers[0]!.emit("tileerror");
+    expect(states).not.toContain(true);
+    expect(wmsCalls[1]?.url).toContain("mapservices.weather.noaa.gov");
+
+    // Fallback succeeds -> stays healthy, and scrubbing to past frame attaches window TIME param
+    wmsLayers[1]!.emit("tileload");
+    expect(states.at(-1)).toBe(false);
+    mgr.sync(map as unknown as L.Map, wmsFrames, 0, true, false);
+    expect(String(wmsCalls[2]?.opts.time ?? "")).toContain("/");
+
+    // If fallback also fails (all sources exhausted), degraded banner triggers
+    wmsLayers[1]!.emit("tileerror");
+    wmsLayers[1]!.emit("tileerror");
+    expect(states.at(-1)).toBe(true);
+    mgr.reset(map as unknown as L.Map);
 
     // Capture-phase touchstart binding & matching capture-phase removal
     const div = document.createElement("div");
