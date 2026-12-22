@@ -32,6 +32,10 @@ function isHighSeverityAlert(severity: string): boolean {
   return s === "extreme" || s === "severe";
 }
 
+function shouldAutoExpandAlert(alert: ActiveAlert): boolean {
+  return alert.severity.toLowerCase() === "extreme" && !/winter storm/i.test(alert.event);
+}
+
 export function sortAlertsBySeverity(alerts: readonly ActiveAlert[]): ActiveAlert[] {
   return [...alerts].sort((a, b) => {
     const ra = SEVERITY_RANK[a.severity.toLowerCase()] ?? 4;
@@ -77,8 +81,9 @@ export function AlertBanner(props: AlertBannerProps) {
         <For each={sortedAlerts()}>
           {(alert) => {
             const highSeverity = () => isHighSeverityAlert(alert.severity);
+            const autoExpand = () => shouldAutoExpandAlert(alert);
             const isOpen = () =>
-              highSeverity() ? !toggledIds().has(alert.id) : toggledIds().has(alert.id);
+              autoExpand() ? !toggledIds().has(alert.id) : toggledIds().has(alert.id);
             return (
               <div
                 role={highSeverity() ? "alert" : "region"}
@@ -107,7 +112,7 @@ export function AlertBanner(props: AlertBannerProps) {
                     <ChevronUp class="h-4 w-4 shrink-0" />
                   </Show>
                 </button>
-                <Show when={highSeverity() && !isOpen() && alert.headline}>
+                <Show when={autoExpand() && !isOpen() && alert.headline}>
                   {(headline) => (
                     <p class="mt-1 text-xs font-medium text-text-secondary">{headline()}</p>
                   )}

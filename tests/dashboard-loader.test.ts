@@ -367,7 +367,9 @@ describe("dashboard loader progressive settling, refresh preservation & race gua
       path.resolve(import.meta.dirname, "..", "src/components/DashboardClient.tsx"),
       "utf8"
     );
-    expect(dcSrc).toContain('import { createDashboardLoader } from "@/lib/dashboard-loader";');
+    expect(dcSrc).toMatch(
+      /import\s+\{[^}]*createDashboardLoader[^}]*\}\s+from\s+"@\/lib\/dashboard-loader";/
+    );
     expect(dcSrc).toContain("const dashboardLoader = createDashboardLoader({");
     expect(dcSrc).toMatch(/void dashboardLoader\.loadAll\(loc/);
   });
@@ -678,5 +680,120 @@ describe("dashboard loader progressive settling, refresh preservation & race gua
       },
     });
     expect(() => syncWeatherUrl(DENVER, "radar")).not.toThrow();
+  });
+
+  it("tracks per-endpoint pending state when observations settle before forecast and preserves usable forecast on degraded refresh", async () => {
+    const store = new Map<string, string>();
+    const fakeStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      get length() {
+        return store.size;
+      },
+    } as unknown as Storage;
+    vi.stubGlobal("window", { localStorage: fakeStorage });
+
+    const mplsData = makeCityPayloads(MINNEAPOLIS_LOCATION, "KMSP");
+    const usableForecast: Api.ForecastApiResponse = {
+      ...mplsData.forecast,
+      daily: [
+        {
+          date: "2026-12-22",
+          weatherCode: 73,
+          tempMaxF: 32,
+          tempMinF: 18,
+          feelsLikeMaxF: 25,
+          feelsLikeMinF: 10,
+          precipProbMaxPct: 90,
+          precipSumIn: 0.4,
+          snowfallSumIn: 4,
+          windMaxMph: 20,
+          windGustMaxMph: 35,
+          windDirDominantDeg: 320,
+          uvIndexMax: 1,
+          cloudCoverMeanPct: 100,
+          sunrise: null,
+          sunset: null,
+        },
+      ],
+    };
+    const emptyDegradedForecast: Api.ForecastApiResponse = {
+      ...mplsData.forecast,
+      daily: [],
+      hourly: [],
+      degradedSources: ["10-Day Forecast (HTTP 429 Too Many Requests)"],
+    };
+
+    // Sanitize already-poisoned localStorage entries and refuse overwriting usable cached forecasts
+    const t0 = Date.parse("2026-12-22T12:00:00Z");
+    writeDashboardCache("minneapolis-mn", { forecast: emptyDegradedForecast }, t0);
+    expect(readDashboardCache("minneapolis-mn", 24 * 60 * 60_000, t0 + 1000)?.forecast).toBeNull();
+
+    writeDashboardCache("minneapolis-mn", { forecast: usableForecast }, t0 + 2000);
+    writeDashboardCache("minneapolis-mn", { forecast: emptyDegradedForecast }, t0 + 3000);
+    expect(
+      readDashboardCache("minneapolis-mn", 24 * 60 * 60_000, t0 + 4000)?.forecast?.daily
+    ).toHaveLength(1);
+
+    // Track pendingEndpoints when observations finish before forecast
+    const { state, targets } = createMockDashboardState();
+    let latestPending = new Set<string>();
+    const forecastGate = createDeferred<void>();
+    const bypassCalls: boolean[] = [];
+    let serveDegradedForecast = false;
+
+    const loader = createDashboardLoader(
+      {
+        ...targets,
+        setPendingEndpoints: (next) => {
+          latestPending = new Set(next);
+        },
+      },
+      async <T>(url: string, _signal?: AbortSignal, opts?: { readonly bypassCache?: boolean }) => {
+        if (url.includes("/forecast?")) {
+          bypassCalls.push(Boolean(opts?.bypassCache));
+          await forecastGate.promise;
+          return (serveDegradedForecast ? emptyDegradedForecast : usableForecast) as T;
+        }
+        return pickEndpoint<T>(url, mplsData);
+      }
+    );
+
+    const pLoad = loader.loadAll(MINNEAPOLIS_LOCATION, { activeTab: "today", useCache: false });
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Observations settled (global loading flipped false), yet forecast is still marked pending!
+    expect(state.loading).toBe(false);
+    expect(state.forecast).toBeNull();
+    expect(latestPending.has("forecast")).toBe(true);
+
+    forecastGate.resolve();
+    await pLoad;
+    expect(latestPending.has("forecast")).toBe(false);
+    expect(state.forecast?.daily).toHaveLength(1);
+    expect(bypassCalls).toEqual([false]);
+
+    // Manual preserveData refresh bypasses browser cache and keeps usable forecast onscreen if upstream degrades
+    serveDegradedForecast = true;
+    await loader.loadAll(MINNEAPOLIS_LOCATION, {
+      preserveData: true,
+      activeTab: "today",
+      useCache: false,
+    });
+    expect(bypassCalls).toEqual([false, true]);
+    expect(state.forecast?.daily).toHaveLength(1);
+    expect(state.forecast?.degradedSources).toEqual([
+      "10-Day Forecast (HTTP 429 Too Many Requests)",
+    ]);
+    loader.abort();
   });
 });

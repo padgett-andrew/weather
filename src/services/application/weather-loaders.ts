@@ -13,6 +13,7 @@ import type {
 } from "@/lib/types/dashboard";
 import type { ActiveAlert, StationObservation } from "@/lib/types/weather";
 import { fetchActiveAlerts, fetchMetroObservations } from "@/providers/nws/client";
+import { fetchNwsFallbackForecast } from "@/providers/nws/forecast";
 import { fetchNwsGridpointSnow } from "@/providers/nws/gridpoints";
 import { fetchOpenMeteoEnsembles } from "@/providers/open-meteo/ensemble";
 import { fetchOpenMeteoForecast } from "@/providers/open-meteo/forecast";
@@ -28,6 +29,7 @@ import { analyzeWinterReality } from "@/services/domain/winter-metrics";
 import {
   type CacheTtlSpec,
   type GetOrFetchResult,
+  isTestEnvironment,
   type WaitUntilFn,
   withJsonRouteCache,
 } from "./server-cache";
@@ -212,6 +214,69 @@ function resolveForecastNwsGrid(
   return null;
 }
 
+async function fetchForecastWithFallback(
+  loc: WeatherCoordsTarget,
+  days: number,
+  nwsGrid: { office: string; gridX: number; gridY: number } | null,
+  gridKey: string
+): Promise<ForecastApiResponse> {
+  const [omRes, nwsSnowRes] = await Promise.allSettled([
+    fetchOpenMeteoForecast(loc.lat, loc.lon, loc.timezone, days),
+    nwsGrid
+      ? fetchNwsGridpointSnow(nwsGrid.office, nwsGrid.gridX, nwsGrid.gridY, loc.timezone)
+      : Promise.resolve(null),
+  ]);
+  const nwsSnow = nwsSnowRes.status === "fulfilled" ? nwsSnowRes.value : null;
+  let data =
+    omRes.status === "fulfilled"
+      ? omRes.value
+      : {
+          sourceModel: "Open-Meteo Best Match",
+          timezone: loc.timezone,
+          daily: [],
+          hourly: [],
+          degradedSources: [
+            `10-Day Forecast (${omRes.reason instanceof Error ? omRes.reason.message : "unavailable"})`,
+          ],
+          fetchedAt: new Date().toISOString(),
+        };
+  if (data.daily.length === 0) {
+    const fallback = await fetchNwsFallbackForecast({
+      lat: loc.lat,
+      lon: loc.lon,
+      timezone: loc.timezone,
+      days,
+      grid: nwsGrid,
+      nwsSnow,
+    });
+    if (!isTestEnvironment()) {
+      const event = fallback ? "forecast_nws_fallback" : "forecast_unavailable";
+      const reason = data.degradedSources[0] ?? "empty";
+      console.warn(
+        JSON.stringify({
+          level: "warn",
+          event,
+          reason,
+          gridKey,
+          timestamp: new Date().toISOString(),
+        })
+      );
+    }
+    if (fallback) data = fallback;
+  }
+  return {
+    lat: loc.lat,
+    lon: loc.lon,
+    timezone: data.timezone,
+    sourceModel: data.sourceModel,
+    daily: data.daily,
+    hourly: data.hourly,
+    nwsSnow,
+    degradedSources: data.degradedSources,
+    fetchedAt: data.fetchedAt,
+  };
+}
+
 export function loadCachedForecast(
   loc: WeatherCoordsTarget,
   days = 10,
@@ -233,46 +298,14 @@ export function loadCachedForecast(
             v.daily.length > 0 || v.hourly.length > 0
           );
         }
-        if (nwsGrid && v.nwsSnow === null) {
+        if (v.sourceModel === "NWS Forecast" || (nwsGrid && v.nwsSnow === null)) {
           return { ttlMs: 120_000, swrMs: 180_000 };
         }
         return { ttlMs: 900_000, swrMs: 1_800_000 };
       },
       waitUntil,
     },
-    async () => {
-      const [omRes, nwsSnowRes] = await Promise.allSettled([
-        fetchOpenMeteoForecast(loc.lat, loc.lon, loc.timezone, days),
-        nwsGrid
-          ? fetchNwsGridpointSnow(nwsGrid.office, nwsGrid.gridX, nwsGrid.gridY, loc.timezone)
-          : Promise.resolve(null),
-      ]);
-      const data =
-        omRes.status === "fulfilled"
-          ? omRes.value
-          : {
-              sourceModel: "Open-Meteo Best Match",
-              timezone: loc.timezone,
-              daily: [],
-              hourly: [],
-              degradedSources: [
-                `10-Day Forecast (${omRes.reason instanceof Error ? omRes.reason.message : "unavailable"})`,
-              ],
-              fetchedAt: new Date().toISOString(),
-            };
-      const nwsSnow = nwsSnowRes.status === "fulfilled" ? nwsSnowRes.value : null;
-      return {
-        lat: loc.lat,
-        lon: loc.lon,
-        timezone: data.timezone,
-        sourceModel: data.sourceModel,
-        daily: data.daily,
-        hourly: data.hourly,
-        nwsSnow,
-        degradedSources: data.degradedSources,
-        fetchedAt: data.fetchedAt,
-      };
-    }
+    () => fetchForecastWithFallback(loc, days, nwsGrid, gridKey)
   );
 }
 

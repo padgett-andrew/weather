@@ -67,6 +67,25 @@ function isObjectRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === "object" && !Array.isArray(v);
 }
 
+export function isEmptyDegradedForecast(forecast: ForecastApiResponse | null | undefined): boolean {
+  return Boolean(
+    forecast &&
+      forecast.daily.length === 0 &&
+      forecast.hourly.length === 0 &&
+      forecast.degradedSources.length > 0
+  );
+}
+
+export function hasUsableForecast(
+  forecast: ForecastApiResponse | null | undefined
+): forecast is ForecastApiResponse {
+  return Boolean(
+    forecast &&
+      !isEmptyDegradedForecast(forecast) &&
+      (forecast.daily.length > 0 || forecast.hourly.length > 0)
+  );
+}
+
 export function readDashboardCache(
   locId: string,
   maxAgeMs = DEFAULT_MAX_AGE_MS,
@@ -80,11 +99,12 @@ export function readDashboardCache(
     const parsed = JSON.parse(raw) as unknown;
     if (!isObjectRecord(parsed) || typeof parsed.savedAt !== "number") return null;
     if (!Number.isFinite(parsed.savedAt) || nowMs - parsed.savedAt > maxAgeMs) return null;
+    const rawForecast = (parsed.forecast as ForecastApiResponse | null) ?? null;
     return {
       savedAt: parsed.savedAt,
       alerts: (parsed.alerts as AlertsApiResponse | null) ?? null,
       observations: (parsed.observations as ObservationsApiResponse | null) ?? null,
-      forecast: (parsed.forecast as ForecastApiResponse | null) ?? null,
+      forecast: isEmptyDegradedForecast(rawForecast) ? null : rawForecast,
       ensemble: (parsed.ensemble as EnsembleApiResponse | null) ?? null,
       models: (parsed.models as ModelsApiResponse | null) ?? null,
       afd: (parsed.afd as AfdApiResponse | null) ?? null,
@@ -135,6 +155,16 @@ function evictOldestCachedLocations(storage: Storage, excludeLocId: string): boo
   return evicted.length > 0;
 }
 
+function resolveMergedForecast(
+  existing: ForecastApiResponse | null | undefined,
+  patchForecast: ForecastApiResponse | null | undefined
+): ForecastApiResponse | null {
+  if (patchForecast === undefined || isEmptyDegradedForecast(patchForecast)) {
+    return existing ?? null;
+  }
+  return patchForecast;
+}
+
 function mergeDashboardSnapshot(
   existing: CachedDashboardSnapshot | null,
   patch: DashboardSnapshotPatch,
@@ -142,16 +172,15 @@ function mergeDashboardSnapshot(
 ): CachedDashboardSnapshot {
   return {
     savedAt: nowMs,
-    alerts: patch.alerts !== undefined ? patch.alerts : (existing?.alerts ?? null),
-    observations:
-      patch.observations !== undefined ? patch.observations : (existing?.observations ?? null),
-    forecast: patch.forecast !== undefined ? patch.forecast : (existing?.forecast ?? null),
-    ensemble: patch.ensemble !== undefined ? patch.ensemble : (existing?.ensemble ?? null),
-    models: patch.models !== undefined ? patch.models : (existing?.models ?? null),
-    afd: patch.afd !== undefined ? patch.afd : (existing?.afd ?? null),
-    convective: patch.convective !== undefined ? patch.convective : (existing?.convective ?? null),
-    winterMap: patch.winterMap !== undefined ? patch.winterMap : (existing?.winterMap ?? null),
-    climate: patch.climate !== undefined ? patch.climate : (existing?.climate ?? null),
+    alerts: patch.alerts ?? existing?.alerts ?? null,
+    observations: patch.observations ?? existing?.observations ?? null,
+    forecast: resolveMergedForecast(existing?.forecast, patch.forecast),
+    ensemble: patch.ensemble ?? existing?.ensemble ?? null,
+    models: patch.models ?? existing?.models ?? null,
+    afd: patch.afd ?? existing?.afd ?? null,
+    convective: patch.convective ?? existing?.convective ?? null,
+    winterMap: patch.winterMap ?? existing?.winterMap ?? null,
+    climate: patch.climate ?? existing?.climate ?? null,
   };
 }
 

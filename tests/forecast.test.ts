@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET as getForecast } from "@/app/api/weather/forecast/route";
+import { inferWmoCodeFromNwsText } from "@/providers/nws/forecast";
 import {
   computeCurrentTempDotPct,
   computeThermalBarGeometry,
@@ -204,6 +205,7 @@ describe("/api/weather/forecast route handler", () => {
 
     const res = await getForecast(new Request("http://localhost/api/weather/forecast"));
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     const data = (await res.json()) as {
       daily: unknown[];
       hourly: unknown[];
@@ -214,5 +216,218 @@ describe("/api/weather/forecast route handler", () => {
     expect(data.hourly).toEqual([]);
     expect(data.nwsSnow).toBeNull();
     expect(data.degradedSources[0]).toContain("10-Day Forecast");
+  });
+
+  it("fails over automatically to NWS daily/hourly forecast with merged gridpoint snow when Open-Meteo returns 429", async () => {
+    expect(inferWmoCodeFromNwsText("Snow And Patchy Blowing Snow")).toBe(73);
+    expect(inferWmoCodeFromNwsText("Slight Chance Light Snow")).toBe(71);
+    expect(inferWmoCodeFromNwsText("Freezing Rain")).toBe(66);
+    expect(inferWmoCodeFromNwsText("Thunderstorms Likely")).toBe(95);
+    expect(inferWmoCodeFromNwsText("Partly Cloudy")).toBe(2);
+    expect(inferWmoCodeFromNwsText("Sunny")).toBe(0);
+    expect(inferWmoCodeFromNwsText(null)).toBeNull();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("api.open-meteo.com")) {
+        return new Response("Too Many Requests", { status: 429 });
+      }
+      if (url.endsWith("/gridpoints/MPX/107,71")) {
+        const startIso = new Date(Date.now() + 24 * 3_600_000).toISOString();
+        return Response.json({
+          properties: {
+            updateTime: new Date().toISOString(),
+            snowfallAmount: {
+              uom: "wmoUnit:mm",
+              values: [{ validTime: `${startIso}/PT6H`, value: 152.4 }],
+            },
+            quantitativePrecipitation: {
+              uom: "wmoUnit:mm",
+              values: [{ validTime: `${startIso}/PT6H`, value: 12.7 }],
+            },
+          },
+        });
+      }
+      if (url.endsWith("/gridpoints/MPX/107,71/forecast")) {
+        return Response.json({
+          properties: {
+            periods: [
+              {
+                startTime: "2026-12-22T11:00:00-06:00",
+                isDaytime: true,
+                temperature: 41,
+                temperatureUnit: "F",
+                probabilityOfPrecipitation: { value: 15 },
+                windSpeed: "5 to 15 mph",
+                windDirection: "NNW",
+                shortForecast: "Slight Chance Drizzle",
+              },
+              {
+                startTime: "2026-12-22T18:00:00-06:00",
+                isDaytime: false,
+                temperature: 24,
+                temperatureUnit: "F",
+                probabilityOfPrecipitation: { value: 20 },
+                windSpeed: "10 to 15 mph",
+                windDirection: "NNW",
+                shortForecast: "Mostly Cloudy",
+              },
+              {
+                startTime: "2026-12-23T06:00:00-06:00",
+                isDaytime: true,
+                temperature: 26,
+                temperatureUnit: "F",
+                probabilityOfPrecipitation: { value: 100 },
+                windSpeed: "15 to 20 mph",
+                windDirection: "NW",
+                shortForecast: "Snow And Patchy Blowing Snow",
+              },
+            ],
+          },
+        });
+      }
+      if (url.endsWith("/gridpoints/MPX/107,71/forecast/hourly")) {
+        return Response.json({
+          properties: {
+            periods: [
+              {
+                startTime: "2026-12-22T11:00:00-06:00",
+                isDaytime: true,
+                temperature: 41,
+                temperatureUnit: "F",
+                probabilityOfPrecipitation: { value: 15 },
+                dewpoint: { unitCode: "wmoUnit:degC", value: 3.33 },
+                relativeHumidity: { value: 89 },
+                windSpeed: "10 mph",
+                windDirection: "NNW",
+                shortForecast: "Slight Chance Drizzle",
+              },
+              {
+                startTime: "2026-12-23T06:00:00-06:00",
+                isDaytime: true,
+                temperature: 25,
+                temperatureUnit: "F",
+                probabilityOfPrecipitation: { value: 95 },
+                dewpoint: { unitCode: "wmoUnit:degC", value: -5 },
+                relativeHumidity: { value: 92 },
+                windSpeed: "20 mph",
+                windDirection: "NW",
+                shortForecast: "Heavy Snow",
+              },
+            ],
+          },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const res = await getForecast(
+      new Request(
+        "http://localhost/api/weather/forecast?lat=44.9778&lon=-93.265&tz=America/Chicago&office=MPX&gridX=107&gridY=71"
+      )
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("s-maxage=120");
+
+    const data = (await res.json()) as {
+      sourceModel: string;
+      daily: {
+        date: string;
+        weatherCode: number | null;
+        tempMaxF: number | null;
+        tempMinF: number | null;
+        precipProbMaxPct: number | null;
+        windMaxMph: number | null;
+        uvIndexMax: number | null;
+      }[];
+      hourly: {
+        validTime: string;
+        tempF: number | null;
+        dewpointF: number | null;
+        humidityPct: number | null;
+        feelsLikeF: number | null;
+      }[];
+      nwsSnow: { totalSnow96hIn: number | null } | null;
+      degradedSources: string[];
+    };
+
+    expect(data.sourceModel).toBe("NWS Forecast");
+    expect(data.degradedSources).toEqual([]);
+    expect(data.daily).toHaveLength(2);
+    expect(data.daily[0]).toMatchObject({
+      date: "2026-12-22",
+      weatherCode: 51,
+      tempMaxF: 41,
+      tempMinF: 24,
+      precipProbMaxPct: 20,
+      windMaxMph: 15,
+      uvIndexMax: null,
+    });
+    expect(data.daily[1]).toMatchObject({
+      date: "2026-12-23",
+      weatherCode: 73,
+      tempMaxF: 26,
+      precipProbMaxPct: 100,
+    });
+    expect(data.hourly).toHaveLength(2);
+    expect(data.hourly[0]).toMatchObject({
+      validTime: "2026-12-22T11:00",
+      tempF: 41,
+      humidityPct: 89,
+      feelsLikeF: null,
+    });
+    expect(data.nwsSnow?.totalSnow96hIn).toBe(6);
+  });
+
+  it("resolves NWS grid via /points when Open-Meteo returns empty data for non-Minneapolis coords", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("api.open-meteo.com")) {
+        return Response.json({ timezone: "America/Denver" });
+      }
+      if (url.includes("api.weather.gov/points/39.7392,-104.9903")) {
+        return Response.json({
+          properties: { gridId: "BOU", gridX: 62, gridY: 60 },
+        });
+      }
+      if (url.endsWith("/gridpoints/BOU/62,60/forecast")) {
+        return Response.json({
+          properties: {
+            periods: [
+              {
+                startTime: "2026-12-22T12:00:00-07:00",
+                isDaytime: true,
+                temperature: 52,
+                temperatureUnit: "F",
+                probabilityOfPrecipitation: { value: 0 },
+                windSpeed: "8 mph",
+                windDirection: "W",
+                shortForecast: "Sunny",
+              },
+            ],
+          },
+        });
+      }
+      if (url.endsWith("/gridpoints/BOU/62,60/forecast/hourly")) {
+        return Response.json({ properties: { periods: [] } });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const res = await getForecast(
+      new Request(
+        "http://localhost/api/weather/forecast?lat=39.7392&lon=-104.9903&tz=America/Denver"
+      )
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as {
+      sourceModel: string;
+      daily: { date: string; tempMaxF: number | null; weatherCode: number | null }[];
+      degradedSources: string[];
+    };
+    expect(data.sourceModel).toBe("NWS Forecast");
+    expect(data.degradedSources).toEqual([]);
+    expect(data.daily).toHaveLength(1);
+    expect(data.daily[0]).toMatchObject({ date: "2026-12-22", tempMaxF: 52, weatherCode: 0 });
   });
 });

@@ -79,7 +79,7 @@ describe("real-DOM SolidJS component smoke tests (jsdom)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders AlertBanner sorted by severity, auto-expands Extreme warnings with role=alert, and wires Retry", async () => {
+  it("renders AlertBanner sorted by severity, keeps Winter Storm Warning collapsed by default, auto-expands Extreme warnings with role=alert, and wires Retry", async () => {
     const onRetry = vi.fn();
     const onViewRadar = vi.fn();
     const alerts: ActiveAlert[] = [
@@ -92,6 +92,18 @@ describe("real-DOM SolidJS component smoke tests (jsdom)", () => {
         instruction: "Secure loose objects.",
         onset: null,
         expires: null,
+        senderName: "NWS MPX",
+        geometry: null,
+      },
+      {
+        id: "severe-winter-1",
+        event: "Winter Storm Warning",
+        severity: "Severe",
+        headline: "Winter Storm Warning issued until Thursday morning",
+        description: "Heavy snow accumulations of 5 to 8 inches expected.",
+        instruction: "Keep an extra flashlight and food in your vehicle.",
+        onset: null,
+        expires: "2026-12-22T21:00:00Z",
         senderName: "NWS MPX",
         geometry: null,
       },
@@ -120,17 +132,29 @@ describe("real-DOM SolidJS component smoke tests (jsdom)", () => {
     ));
     await flush();
 
-    const urgent = root.querySelector('[role="alert"]');
-    expect(urgent).not.toBeNull();
-    expect(urgent?.getAttribute("aria-live")).toBe("assertive");
-    expect(urgent?.textContent).toContain("Tornado Warning");
-    expect(urgent?.textContent).toContain("Move to a basement or interior room immediately.");
+    const urgentAlerts = Array.from(root.querySelectorAll('[role="alert"]'));
+    expect(urgentAlerts).toHaveLength(2);
+    expect(urgentAlerts[0]?.getAttribute("aria-live")).toBe("assertive");
+    expect(urgentAlerts[0]?.textContent).toContain("Tornado Warning");
+    expect(urgentAlerts[0]?.textContent).toContain(
+      "Move to a basement or interior room immediately."
+    );
 
     const toggleButtons = Array.from(root.querySelectorAll("button[aria-expanded]"));
     expect(toggleButtons[0]?.textContent).toContain("Tornado Warning");
     expect(toggleButtons[0]?.getAttribute("aria-expanded")).toBe("true");
-    expect(toggleButtons[1]?.textContent).toContain("Wind Advisory");
+    expect(toggleButtons[1]?.textContent).toContain("Winter Storm Warning");
     expect(toggleButtons[1]?.getAttribute("aria-expanded")).toBe("false");
+    expect(urgentAlerts[1]?.textContent).not.toContain("Heavy snow accumulations of 5 to 8 inches");
+    expect(toggleButtons[2]?.textContent).toContain("Wind Advisory");
+    expect(toggleButtons[2]?.getAttribute("aria-expanded")).toBe("false");
+
+    // Clicking the collapsed Winter Storm Warning expands its full description and instructions
+    (toggleButtons[1] as HTMLButtonElement | undefined)?.click();
+    await flush();
+    expect(toggleButtons[1]?.getAttribute("aria-expanded")).toBe("true");
+    expect(urgentAlerts[1]?.textContent).toContain("Heavy snow accumulations of 5 to 8 inches");
+    expect(urgentAlerts[1]?.textContent).toContain("Keep an extra flashlight");
 
     const radarBtn = Array.from(root.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("View on Radar")
@@ -207,10 +231,28 @@ describe("real-DOM SolidJS component smoke tests (jsdom)", () => {
 
     expect(root.textContent).toContain("28°");
     expect(root.textContent).toContain("24h precip");
+    expect(root.textContent).toContain("Outlook unavailable");
     const ringBtn = root.querySelector('button[aria-label*="precipitation"]');
     expect(ringBtn).not.toBeNull();
     (ringBtn as HTMLButtonElement).click();
     expect(onExplainPop).toHaveBeenCalledTimes(1);
+
+    const loadingOutlookRoot = mount(() => (
+      <TodayHeroCard
+        location={MINNEAPOLIS_LOCATION}
+        observations={obs}
+        forecast={null}
+        nuance={nuance}
+        now={new Date("2026-12-19T18:00:00Z")}
+        loading={false}
+        outlookLoading={true}
+        onExplainPop={onExplainPop}
+        onExplainDewPoint={vi.fn()}
+        onExplainModels={vi.fn()}
+      />
+    ));
+    await flush();
+    expect(loadingOutlookRoot.textContent).not.toContain("Outlook unavailable");
   });
 
   it("supports keyboard scrubbing with aria-live readout and vertical Now marker in WeatherSvgChart", async () => {

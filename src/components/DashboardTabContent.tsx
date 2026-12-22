@@ -1,5 +1,6 @@
 import { createEffect, createSignal, Show } from "solid-js";
 import type { LocationConfig } from "@/lib/config/locations";
+import type { DashboardEndpointKey } from "@/lib/dashboard-loader";
 import {
   buildAfdExplainer,
   buildDewPointExplainer,
@@ -54,6 +55,7 @@ export interface DashboardTabContentProps {
   readonly primaryObsTempF: number | null;
   readonly now: Date;
   readonly loading: boolean;
+  readonly pendingEndpoints?: ReadonlySet<DashboardEndpointKey>;
   readonly onOpenExplainer: (explainer: MeteorologyExplainer) => void;
   readonly onOpenSnowBands?: () => void;
   readonly onOpenModels?: () => void;
@@ -142,6 +144,14 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
     }
   );
 
+  const isPending = (key: DashboardEndpointKey) => props.pendingEndpoints?.has(key) ?? false;
+  const forecastLoading = () => props.loading || (isPending("forecast") && !props.forecast);
+  const ensembleLoading = () => props.loading || (isPending("ensemble") && !props.ensemble);
+  const modelsLoading = () => props.loading || (isPending("models") && !props.models);
+  const observationsLoading = () =>
+    props.loading || (isPending("observations") && !props.observations);
+  const afdLoading = () => props.loading || (isPending("afd") && !props.afd);
+
   return (
     <>
       <Show when={props.activeTab === "today"}>
@@ -153,6 +163,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
             nuance={props.nuance}
             now={props.now}
             loading={props.loading}
+            outlookLoading={ensembleLoading()}
             onExplainPop={explain.pop}
             onExplainDewPoint={explain.dewPoint}
             onExplainModels={explain.models}
@@ -169,7 +180,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
               nwsSnow={props.forecast?.nwsSnow}
               currentTempF={props.primaryObsTempF}
               now={props.now}
-              loading={props.loading}
+              loading={forecastLoading()}
             />
           </PanelErrorBoundary>
           <ClimateStrip climateData={props.climate} />
@@ -196,7 +207,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
               observations={props.observations?.observations ?? []}
               stations={props.activeLocation.stations}
               timeZone={props.activeLocation.timezone}
-              loading={props.loading}
+              loading={observationsLoading()}
             />
           </PanelErrorBoundary>
         </div>
@@ -207,14 +218,14 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
           <PanelErrorBoundary title="Precipitation Spread">
             <EnsembleChart
               ensemble={props.ensemble}
-              loading={props.loading}
+              loading={ensembleLoading()}
               onExplain={explain.ensemble}
             />
           </PanelErrorBoundary>
           <PanelErrorBoundary title="Model Comparison">
             <ModelComparison
               modelsData={props.models}
-              loading={props.loading}
+              loading={modelsLoading()}
               onExplain={explain.models}
             />
           </PanelErrorBoundary>
@@ -223,7 +234,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
               <WinterRealityPanel
                 winter={props.models?.winter ?? null}
                 nwsSnow={props.forecast?.nwsSnow}
-                loading={props.loading}
+                loading={modelsLoading()}
                 onExplain={explain.thermal}
               />
             </PanelErrorBoundary>
@@ -241,7 +252,7 @@ export function DashboardTabContent(props: DashboardTabContentProps) {
               nwsOffice={props.activeLocation.nwsOffice}
               afd={props.afd?.afd ?? null}
               timeZone={props.activeLocation.timezone}
-              loading={props.loading}
+              loading={afdLoading()}
               onExplain={() =>
                 props.onOpenExplainer(buildAfdExplainer(props.activeLocation.nwsOffice))
               }
