@@ -206,6 +206,17 @@ export async function fetchOpenMeteoForecast(
       : { hourly: [], cloudByDate: new Map<string, number[]>() };
     const daily = parsed.daily ? normalizeDailyForecast(parsed.daily, cloudByDate) : [];
 
+    if (daily.length === 0 && hourly.length === 0) {
+      return {
+        sourceModel: "Open-Meteo Best Match",
+        timezone: parsed.timezone ?? timezone,
+        daily: [],
+        hourly: [],
+        degradedSources: ["10-Day Forecast (Empty upstream response)"],
+        fetchedAt,
+      };
+    }
+
     return {
       sourceModel: "Open-Meteo Best Match",
       timezone: parsed.timezone ?? timezone,

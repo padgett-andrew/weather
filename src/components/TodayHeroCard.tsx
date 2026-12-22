@@ -29,6 +29,7 @@ interface TodayHeroCardProps {
   readonly nuance: WeatherNuanceSnapshot;
   readonly now?: Date;
   readonly loading: boolean;
+  readonly outlookLoading?: boolean;
   readonly onExplainPop: () => void;
   readonly onExplainDewPoint: () => void;
   readonly onExplainModels: () => void;
@@ -247,12 +248,13 @@ export function TodayHeroCard(props: TodayHeroCardProps) {
   const hasWetTiming = () => props.nuance.precipTiming.hasWetWindow;
   const showSunsetTile = () => !hasWetTiming() && Boolean(todayDaily()?.sunset);
   const hasFirstTile = () => hasWetTiming() || showSunsetTile();
+  const outlookLoading = () => props.outlookLoading ?? props.loading;
   const headlineText = () =>
-    !props.loading && !props.nuance.deconstruction
+    !outlookLoading() && !props.nuance.deconstruction
       ? "Outlook unavailable"
       : props.nuance.decisionHeadline;
   const detailText = () =>
-    !props.loading && !props.nuance.deconstruction ? "" : props.nuance.decisionDetail;
+    !outlookLoading() && !props.nuance.deconstruction ? "" : props.nuance.decisionDetail;
 
   return (
     <Show

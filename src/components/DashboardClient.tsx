@@ -6,8 +6,8 @@ import {
   MINNEAPOLIS_LOCATION,
 } from "@/lib/config/locations";
 import { formatRelativeAge } from "@/lib/dashboard-cache";
-import { createDashboardLoader } from "@/lib/dashboard-loader";
-import { classifyDegradation } from "@/lib/degradation";
+import { createDashboardLoader, type DashboardEndpointKey } from "@/lib/dashboard-loader";
+import { classifyDegradation, collectDegradedSources } from "@/lib/degradation";
 import type { MeteorologyExplainer } from "@/lib/explainers";
 import type {
   AfdApiResponse,
@@ -163,6 +163,9 @@ function useWeatherData(
   const [failedAreas, setFailedAreas] = createSignal<string[]>([]);
   const [loading, setLoading] = createSignal(true);
   const [refreshing, setRefreshing] = createSignal(false);
+  const [pendingEndpoints, setPendingEndpoints] = createSignal<ReadonlySet<DashboardEndpointKey>>(
+    new Set()
+  );
   const [lastUpdatedAt, setLastUpdatedAt] = createSignal<number | null>(null);
 
   const dashboardLoader = createDashboardLoader({
@@ -179,6 +182,7 @@ function useWeatherData(
     setFailedAreas,
     setLoading,
     setRefreshing,
+    setPendingEndpoints,
     setLastUpdatedAt,
   });
 
@@ -204,29 +208,25 @@ function useWeatherData(
   };
   const maybeRefreshStale = (current: Date) => {
     setNow(current);
-    if (resolvingUrlCoords()) return;
-    if (current.getTime() - lastLoadedAt >= STALE_TAB_REFRESH_MS) {
-      lastLoadedAt = current.getTime();
-      void dashboardLoader.loadAll(activeLocation(), {
-        preserveData: true,
-        activeTab: activeTab(),
-      });
-    }
+    if (resolvingUrlCoords() || current.getTime() - lastLoadedAt < STALE_TAB_REFRESH_MS) return;
+    lastLoadedAt = current.getTime();
+    void dashboardLoader.loadAll(activeLocation(), { preserveData: true, activeTab: activeTab() });
   };
 
   const activeAlerts = createMemo(() => alertsData()?.alerts ?? observations()?.alerts ?? []);
-  const degradedSources = createMemo(() => [
-    ...clientErrors(),
-    ...(alertsData()?.degradedSources ?? []),
-    ...(observations()?.degradedSources ?? []),
-    ...(forecast()?.degradedSources ?? []),
-    ...(ensemble()?.degradedSources ?? []),
-    ...(models()?.degradedSources ?? []),
-    ...(afd()?.degradedSources ?? []),
-    ...(convective()?.degradedSources ?? []),
-    ...(winterMap()?.degradedSources ?? []),
-    ...(climate()?.degradedSources ?? []),
-  ]);
+  const degradedSources = createMemo(() =>
+    collectDegradedSources(clientErrors(), [
+      alertsData(),
+      observations(),
+      forecast(),
+      ensemble(),
+      models(),
+      afd(),
+      convective(),
+      winterMap(),
+      climate(),
+    ])
+  );
   const degradation = createMemo(() =>
     classifyDegradation(failedAreas(), {
       alerts: alertsData(),
@@ -269,6 +269,7 @@ function useWeatherData(
     climate,
     loading,
     refreshing,
+    pendingEndpoints,
     activeAlerts,
     degradedSources,
     degradation,
@@ -375,6 +376,7 @@ export function DashboardClient() {
           primaryObsTempF={weather.primaryObsTempF()}
           now={now()}
           loading={weather.loading()}
+          pendingEndpoints={weather.pendingEndpoints()}
           onOpenExplainer={setActiveExplainer}
           onOpenSnowBands={() => openMapMode("bands")}
           onOpenModels={() => handleSelectTab("models")}

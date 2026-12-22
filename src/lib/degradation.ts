@@ -108,3 +108,14 @@ export function classifyDegradation(
     minorNotes: [...minor],
   };
 }
+
+export function collectDegradedSources(
+  clientErrors: readonly string[],
+  responses: readonly ({ readonly degradedSources: readonly string[] } | null)[]
+): string[] {
+  const out = [...clientErrors];
+  for (const res of responses) {
+    if (res) out.push(...res.degradedSources);
+  }
+  return out;
+}

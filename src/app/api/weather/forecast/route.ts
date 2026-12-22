@@ -67,11 +67,16 @@ export async function GET(request: Request) {
     getRequestWaitUntil(request)
   );
 
+  const healthyCacheControl =
+    payload.sourceModel === "NWS Forecast"
+      ? "public, max-age=60, s-maxage=120, stale-while-revalidate=180"
+      : "public, max-age=180, s-maxage=900, stale-while-revalidate=1800";
+
   return Response.json(payload, {
     headers: {
       "Cache-Control": weatherCacheControl(
         payload.degradedSources,
-        "public, max-age=180, s-maxage=900, stale-while-revalidate=1800",
+        healthyCacheControl,
         payload.daily.length > 0 || payload.hourly.length > 0
       ),
       "X-Cache": cacheStatus,
