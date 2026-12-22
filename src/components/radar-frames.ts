@@ -77,7 +77,8 @@ export function createLazyRadarLayerManager(
   function clearMountedLayers(map: L.Map | null): void {
     generation += 1;
     for (const layer of layers.values()) {
-      layer.off();
+      layer.off("tileload");
+      layer.off("tileerror");
       if (map) map.removeLayer(layer);
     }
     layers = new Map();

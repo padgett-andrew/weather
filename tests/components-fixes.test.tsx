@@ -411,10 +411,12 @@ describe("v1.7 primitives, WCAG fixes, chart/radar/sheet polish & client telemet
     firstLayer.emit("tileerror");
     expect(states.at(-1)).toBe(true);
 
-    // Capture stale callback before reset removes listeners via layer.off()
+    // Capture stale callback before reset removes only custom tile listeners (preserving Leaflet's internal `remove` hook)
     const staleErrorCb = firstLayer.listeners.get("tileerror")?.[0];
     mgr.reset(map as unknown as L.Map);
-    expect(firstLayer.off).toHaveBeenCalledTimes(1);
+    expect(firstLayer.off).toHaveBeenCalledWith("tileload");
+    expect(firstLayer.off).toHaveBeenCalledWith("tileerror");
+    expect(firstLayer.off).not.toHaveBeenCalledWith();
     expect(map.removeLayer).toHaveBeenCalledTimes(1);
     expect(states.at(-1)).toBe(false);
 

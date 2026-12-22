@@ -421,4 +421,100 @@ describe("ServerCache", () => {
     vi.advanceTimersByTime(20_000);
     expect(await cache.peek("obs:msp")).toBeNull();
   });
+
+  it("never shares cross-request in-flight promises on Cloudflare Workers edge caches even if a prior request never settles", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-22T13:37:00Z"));
+
+    const edgeStore = new Map<string, Response>();
+    const mockEdgeCache = {
+      async match(req: Request | string) {
+        const found = edgeStore.get(typeof req === "string" ? req : req.url);
+        return found ? found.clone() : undefined;
+      },
+      async put(req: Request | string, res: Response) {
+        edgeStore.set(typeof req === "string" ? req : req.url, res.clone());
+      },
+    };
+    const jsonCodec = {
+      namespace: "json",
+      serialize: (v: { v: number }) => ({
+        body: JSON.stringify(v),
+        contentType: "application/json",
+      }),
+      deserialize: (res: Response) => res.json() as Promise<{ v: number }>,
+    };
+
+    const cache = new ServerCache<{ v: number }>({
+      bypassInTest: false,
+      edgeCodec: jsonCodec,
+      edgeCache: mockEdgeCache,
+    });
+
+    // Request 1 hangs forever (simulates a Cloudflare Workers request terminated mid-fetch)
+    let calls = 0;
+    void cache.getOrFetch("winter-map:msp", { ttlMs: 10_000, swrMs: 30_000 }, () => {
+      calls += 1;
+      return new Promise<{ v: number }>(() => undefined);
+    });
+
+    // Request 2 must NOT await Request 1's orphaned promise — it fetches independently and populates L1/L2
+    const second = await cache.getOrFetch(
+      "winter-map:msp",
+      { ttlMs: 10_000, swrMs: 30_000 },
+      async () => {
+        calls += 1;
+        return { v: 2 };
+      }
+    );
+    expect(second).toEqual({ value: { v: 2 }, cacheStatus: "MISS" });
+    expect(calls).toBe(2);
+
+    // Move into SWR window: first STALE request spawns an orphaned background refresh;
+    // immediate second STALE request respects cooldown, then recovers after 15s cooldown expires.
+    vi.advanceTimersByTime(15_000);
+    let bgCalls = 0;
+    const stale1 = await cache.getOrFetch(
+      "winter-map:msp",
+      { ttlMs: 10_000, swrMs: 30_000 },
+      () => {
+        bgCalls += 1;
+        return new Promise<{ v: number }>(() => undefined);
+      }
+    );
+    const stale2 = await cache.getOrFetch(
+      "winter-map:msp",
+      { ttlMs: 10_000, swrMs: 30_000 },
+      async () => {
+        bgCalls += 1;
+        return { v: 3 };
+      }
+    );
+    expect(stale1.cacheStatus).toBe("STALE");
+    expect(stale2.cacheStatus).toBe("STALE");
+    expect(bgCalls).toBe(1);
+
+    vi.advanceTimersByTime(16_000);
+    const stale3 = await cache.getOrFetch(
+      "winter-map:msp",
+      { ttlMs: 10_000, swrMs: 30_000 },
+      async () => {
+        bgCalls += 1;
+        return { v: 4 };
+      }
+    );
+    expect(stale3.cacheStatus).toBe("STALE");
+    expect(bgCalls).toBe(2);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const fresh = await cache.getOrFetch(
+      "winter-map:msp",
+      { ttlMs: 10_000, swrMs: 30_000 },
+      async () => ({
+        v: 99,
+      })
+    );
+    expect(fresh).toEqual({ value: { v: 4 }, cacheStatus: "HIT" });
+  });
 });

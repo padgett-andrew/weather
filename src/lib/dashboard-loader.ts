@@ -118,7 +118,7 @@ const IMMEDIATE_SPECS: readonly EndpointSpec[] = [
 
 const DEFERRED_SPECS: readonly EndpointSpec[] = [
   { key: "convective", errLabel: "Convective API failed", area: "Radar" },
-  { key: "winterMap", errLabel: "Winter map API failed", area: "Radar" },
+  { key: "winterMap", errLabel: "Winter map API failed", area: "Storm map" },
   { key: "afd", errLabel: "AFD API failed", area: "Discussion" },
   { key: "climate", errLabel: "Climate API failed", area: "Almanac" },
 ];
