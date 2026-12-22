@@ -59,6 +59,7 @@ interface CacheEntry<T> {
 
 const EDGE_FRESH_HEADER = "X-Cache-Fresh-Until";
 const EDGE_STALE_HEADER = "X-Cache-Stale-Until";
+const BACKGROUND_REFRESH_COOLDOWN_MS = 15_000;
 
 const registeredCaches = new Set<{ clear(): void }>();
 
@@ -69,6 +70,12 @@ function getDefaultEdgeCache(): EdgeCacheLike | null {
     return def;
   }
   return null;
+}
+
+function isCloudflareWorkersRuntime(): boolean {
+  if (getDefaultEdgeCache() !== null) return true;
+  const nav = typeof navigator !== "undefined" ? navigator : undefined;
+  return nav?.userAgent === "Cloudflare-Workers";
 }
 
 function buildEdgeCacheRequest(namespace: string, key: string): Request {
@@ -83,6 +90,7 @@ function buildEdgeCacheRequest(namespace: string, key: string): Request {
 export class ServerCache<T = unknown> {
   private readonly entries = new Map<string, CacheEntry<T>>();
   private readonly inFlight = new Map<string, Promise<T>>();
+  private readonly backgroundRefreshUntil = new Map<string, number>();
   private readonly maxEntries: number;
   private readonly maxBytes?: number;
   private readonly sizeOf?: (value: T) => number;
@@ -114,31 +122,32 @@ export class ServerCache<T = unknown> {
     this.generation += 1;
     this.entries.clear();
     this.inFlight.clear();
+    this.backgroundRefreshUntil.clear();
     this.totalBytes = 0;
+  }
+
+  private matchMemoryEntry(key: string, now: number): GetOrFetchResult<T> | null {
+    const existing = this.entries.get(key);
+    if (!existing) return null;
+    if (now < existing.freshUntil) {
+      this.touch(key, existing);
+      return { value: existing.value, cacheStatus: "HIT" };
+    }
+    if (now < existing.staleUntil) {
+      this.touch(key, existing);
+      return { value: existing.value, cacheStatus: "STALE" };
+    }
+    this.deleteEntry(key, existing);
+    return null;
   }
 
   async peek(key: string): Promise<GetOrFetchResult<T> | null> {
     if (this.bypassInTest && isTestEnvironment()) return null;
-
     const now = Date.now();
-    const existing = this.entries.get(key);
-    if (existing) {
-      if (now < existing.freshUntil) {
-        this.touch(key, existing);
-        return { value: existing.value, cacheStatus: "HIT" };
-      }
-      if (now < existing.staleUntil) {
-        this.touch(key, existing);
-        return { value: existing.value, cacheStatus: "STALE" };
-      }
-      this.deleteEntry(key, existing);
-    }
-
+    const memHit = this.matchMemoryEntry(key, now);
+    if (memHit) return memHit;
     const edge = this.resolveEdgeCache();
-    if (edge && this.edgeCodec) {
-      return this.matchEdgeEntry(edge, this.edgeCodec, key, now);
-    }
-    return null;
+    return edge && this.edgeCodec ? this.matchEdgeEntry(edge, this.edgeCodec, key, now) : null;
   }
 
   async getOrFetch(
@@ -151,41 +160,32 @@ export class ServerCache<T = unknown> {
     }
 
     const now = Date.now();
-    const existing = this.entries.get(key);
-    if (existing) {
-      if (now < existing.freshUntil) {
-        this.touch(key, existing);
-        return { value: existing.value, cacheStatus: "HIT" };
-      }
-      if (now < existing.staleUntil) {
-        this.touch(key, existing);
-        this.triggerBackgroundRefresh(key, options, fetcher);
-        return { value: existing.value, cacheStatus: "STALE" };
-      }
-      this.deleteEntry(key, existing);
+    const memHit = this.matchMemoryEntry(key, now);
+    if (memHit) {
+      if (memHit.cacheStatus === "STALE") this.triggerBackgroundRefresh(key, options, fetcher);
+      return memHit;
     }
 
-    const pending = this.inFlight.get(key);
-    if (pending) {
-      return { value: await pending, cacheStatus: "MISS" };
-    }
+    const coalesce = this.shouldCoalesceInFlight();
+    const pending = coalesce ? this.inFlight.get(key) : undefined;
+    if (pending) return { value: await pending, cacheStatus: "MISS" };
 
     const edge = this.resolveEdgeCache();
     if (edge && this.edgeCodec) {
       const edgeHit = await this.matchEdgeEntry(edge, this.edgeCodec, key, now);
       if (edgeHit) {
-        if (edgeHit.cacheStatus === "STALE") {
-          this.triggerBackgroundRefresh(key, options, fetcher);
-        }
+        if (edgeHit.cacheStatus === "STALE") this.triggerBackgroundRefresh(key, options, fetcher);
         return edgeHit;
       }
-      const racedPending = this.inFlight.get(key);
-      if (racedPending) {
-        return { value: await racedPending, cacheStatus: "MISS" };
-      }
+      const raced = coalesce ? this.inFlight.get(key) : undefined;
+      if (raced) return { value: await raced, cacheStatus: "MISS" };
     }
 
     return { value: await this.startFetch(key, options, fetcher), cacheStatus: "MISS" };
+  }
+
+  private shouldCoalesceInFlight(): boolean {
+    return !this.explicitEdgeCache && !isCloudflareWorkersRuntime();
   }
 
   private resolveEdgeCache(): EdgeCacheLike | null {
@@ -198,8 +198,20 @@ export class ServerCache<T = unknown> {
     options: GetOrFetchOptions<T>,
     fetcher: () => Promise<T>
   ): void {
-    if (this.inFlight.has(key)) return;
-    const refresh = this.startFetch(key, options, fetcher).catch(() => undefined);
+    if (this.shouldCoalesceInFlight() && this.inFlight.has(key)) return;
+    const now = Date.now();
+    const cooldownUntil = this.backgroundRefreshUntil.get(key) ?? 0;
+    if (now < cooldownUntil) return;
+
+    const until = now + BACKGROUND_REFRESH_COOLDOWN_MS;
+    this.backgroundRefreshUntil.set(key, until);
+    const refresh = this.startFetch(key, options, fetcher)
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.backgroundRefreshUntil.get(key) === until) {
+          this.backgroundRefreshUntil.delete(key);
+        }
+      });
     options.waitUntil?.(refresh);
   }
 
@@ -289,11 +301,13 @@ export class ServerCache<T = unknown> {
       return value;
     })();
 
-    this.inFlight.set(key, promise);
-    const cleanup = () => {
-      if (this.inFlight.get(key) === promise) this.inFlight.delete(key);
-    };
-    void promise.then(cleanup, cleanup);
+    if (this.shouldCoalesceInFlight()) {
+      this.inFlight.set(key, promise);
+      const cleanup = () => {
+        if (this.inFlight.get(key) === promise) this.inFlight.delete(key);
+      };
+      void promise.then(cleanup, cleanup);
+    }
     return promise;
   }
 
