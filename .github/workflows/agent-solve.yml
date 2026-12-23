@@ -1,0 +1,51 @@
+name: Agent Solve
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue-number:
+        description: GitHub issue number to solve
+        type: number
+        required: true
+      provider:
+        description: Agent provider (auto, claude, codex, gemini)
+        type: string
+        required: false
+        default: "auto"
+      allow-automerge:
+        description: Allow auto-merge for eligible low-risk slices
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: agent-solve-${{ github.repository }}-issue-${{ github.event_name == 'workflow_dispatch' && inputs.issue-number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  solve:
+    name: Agent Solve
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issues' && github.event.label.name == 'ready-for-agent')
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: padgett-andrew/workflows/.github/workflows/agent-solve.yml@v2
+    with:
+      issue-number: ${{ github.event_name == 'workflow_dispatch' && inputs.issue-number || github.event.issue.number }}
+      provider: ${{ github.event_name == 'workflow_dispatch' && inputs.provider || 'auto' }}
+      verify-command: "npm run verify"
+      allow-automerge: ${{ github.event_name != 'workflow_dispatch' || inputs.allow-automerge }}
+      project-number: ${{ vars.PORTFOLIO_PROJECT_NUMBER }}
+    secrets:
+      AGENT_GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
