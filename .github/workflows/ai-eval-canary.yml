@@ -1,0 +1,29 @@
+name: AI Eval Canary
+
+on:
+  schedule:
+    - cron: "30 15 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ai-eval-canary-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  ai-eval-canary:
+    name: AI Eval (live-canary)
+    permissions:
+      contents: read
+      issues: write
+    uses: padgett-andrew/workflows/.github/workflows/ai-eval.yml@v2
+    with:
+      mode: "live-canary"
+      eval-command: "npm run eval:ai"
+      open-issue-on-fail: true
+      timeout-minutes: 15
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

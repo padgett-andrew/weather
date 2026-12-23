@@ -19,6 +19,17 @@ jobs:
       post-verify-command: docker build --tag weather:ci .
       timeout-minutes: 15
 
+  ai-eval:
+    name: AI Eval (offline)
+    permissions:
+      contents: read
+      issues: write
+    uses: padgett-andrew/workflows/.github/workflows/ai-eval.yml@v2
+    with:
+      mode: "offline"
+      eval-command: "npm run eval:ai"
+      timeout-minutes: 15
+
   preview:
     name: PR Preview
     needs: verify
@@ -47,6 +58,7 @@ jobs:
       require-coop: true
       require-permissions-policy: true
       axe-paths: "/"
+      capture-screenshots: true
 
   deploy:
     name: Deploy (production)
