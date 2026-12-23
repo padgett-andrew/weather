@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: project-sync-${{ github.repository }}-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number }}
+  group: project-sync-caller-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
