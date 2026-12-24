@@ -1,5 +1,6 @@
 {
   "entries": [
-    { "path": "node_modules/@apadgett/design/skills" }
+    { "path": "node_modules/@apadgett/design/skills" },
+    { "path": "node_modules/@apadgett/standards/skills" }
   ]
 }
