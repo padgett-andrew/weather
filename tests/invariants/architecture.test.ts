@@ -108,4 +108,21 @@ describe("architecture & runtime invariants", () => {
     expect(readme).not.toContain("MSP Meteo");
     expect(readme).not.toContain("node:22-alpine");
   });
+
+  it("wires bundled skills from @apadgett/design and @apadgett/standards in .agents/skills.json", () => {
+    const skillsPath = path.join(rootDir, ".agents", "skills.json");
+    expect(fs.existsSync(skillsPath)).toBe(true);
+
+    const content = JSON.parse(fs.readFileSync(skillsPath, "utf8"));
+    expect(content.entries).toContainEqual({
+      path: "node_modules/@apadgett/design/skills",
+    });
+    expect(content.entries).toContainEqual({
+      path: "node_modules/@apadgett/standards/skills",
+    });
+
+    for (const entry of content.entries as Array<{ path: string }>) {
+      expect(fs.existsSync(path.join(rootDir, entry.path))).toBe(true);
+    }
+  });
 });
