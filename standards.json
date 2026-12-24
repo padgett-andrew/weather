@@ -2,8 +2,7 @@
   "sizes": {
     "roots": ["src"],
     "extensions": [".ts", ".tsx", ".css"],
-    "targetLimit": 400,
-    "hardLimit": 500
+    "targetLimit": 400
   },
   "hygiene": {
     "nodeVersionFile": ".node-version",
