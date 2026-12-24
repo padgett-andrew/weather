@@ -41,7 +41,7 @@
     "zod": "^3.25.0"
   },
   "devDependencies": {
-    "@apadgett/standards": "github:padgett-andrew/workflows#v2.3.0",
+    "@apadgett/standards": "github:padgett-andrew/workflows#v2.4.0",
     "@biomejs/biome": "^2.6.11",
     "@cloudflare/vite-plugin": "^1.70.1",
     "@cloudflare/workers-types": "^5.20261119.1",
