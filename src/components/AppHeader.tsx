@@ -84,17 +84,13 @@ export function AppHeader(props: AppHeaderProps) {
             onClick={() => props.onOpenLocations()}
             class="inline-flex h-11 max-w-[165px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-3 text-xs font-medium text-text transition hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:h-9 sm:max-w-[240px]"
             aria-label={`${props.activeLocation.name}, ${props.activeLocation.state} — Change location`}
+            aria-keyshortcuts="Meta+K /"
+            title="Change location (⌘K)"
           >
             <MapPin class="h-3.5 w-3.5 shrink-0 text-accent-bright" />
             <span class="truncate">
               {props.activeLocation.name}, {props.activeLocation.state}
             </span>
-            <kbd
-              aria-hidden="true"
-              class="label-micro hidden rounded bg-surface-elevated px-1.5 py-0.5 text-muted sm:inline"
-            >
-              ⌘K
-            </kbd>
             <ChevronDown class="h-3 w-3 shrink-0 text-muted" />
           </button>
 

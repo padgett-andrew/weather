@@ -300,9 +300,9 @@ function RadarPlaybackBar(props: {
       <button
         type="button"
         onClick={() => props.onToggleSpeed()}
-        aria-label={`Loop speed ${props.fastSpeed ? "2x" : "1x"}`}
         class="num hidden min-h-[34px] shrink-0 cursor-pointer items-center rounded-full bg-surface-calm px-2.5 text-[11px] font-semibold text-text-secondary transition hover:bg-surface-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:inline-flex"
       >
+        <span class="sr-only">Loop speed </span>
         {props.fastSpeed ? "2×" : "1×"}
       </button>
 
