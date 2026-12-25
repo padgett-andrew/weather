@@ -103,9 +103,9 @@ describe("production-mode route caching regressions (offline)", () => {
     });
   });
 
-  it("prevents name/state delimiter collisions in /api/location/resolve cache keys", async () => {
+  it("shares coordinate-keyed /api/location/resolve cache across distinct name/state overrides without leaking display labels", async () => {
     await withProductionCaching(async () => {
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
         const url = String(input);
         if (url.includes("/points/")) {
           return new Response(
@@ -153,14 +153,17 @@ describe("production-mode route caching regressions (offline)", () => {
       };
       expect(firstBody.location.name).toBe("Chicago:North");
       expect(firstBody.location.state).toBe("IL");
+      const fetchesAfterFirst = fetchSpy.mock.calls.length;
 
+      // Same coordinates with different display overrides hit the coordinate cache (0 extra NWS calls!) while applying exact overrides
       const secondRes = await resolveLocation(
         new Request(
           "http://localhost/api/location/resolve?lat=41.8781&lon=-87.6298&name=Chicago&state=North:IL"
         )
       );
       expect(secondRes.status).toBe(200);
-      expect(secondRes.headers.get("X-Cache")).toBe("MISS");
+      expect(secondRes.headers.get("X-Cache")).toBe("HIT");
+      expect(fetchSpy.mock.calls.length).toBe(fetchesAfterFirst);
       const secondBody = (await secondRes.json()) as {
         location: { name: string; state: string };
       };
@@ -230,7 +233,7 @@ describe("production-mode route caching regressions (offline)", () => {
       };
       expect(nameHitBody.location.name).toBe(boundaryName);
 
-      // Over-limit (>60 code points) truncates cleanly to the same 60-code-point key
+      // Over-limit (>60 code points) truncates cleanly to 60 code points and hits cache
       const overLimitNameUrl = `http://localhost/api/location/resolve?lat=41.8781&lon=-87.6298&name=${encodeURIComponent(boundaryName + "EXTRA")}&state=IL`;
       const overLimitHit = await resolveLocation(new Request(overLimitNameUrl));
       expect(overLimitHit.status).toBe(200);
@@ -240,35 +243,28 @@ describe("production-mode route caching regressions (offline)", () => {
       const boundaryState = "B".repeat(39) + "🌧";
       const stateUrl = `http://localhost/api/location/resolve?lat=41.8781&lon=-87.6298&name=Chicago&state=${encodeURIComponent(boundaryState)}`;
 
-      const stateMiss = await resolveLocation(new Request(stateUrl));
-      expect(stateMiss.status).toBe(200);
-      expect(stateMiss.headers.get("X-Cache")).toBe("MISS");
-      const stateMissBody = (await stateMiss.json()) as {
-        location: { name: string; state: string };
-      };
-      expect(stateMissBody.location.name).toBe("Chicago");
-      expect(stateMissBody.location.state).toBe(boundaryState);
-      expect(Array.from(stateMissBody.location.state)).toHaveLength(40);
-      const fetchesAfterStateMiss = fetchSpy.mock.calls.length;
-
       const stateHit = await resolveLocation(new Request(stateUrl));
       expect(stateHit.status).toBe(200);
       expect(stateHit.headers.get("X-Cache")).toBe("HIT");
-      expect(fetchSpy.mock.calls.length).toBe(fetchesAfterStateMiss);
+      expect(fetchSpy.mock.calls.length).toBe(fetchesAfterNameMiss);
       const stateHitBody = (await stateHit.json()) as {
         location: { name: string; state: string };
       };
+      expect(stateHitBody.location.name).toBe("Chicago");
       expect(stateHitBody.location.state).toBe(boundaryState);
+      expect(Array.from(stateHitBody.location.state)).toHaveLength(40);
     });
   });
 
-  it("isolates explicit ?stations=... from default curated stations on /api/weather/observations", async () => {
+  it("shares station observation cache across explicit ?stations=... (includeAlerts=0) and default curated stations while preserving station display names", async () => {
     await withProductionCaching(async () => {
+      const stationCalls: string[] = [];
       vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
         const url = String(input);
         if (url.includes("/alerts/active")) {
           return new Response(JSON.stringify({ features: [] }), { status: 200 });
         }
+        stationCalls.push(url);
         return new Response(
           JSON.stringify({
             properties: {
@@ -288,7 +284,9 @@ describe("production-mode route caching regressions (offline)", () => {
       });
 
       const customRes = await getObservations(
-        new Request("http://localhost/api/weather/observations?stations=KMSP,KMIC,KSTP,KFCM")
+        new Request(
+          "http://localhost/api/weather/observations?stations=KMSP,KMIC,KSTP,KFCM&includeAlerts=0"
+        )
       );
       expect(customRes.status).toBe(200);
       expect(customRes.headers.get("X-Cache")).toBe("MISS");
@@ -298,28 +296,19 @@ describe("production-mode route caching regressions (offline)", () => {
       };
       expect(customBody.degradedSources).toHaveLength(0);
       expect(customBody.observations[0]?.stationName).toBe("KMSP");
+      expect(stationCalls).toHaveLength(4);
 
-      // Default call must not collide with the custom-stations cache entry
+      // Default call (and AI snapshot) hits the exact same station cache with ZERO duplicate NWS station fetches while applying curated names!
       const defaultRes = await getObservations(
         new Request("http://localhost/api/weather/observations")
       );
       expect(defaultRes.status).toBe(200);
-      expect(defaultRes.headers.get("X-Cache")).toBe("MISS");
+      expect(defaultRes.headers.get("X-Cache")).toBe("HIT");
+      expect(stationCalls).toHaveLength(4);
       const defaultBody = (await defaultRes.json()) as {
         observations: { stationId: string; stationName: string }[];
       };
       expect(defaultBody.observations[0]?.stationName).toBe("Minneapolis–St. Paul Intl");
-
-      // Repeating default call hits the default curated cache entry
-      const defaultHitRes = await getObservations(
-        new Request("http://localhost/api/weather/observations")
-      );
-      expect(defaultHitRes.status).toBe(200);
-      expect(defaultHitRes.headers.get("X-Cache")).toBe("HIT");
-      const defaultHitBody = (await defaultHitRes.json()) as {
-        observations: { stationId: string; stationName: string }[];
-      };
-      expect(defaultHitBody.observations[0]?.stationName).toBe("Minneapolis–St. Paul Intl");
     });
   });
 

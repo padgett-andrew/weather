@@ -87,42 +87,11 @@ export const Clock = makeIcon([
 export const Cloud = makeIcon([
   ["path", { d: "M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" }],
 ]);
-export const CloudDrizzle = makeIcon([
-  ["path", { d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" }],
-  ["path", { d: "M8 19v1" }],
-  ["path", { d: "M8 14v1" }],
-  ["path", { d: "M16 19v1" }],
-  ["path", { d: "M16 14v1" }],
-  ["path", { d: "M12 21v1" }],
-  ["path", { d: "M12 16v1" }],
-]);
-export const CloudFog = makeIcon([
-  ["path", { d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" }],
-  ["path", { d: "M16 17H7" }],
-  ["path", { d: "M17 21H9" }],
-]);
-export const CloudLightning = makeIcon([
-  ["path", { d: "M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973" }],
-  ["path", { d: "m13 12-3 5h4l-3 5" }],
-]);
-export const CloudMoon = makeIcon([
-  ["path", { d: "M10.188 8.5A6 6 0 0 1 16 4a1 1 0 0 0 6 6 6 6 0 0 1-3 5.197" }],
-  ["path", { d: "M13 16a3 3 0 1 1 0 6H7a5 5 0 1 1 4.9-6Z" }],
-]);
 export const CloudRain = makeIcon([
   ["path", { d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" }],
   ["path", { d: "M16 14v6" }],
   ["path", { d: "M8 14v6" }],
   ["path", { d: "M12 16v6" }],
-]);
-export const CloudSnow = makeIcon([
-  ["path", { d: "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" }],
-  ["path", { d: "M8 15h.01" }],
-  ["path", { d: "M8 19h.01" }],
-  ["path", { d: "M12 17h.01" }],
-  ["path", { d: "M12 21h.01" }],
-  ["path", { d: "M16 15h.01" }],
-  ["path", { d: "M16 19h.01" }],
 ]);
 export const CloudSun = makeIcon([
   ["path", { d: "M12 2v2" }],
@@ -191,7 +160,6 @@ export const MapPin = makeIcon([
   ],
   ["circle", { cx: "12", cy: "10", r: "3" }],
 ]);
-export const Moon = makeIcon([["path", { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" }]]);
 export const Navigation = makeIcon([["polygon", { points: "3 11 22 2 13 21 11 13 3 11" }]]);
 export const Pause = makeIcon([
   ["rect", { x: "14", y: "4", width: "4", height: "16", rx: "1" }],
@@ -268,17 +236,6 @@ export const Star = makeIcon([
       d: "M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z",
     },
   ],
-]);
-export const Sun = makeIcon([
-  ["circle", { cx: "12", cy: "12", r: "4" }],
-  ["path", { d: "M12 2v2" }],
-  ["path", { d: "M12 20v2" }],
-  ["path", { d: "m4.93 4.93 1.41 1.41" }],
-  ["path", { d: "m17.66 17.66 1.41 1.41" }],
-  ["path", { d: "M2 12h2" }],
-  ["path", { d: "M20 12h2" }],
-  ["path", { d: "m6.34 17.66-1.41 1.41" }],
-  ["path", { d: "m19.07 4.93-1.41 1.41" }],
 ]);
 export const Sunrise = makeIcon([
   ["path", { d: "M12 2v8" }],

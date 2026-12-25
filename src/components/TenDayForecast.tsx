@@ -8,6 +8,7 @@ import type {
   NwsGridpointDailySnow,
   NwsGridpointSnowSummary,
 } from "@/lib/types/weather";
+import { formatTemp, type TempUnit, useTempUnit } from "@/lib/units-preference";
 import {
   computeCurrentTempDotPct,
   computeThermalBarGeometry,
@@ -76,6 +77,7 @@ function ForecastDayRow(props: {
   readonly bounds: ThermalBounds;
   readonly currentTempF: number | null;
   readonly currentDotPct: number | null;
+  readonly unit: TempUnit;
   readonly onSelect: () => void;
   readonly onKeyDown: (e: KeyboardEvent) => void;
   readonly registerRef: (el: HTMLButtonElement) => void;
@@ -147,7 +149,7 @@ function ForecastDayRow(props: {
 
       <div class="num flex w-36 shrink-0 items-center gap-2 sm:w-44">
         <span class="w-8 text-right text-xs text-muted">
-          {props.day.tempMinF !== null ? `${Math.round(props.day.tempMinF)}°` : "—"}
+          {formatTemp(props.day.tempMinF, props.unit)}
         </span>
         <svg
           class="h-3 flex-1 overflow-visible"
@@ -186,12 +188,12 @@ function ForecastDayRow(props: {
               stroke="var(--pd-color-surface)"
               stroke-width="2"
             >
-              <title>{`Current: ${Math.round(props.currentTempF ?? 0)}°F`}</title>
+              <title>{`Current: ${formatTemp(props.currentTempF, props.unit, true)}`}</title>
             </circle>
           </Show>
         </svg>
         <span class="w-8 text-xs font-semibold text-text">
-          {props.day.tempMaxF !== null ? `${Math.round(props.day.tempMaxF)}°` : "—"}
+          {formatTemp(props.day.tempMaxF, props.unit)}
         </span>
       </div>
     </button>
@@ -199,6 +201,7 @@ function ForecastDayRow(props: {
 }
 
 export function TenDayForecast(props: TenDayForecastProps) {
+  const tempUnit = useTempUnit();
   const [selectedIndex, setSelectedIndex] = createSignal(0);
   const [mobileSheetDayIndex, setMobileSheetDayIndex] = createSignal<number | null>(null);
   const optionRefs = new Map<number, HTMLButtonElement>();
@@ -288,7 +291,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
                 {() => <Skeleton class="h-12 w-full rounded-xl" />}
               </For>
             </div>
-            <div class="space-y-4 lg:col-span-7">
+            <div class="hidden space-y-4 lg:col-span-7 lg:block">
               <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <For each={[0, 1, 2, 3]}>
                   {() => <Skeleton class="h-16 w-full rounded-[14px]" />}
@@ -317,7 +320,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
           }
         >
           <div class="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
-            <div class="order-1 lg:order-2 lg:col-span-7">
+            <div class="hidden lg:order-2 lg:col-span-7 lg:block">
               <ForecastGraphs
                 selectedDay={selectedDay()}
                 selectedDayIndex={safeIndex()}
@@ -330,7 +333,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
             </div>
 
             <div
-              class="order-2 divide-y divide-border/50 lg:order-1 lg:col-span-5"
+              class="divide-y divide-border/50 lg:order-1 lg:col-span-5"
               role="listbox"
               aria-label="Daily forecast rows"
             >
@@ -345,6 +348,7 @@ export function TenDayForecast(props: TenDayForecastProps) {
                     bounds={bounds()}
                     currentTempF={props.currentTempF}
                     currentDotPct={currentDotPct()}
+                    unit={tempUnit.unit()}
                     onSelect={() => handleRowSelect(idx())}
                     onKeyDown={(e) => handleRowKeyDown(idx(), e)}
                     registerRef={(el) => optionRefs.set(idx(), el)}

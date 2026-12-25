@@ -34,24 +34,41 @@ const MULTI_MODELS: readonly ModelSpec[] = [
   { id: "icon_seamless", label: "ICON", horizonHours: 96, supportsUpperAir: true },
 ];
 
-const numArraySchema = z.array(z.number().nullable()).optional();
+const BASE_HOURLY_VARS = [
+  "temperature_2m",
+  "precipitation",
+  "rain",
+  "showers",
+  "snowfall",
+  "pressure_msl",
+  "wind_gusts_10m",
+  "cape",
+] as const;
+
+const UPPER_AIR_VARS = ["temperature_850hPa", "freezing_level_height"] as const;
 
 const forecastPayloadSchema = z.object({
   timezone: z.string().optional(),
-  hourly: z.object({
-    time: z.array(z.string()),
-    temperature_2m: numArraySchema,
-    precipitation: numArraySchema,
-    rain: numArraySchema,
-    showers: numArraySchema,
-    snowfall: numArraySchema,
-    pressure_msl: numArraySchema,
-    wind_gusts_10m: numArraySchema,
-    cape: numArraySchema,
-    temperature_850hPa: numArraySchema,
-    freezing_level_height: numArraySchema,
-  }),
+  hourly: z
+    .object({
+      time: z.array(z.string()),
+    })
+    .catchall(z.union([z.array(z.number().nullable()), z.array(z.string())])),
 });
+
+interface NormalizedHourly {
+  readonly time: readonly string[];
+  readonly temperature_2m?: readonly (number | null)[];
+  readonly precipitation?: readonly (number | null)[];
+  readonly rain?: readonly (number | null)[];
+  readonly showers?: readonly (number | null)[];
+  readonly snowfall?: readonly (number | null)[];
+  readonly pressure_msl?: readonly (number | null)[];
+  readonly wind_gusts_10m?: readonly (number | null)[];
+  readonly cape?: readonly (number | null)[];
+  readonly temperature_850hPa?: readonly (number | null)[];
+  readonly freezing_level_height?: readonly (number | null)[];
+}
 
 export interface MultiModelFetchResult {
   readonly times: readonly string[];
@@ -59,6 +76,66 @@ export interface MultiModelFetchResult {
   readonly primarySeries: PrimaryAtmosphereSeries | null;
   readonly degradedSources: readonly string[];
   readonly fetchedAt: string;
+}
+
+function isConusCoords(lat: number, lon: number): boolean {
+  return lat >= 24 && lat <= 50 && lon >= -126 && lon <= -66;
+}
+
+function readNumSeries(
+  rawHourly: Record<string, unknown>,
+  field: string,
+  modelId: string,
+  allowUnsuffixed: boolean
+): readonly (number | null)[] | undefined {
+  const suffixed = rawHourly[`${field}_${modelId}`];
+  if (Array.isArray(suffixed)) return suffixed as (number | null)[];
+  if (allowUnsuffixed) {
+    const plain = rawHourly[field];
+    if (Array.isArray(plain)) return plain as (number | null)[];
+  }
+  return undefined;
+}
+
+function extractModelHourly(
+  rawHourly: z.infer<typeof forecastPayloadSchema>["hourly"],
+  modelId: string,
+  batchedCount: number
+): NormalizedHourly {
+  const record = rawHourly as Record<string, unknown>;
+  const hasAnySuffixed =
+    Array.isArray(record[`temperature_2m_${modelId}`]) ||
+    Array.isArray(record[`precipitation_${modelId}`]);
+  // Fall back to unsuffixed fields for single-model responses or simplified mock fixtures
+  const allowUnsuffixed = batchedCount === 1 || !hasAnySuffixed;
+
+  return {
+    time: rawHourly.time,
+    temperature_2m: readNumSeries(record, "temperature_2m", modelId, allowUnsuffixed),
+    precipitation: readNumSeries(record, "precipitation", modelId, allowUnsuffixed),
+    rain: readNumSeries(record, "rain", modelId, allowUnsuffixed),
+    showers: readNumSeries(record, "showers", modelId, allowUnsuffixed),
+    snowfall: readNumSeries(record, "snowfall", modelId, allowUnsuffixed),
+    pressure_msl: readNumSeries(record, "pressure_msl", modelId, allowUnsuffixed),
+    wind_gusts_10m: readNumSeries(record, "wind_gusts_10m", modelId, allowUnsuffixed),
+    cape: readNumSeries(record, "cape", modelId, allowUnsuffixed),
+    temperature_850hPa: readNumSeries(record, "temperature_850hPa", modelId, allowUnsuffixed),
+    freezing_level_height: readNumSeries(record, "freezing_level_height", modelId, allowUnsuffixed),
+  };
+}
+
+function hasAnyFiniteValue(
+  arr: readonly (number | null)[] | undefined,
+  startIdx: number,
+  hours: number
+): boolean {
+  if (!arr) return false;
+  const end = Math.min(startIdx + hours, arr.length);
+  for (let i = startIdx; i < end; i++) {
+    const v = arr[i];
+    if (typeof v === "number" && Number.isFinite(v)) return true;
+  }
+  return false;
 }
 
 function sumWindow(
@@ -87,7 +164,6 @@ function sumHorizonWindow(
   horizonHours: number
 ): number | null {
   if (!arr || horizonHours < hours) return null;
-  // On multi-day responses, require finite values beyond 48h before reporting 72h/96h sums
   if (
     hours > 48 &&
     arr.length > startIdx + 48 &&
@@ -109,20 +185,6 @@ function minMaxWindow(
     .filter((v): v is number => v !== null && v !== undefined && Number.isFinite(v));
   if (valid.length === 0) return { min: null, max: null };
   return { min: Math.min(...valid), max: Math.max(...valid) };
-}
-
-function hasAnyFiniteValue(
-  arr: readonly (number | null)[] | undefined,
-  startIdx: number,
-  hours: number
-): boolean {
-  if (!arr) return false;
-  const end = Math.min(startIdx + hours, arr.length);
-  for (let i = startIdx; i < end; i++) {
-    const v = arr[i];
-    if (typeof v === "number" && Number.isFinite(v)) return true;
-  }
-  return false;
 }
 
 function makeDegradedModelRow(spec: ModelSpec, error: string): ModelSummaryRow {
@@ -149,11 +211,9 @@ function makeDegradedModelRow(spec: ModelSpec, error: string): ModelSummaryRow {
   };
 }
 
-type ParsedHourly = z.infer<typeof forecastPayloadSchema>["hourly"];
-
 function buildPrimarySeries(
   spec: ModelSpec,
-  hourly: ParsedHourly,
+  hourly: NormalizedHourly,
   startIdx: number
 ): PrimaryAtmosphereSeries {
   const sliceFromNow = <T>(arr: readonly T[] | undefined): T[] => (arr ?? []).slice(startIdx);
@@ -175,7 +235,11 @@ function buildPrimarySeries(
   };
 }
 
-function buildOkModelRow(spec: ModelSpec, hourly: ParsedHourly, startIdx: number): ModelSummaryRow {
+function buildOkModelRow(
+  spec: ModelSpec,
+  hourly: NormalizedHourly,
+  startIdx: number
+): ModelSummaryRow {
   const temp24 = minMaxWindow(hourly.temperature_2m, startIdx, 24);
   const gust24 = minMaxWindow(hourly.wind_gusts_10m, startIdx, 24);
   const cape24 = minMaxWindow(hourly.cape, startIdx, 24);
@@ -209,6 +273,89 @@ function buildOkModelRow(spec: ModelSpec, hourly: ParsedHourly, startIdx: number
   };
 }
 
+async function fetchModelBatch(params: {
+  readonly specs: readonly ModelSpec[];
+  readonly includeUpperAir: boolean;
+  readonly lat: number;
+  readonly lon: number;
+  readonly timezone: string;
+  readonly forecastDays: number;
+}): Promise<Map<string, NormalizedHourly>> {
+  const vars: string[] = [...BASE_HOURLY_VARS];
+  if (params.includeUpperAir) vars.push(...UPPER_AIR_VARS);
+
+  const query = new URLSearchParams({
+    latitude: String(params.lat),
+    longitude: String(params.lon),
+    hourly: vars.join(","),
+    models: params.specs.map((s) => s.id).join(","),
+    timezone: params.timezone,
+    forecast_days: String(params.forecastDays),
+  });
+  const tag = params.includeUpperAir ? "open-meteo:upper-air-batch" : "open-meteo:surface-batch";
+  const url = `https://api.open-meteo.com/v1/forecast?${query.toString()}`;
+  const raw = await fetchJson(tag, url, { timeoutMs: 8500 });
+  const parsed = forecastPayloadSchema.parse(raw);
+
+  const byId = new Map<string, NormalizedHourly>();
+  for (const spec of params.specs) {
+    byId.set(spec.id, extractModelHourly(parsed.hourly, spec.id, params.specs.length));
+  }
+  return byId;
+}
+
+function resolveModelEntry(params: {
+  readonly spec: ModelSpec;
+  readonly inConus: boolean;
+  readonly hourlyByModel: ReadonlyMap<string, NormalizedHourly>;
+  readonly batchErrors: ReadonlyMap<string, string>;
+  readonly timezone: string;
+  readonly now: Date;
+}): {
+  readonly row: ModelSummaryRow;
+  readonly times?: string[];
+  readonly primary?: PrimaryAtmosphereSeries;
+  readonly degraded?: string;
+} {
+  const { spec, inConus, hourlyByModel, batchErrors, timezone, now } = params;
+  if (spec.conusOnly && !inConus) {
+    return { row: makeDegradedModelRow(spec, "Outside CONUS coverage") };
+  }
+  const batchErr = batchErrors.get(spec.id);
+  if (batchErr) {
+    return { row: makeDegradedModelRow(spec, batchErr), degraded: `${spec.label} (${batchErr})` };
+  }
+  const hourly = hourlyByModel.get(spec.id);
+  if (!hourly) {
+    return {
+      row: makeDegradedModelRow(spec, "unavailable"),
+      degraded: `${spec.label} (unavailable)`,
+    };
+  }
+  const startIdx = findCurrentHourIndex(hourly.time, { timezone, now });
+  const hasCoreData =
+    hasAnyFiniteValue(hourly.temperature_2m, startIdx, 48) ||
+    hasAnyFiniteValue(hourly.precipitation, startIdx, 48);
+  if (!hasCoreData) {
+    const errMsg = spec.conusOnly ? "Outside CONUS coverage" : "No valid forecast data";
+    return {
+      row: makeDegradedModelRow(spec, errMsg),
+      degraded: spec.conusOnly ? undefined : `${spec.label} (${errMsg})`,
+    };
+  }
+  return {
+    row: buildOkModelRow(spec, hourly, startIdx),
+    times: hourly.time.slice(startIdx, startIdx + MODEL_SLICE_HOURS),
+    primary: spec.supportsUpperAir ? buildPrimarySeries(spec, hourly, startIdx) : undefined,
+  };
+}
+
+/**
+ * Fetches deterministic multi-model guidance using Open-Meteo's comma-separated
+ * `models=` batching: 2 calls inside CONUS (surface NBM + batched upper-air
+ * HRRR/GFS/ECMWF/ICON) and 1 call outside CONUS (GFS/ECMWF/ICON), cutting
+ * upstream fan-out by 60–80% while preserving per-model status & fallbacks.
+ */
 export async function fetchOpenMeteoModels(
   lat: number,
   lon: number,
@@ -219,100 +366,62 @@ export async function fetchOpenMeteoModels(
   const resolvedNow = now ?? new Date();
   const fetchedAt = resolvedNow.toISOString();
   const degradedSources: string[] = [];
+  const inConus = isConusCoords(lat, lon);
+
+  const surfaceSpecs = MULTI_MODELS.filter((s) => !s.supportsUpperAir && (!s.conusOnly || inConus));
+  const upperAirSpecs = MULTI_MODELS.filter((s) => s.supportsUpperAir && (!s.conusOnly || inConus));
+  const batchGroups = [
+    { specs: surfaceSpecs, includeUpperAir: false },
+    { specs: upperAirSpecs, includeUpperAir: true },
+  ].filter((g) => g.specs.length > 0);
 
   const settled = await Promise.allSettled(
-    MULTI_MODELS.map(async (spec) => {
-      const vars = [
-        "temperature_2m",
-        "precipitation",
-        "rain",
-        "showers",
-        "snowfall",
-        "pressure_msl",
-        "wind_gusts_10m",
-        "cape",
-      ];
-      if (spec.supportsUpperAir) {
-        vars.push("temperature_850hPa", "freezing_level_height");
-      }
-
-      const params = new URLSearchParams({
-        latitude: String(lat),
-        longitude: String(lon),
-        hourly: vars.join(","),
-        models: spec.id,
-        timezone,
-        forecast_days: String(forecastDays),
-      });
-
-      const url = `https://api.open-meteo.com/v1/forecast?${params.toString()}`;
-      const raw = await fetchJson(`open-meteo:${spec.id}`, url, {
-        timeoutMs: 8000,
-      });
-      const parsed = forecastPayloadSchema.parse(raw);
-      return { spec, hourly: parsed.hourly };
-    })
+    batchGroups.map((g) => fetchModelBatch({ ...g, lat, lon, timezone, forecastDays }))
   );
+  const hourlyByModel = new Map<string, NormalizedHourly>();
+  const batchErrors = new Map<string, string>();
+
+  settled.forEach((result, idx) => {
+    const specs = batchGroups[idx]!.specs;
+    if (result.status === "fulfilled") {
+      for (const [id, data] of result.value.entries()) hourlyByModel.set(id, data);
+    } else {
+      const errMsg = result.reason instanceof Error ? result.reason.message : "unavailable";
+      for (const spec of specs) batchErrors.set(spec.id, errMsg);
+    }
+  });
 
   let times: string[] = [];
   const models: ModelSummaryRow[] = [];
-  let primarySeries: PrimaryAtmosphereSeries | null = null;
+  const primaryCandidates = new Map<string, PrimaryAtmosphereSeries>();
+
+  for (const spec of MULTI_MODELS) {
+    const entry = resolveModelEntry({
+      spec,
+      inConus,
+      hourlyByModel,
+      batchErrors,
+      timezone,
+      now: resolvedNow,
+    });
+    models.push(entry.row);
+    if (entry.degraded) degradedSources.push(entry.degraded);
+    if (entry.times && entry.times.length > times.length) times = entry.times;
+    if (entry.primary) primaryCandidates.set(spec.id, entry.primary);
+  }
+
+  if (models.every((m) => m.status === "degraded") && degradedSources.length === 0) {
+    degradedSources.push("Multi-Model Guidance (no valid forecast data)");
+  }
+
   const preferredPrimaryOrder = [
     "gfs_seamless",
     "ecmwf_ifs025",
     "icon_seamless",
     "ncep_hrrr_conus",
   ];
-  const primaryCandidates = new Map<string, PrimaryAtmosphereSeries>();
+  const primarySeries =
+    preferredPrimaryOrder.map((id) => primaryCandidates.get(id)).find(Boolean) ?? null;
 
-  settled.forEach((result, idx) => {
-    const spec = MULTI_MODELS[idx]!;
-    if (result.status === "rejected") {
-      const errMsg = result.reason instanceof Error ? result.reason.message : "unavailable";
-      degradedSources.push(`${spec.label} (${errMsg})`);
-      models.push(makeDegradedModelRow(spec, errMsg));
-      return;
-    }
-
-    const { hourly } = result.value;
-    const startIdx = findCurrentHourIndex(hourly.time, { timezone, now: resolvedNow });
-    const hasCoreData =
-      hasAnyFiniteValue(hourly.temperature_2m, startIdx, 48) ||
-      hasAnyFiniteValue(hourly.precipitation, startIdx, 48);
-
-    if (!hasCoreData) {
-      const errMsg = spec.conusOnly ? "Outside CONUS coverage" : "No valid forecast data";
-      if (!spec.conusOnly) degradedSources.push(`${spec.label} (${errMsg})`);
-      models.push(makeDegradedModelRow(spec, errMsg));
-      return;
-    }
-
-    const candidateTimes = hourly.time.slice(startIdx, startIdx + MODEL_SLICE_HOURS);
-    if (candidateTimes.length > times.length) times = candidateTimes;
-    models.push(buildOkModelRow(spec, hourly, startIdx));
-
-    if (spec.supportsUpperAir) {
-      primaryCandidates.set(spec.id, buildPrimarySeries(spec, hourly, startIdx));
-    }
-  });
-
-  if (models.every((m) => m.status === "degraded") && degradedSources.length === 0) {
-    degradedSources.push("Multi-Model Guidance (no valid forecast data)");
-  }
-
-  for (const preferred of preferredPrimaryOrder) {
-    const candidate = primaryCandidates.get(preferred);
-    if (candidate) {
-      primarySeries = candidate;
-      break;
-    }
-  }
-
-  return {
-    times,
-    models,
-    primarySeries,
-    degradedSources,
-    fetchedAt,
-  };
+  return { times, models, primarySeries, degradedSources, fetchedAt };
 }

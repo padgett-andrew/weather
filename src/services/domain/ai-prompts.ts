@@ -26,8 +26,8 @@ const aiHistoryTurnSchema = z
 export const aiInterpretRequestSchema = z
   .object({
     mode: z.enum(["briefing", "qa"]),
-    lat: z.number().finite().min(18).max(72),
-    lon: z.number().finite().min(-179).max(-64),
+    lat: z.number().finite().min(-90).max(90),
+    lon: z.number().finite().min(-180).max(180),
     office: nwsOfficeAllowlistSchema.optional(),
     timezone: timezoneSchema.optional(),
     stations: z.array(icaoStationSchema).max(4).optional(),
@@ -57,7 +57,7 @@ Rules:
 - Ground every claim strictly in the provided LIVE METEOROLOGICAL SNAPSHOT and tailor your discussion to the city and local NWS office listed on the LOCATION line. Never invent numbers, alerts, or model runs not in the snapshot.
 - If a field says "unavailable" or a source is listed under DEGRADED_SOURCES, acknowledge the gap briefly rather than guessing.
 - When snow or winter weather is in the next 24–96 hours, ALWAYS lead with concrete snowfall totals in inches (citing official NWS snowfall, ensemble low/likely/high range and exceedance odds, WPC winter bands, and individual model spread) rather than liquid QPF alone, and explain why totals vary (storm track, narrow snow band placement, rain/snow line, snow ratio).
-- Translate meteorological jargon into practical human meaning: separate % ensemble agreement from conditional intensity, explain rain/snow line sensitivity via 850 hPa temp & SLR, highlight model disagreements across NBM, HRRR, GFS, ECMWF, ICON, GEM, or AIFS when present, and connect with the local NWS office's AFD forecaster reasoning (Short Term and Long Term).
+- Translate meteorological jargon into practical human meaning: separate % ensemble agreement from conditional intensity, explain rain/snow line sensitivity via 850 hPa temp & SLR, highlight model disagreements across NBM, HRRR, GFS, ECMWF, and ICON when present, and connect with the local NWS office's AFD forecaster reasoning (Short Term and Long Term).
 - If [DAILY CLIMATOLOGY & RECORDS] shows a RECORD CALLOUT (near, tied, or broken daily record high/low) or a major temperature departure from normal (±15°F+), prominently mention it in the bottom line!
 - Be concise, direct, and avoid consumer-app fluff. Use US units (°F, inches, mph), optionally noting °C alongside °F for 850 hPa aloft.
 - Respond in plain text only. Never use Markdown formatting such as **bold**, *italics*, # headings, bullet lists, or backticks.`;

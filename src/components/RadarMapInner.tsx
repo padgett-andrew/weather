@@ -1,155 +1,53 @@
 import { type ResolvedTheme, useTheme } from "@apadgett/design/solid";
-import { SANCTUARY_TOKENS } from "@apadgett/design/tokens";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { createEffect, untrack } from "solid-js";
 import type { LocationConfig } from "@/lib/config/locations";
 import type { ConvectiveApiResponse, WinterMapApiResponse } from "@/lib/types/dashboard";
-import type { ActiveAlert, LocalStormReport } from "@/lib/types/weather";
-import {
-  formatLsrLocation,
-  formatLsrMagnitude,
-  formatLsrType,
-  formatSpcCategory,
-} from "@/services/domain/convective-format";
+import type { ActiveAlert } from "@/lib/types/weather";
 import { bindCooperativeTouchPan, createLazyRadarLayerManager } from "./radar-frames";
 import {
-  type RadarMapMode,
-  renderProbabilisticBandsLayer,
-  renderStormShapeLayer,
-  type WinterBandView,
-} from "./radar-winter-layers";
+  buildAlertsLayer,
+  buildLsrLayer,
+  buildSpcLayer,
+  buildStationMarkersLayer,
+  textTooltip,
+} from "./radar-map-overlays";
+import type { RadarMapMode, WinterBandView } from "./radar-winter-helpers";
+import { renderProbabilisticBandsLayer, renderStormShapeLayer } from "./radar-winter-layers";
 
-const SPC_MINERALS: Record<string, keyof typeof SANCTUARY_TOKENS.dark.minerals> = {
-  "Thunderstorm Risk": "sage",
-  "Marginal Risk": "teal",
-  "Slight Risk": "amber",
-  "Enhanced Risk": "terracotta",
-  "Moderate Risk": "rose",
-  "High Risk": "violet",
-};
+const LABELS_PANE_NAME = "cartoLabels";
 
-function textTooltip(text: string): HTMLElement {
-  const span = document.createElement("span");
-  span.textContent = text;
-  return span;
-}
+const basemapBaseUrl = (theme: ResolvedTheme): string =>
+  `/api/tiles/basemap/{z}/{x}/{y}?r={r}&style=${theme}_nolabels&v=3`;
 
-const basemapUrl = (t: ResolvedTheme): string =>
-  `/api/tiles/basemap/{z}/{x}/{y}?r={r}&style=${t}&v=2`;
-const reducedMotion = (): boolean =>
+const basemapLabelsUrl = (theme: ResolvedTheme): string =>
+  `/api/tiles/basemap/{z}/{x}/{y}?r={r}&style=${theme}_only_labels&v=3`;
+
+const prefersReducedMotion = (): boolean =>
   typeof window !== "undefined" &&
   typeof window.matchMedia === "function" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const bringToFront = (g: L.LayerGroup | null): void => {
-  g?.eachLayer((l) => {
-    if ("bringToFront" in l && typeof l.bringToFront === "function") l.bringToFront();
+
+const bringGroupToFront = (group: L.LayerGroup | null): void => {
+  group?.eachLayer((layer) => {
+    if ("bringToFront" in layer && typeof layer.bringToFront === "function") {
+      layer.bringToFront();
+    }
   });
 };
-const swap = <T extends L.Layer>(m: L.Map, prev: T | null, next: T | null): T | null => {
-  if (prev) m.removeLayer(prev);
-  return next ? next.addTo(m) : null;
+
+const swapLayer = <T extends L.Layer>(map: L.Map, prev: T | null, next: T | null): T | null => {
+  if (prev) map.removeLayer(prev);
+  return next ? next.addTo(map) : null;
 };
 
-function buildStationMarkersLayer(loc: LocationConfig, res: ResolvedTheme): L.LayerGroup {
-  const group = L.layerGroup();
-  const pal = SANCTUARY_TOKENS[res];
-  const pri = pal.minerals.cerulean;
-  if (loc.stations.length === 0) {
-    const o = { radius: 6, color: pri.bright, fillColor: pri.base, fillOpacity: 0.9, weight: 1.5 };
-    L.circleMarker([loc.lat, loc.lon], o)
-      .bindTooltip(textTooltip(`${loc.name}, ${loc.state}`), { direction: "top" })
-      .addTo(group);
-    return group;
-  }
-  for (const st of loc.stations) {
-    const p = st.role === "primary";
-    const tip =
-      st.name && st.name.trim().toUpperCase() !== st.id.trim().toUpperCase()
-        ? `${st.name} (${st.id})`
-        : st.id;
-    const o = {
-      radius: p ? 6 : 4,
-      color: p ? pri.bright : pal.text.muted,
-      fillColor: p ? pri.base : pal.surfaces.surfaceElevated,
-      fillOpacity: 0.9,
-      weight: 1.5,
-    };
-    L.circleMarker([st.lat, st.lon], o)
-      .bindTooltip(textTooltip(tip), { direction: "top" })
-      .addTo(group);
-  }
-  return group;
-}
-
-function spcLabel(f: GeoJSON.Feature | undefined): string | null {
-  const p = (f?.properties ?? {}) as Record<string, unknown>;
-  const l1 = typeof p.LABEL === "string" ? p.LABEL : null;
-  const l2 = typeof p.LABEL2 === "string" ? p.LABEL2 : null;
-  return formatSpcCategory(l1) ?? formatSpcCategory(l2);
-}
-
-function buildSpcLayer(geo: unknown, res: ResolvedTheme): L.GeoJSON | null {
-  const m = SANCTUARY_TOKENS[res].minerals;
-  try {
-    return L.geoJSON(geo as GeoJSON.GeoJsonObject, {
-      filter: (f) => spcLabel(f) !== null,
-      style: (f) => {
-        const t = m[SPC_MINERALS[spcLabel(f) ?? ""] ?? "amber"];
-        return {
-          color: t.bright,
-          fillColor: t.base,
-          weight: 2,
-          fillOpacity: res === "dark" ? 0.18 : 0.16,
-        };
-      },
-      onEachFeature: (f, lyr) => {
-        const lbl = spcLabel(f);
-        if (lbl) lyr.bindTooltip(textTooltip(`Storm Outlook: ${lbl}`));
-      },
-    });
-  } catch {
-    return null;
-  }
-}
-
-function buildAlertsLayer(alerts: readonly ActiveAlert[], res: ResolvedTheme): L.LayerGroup {
-  const group = L.layerGroup();
-  const rose = SANCTUARY_TOKENS[res].minerals.rose.base;
-  const style = { color: rose, fillColor: rose, weight: 2, fillOpacity: 0.16 };
-  for (const a of alerts) {
-    if (!a.geometry) continue;
-    try {
-      L.geoJSON(a.geometry as GeoJSON.GeoJsonObject, { style })
-        .bindTooltip(textTooltip(a.event))
-        .addTo(group);
-    } catch {
-      // Ignore non-polygon alerts
-    }
-  }
-  return group;
-}
-
-function buildLsrLayer(reports: readonly LocalStormReport[], res: ResolvedTheme): L.LayerGroup {
-  const group = L.layerGroup();
-  const a = SANCTUARY_TOKENS[res].minerals.amber;
-  const o = { radius: 5, color: a.bright, fillColor: a.base, fillOpacity: 0.85, weight: 1.5 };
-  for (const r of reports) {
-    if (r.lat === null || r.lon === null) continue;
-    const mag = r.magnitude ? ` (${formatLsrMagnitude(r.magnitude)})` : "";
-    L.circleMarker([r.lat, r.lon], o)
-      .bindTooltip(textTooltip(`${formatLsrType(r.type)}${mag} · ${formatLsrLocation(r.location)}`))
-      .addTo(group);
-  }
-  return group;
-}
-
 interface RadarLayerFlags {
-  readonly idx: number;
-  readonly preload: boolean;
-  readonly radar: boolean;
-  readonly spc: boolean;
-  readonly alerts: boolean;
+  readonly frameIndex: number;
+  readonly preloadAdjacent: boolean;
+  readonly showRadar: boolean;
+  readonly showSpc: boolean;
+  readonly showAlerts: boolean;
 }
 
 interface RadarMapInnerProps {
@@ -171,48 +69,66 @@ interface RadarMapInnerProps {
 function bindOverlayEffects(
   getMap: () => L.Map | null,
   props: RadarMapInnerProps,
-  theme: () => ResolvedTheme
+  getTheme: () => ResolvedTheme
 ): void {
-  let station: L.LayerGroup | null = null;
-  let spc: L.GeoJSON | null = null;
-  let alerts: L.LayerGroup | null = null;
-  let lsr: L.LayerGroup | null = null;
-  let winter: L.LayerGroup | null = null;
+  let stationLayer: L.LayerGroup | null = null;
+  let spcLayer: L.GeoJSON | null = null;
+  let alertsLayer: L.LayerGroup | null = null;
+  let lsrLayer: L.LayerGroup | null = null;
+  let winterLayer: L.LayerGroup | null = null;
 
   createEffect(
-    () => ({ loc: props.location, r: theme() }),
-    ({ loc, r }) => {
-      const m = getMap();
-      if (!m) return;
-      station = swap(m, station, buildStationMarkersLayer(loc, r));
-      bringToFront(station);
+    () => ({ location: props.location, resolvedTheme: getTheme() }),
+    ({ location, resolvedTheme }) => {
+      const map = getMap();
+      if (!map) return;
+      stationLayer = swapLayer(
+        map,
+        stationLayer,
+        buildStationMarkersLayer(location, resolvedTheme)
+      );
+      bringGroupToFront(stationLayer);
     }
   );
   createEffect(
     () => ({
-      on: props.mode === "radar",
-      showSpc: props.layers.spc,
-      conv: props.convective,
-      r: theme(),
+      isRadarMode: props.mode === "radar",
+      showSpc: props.layers.showSpc,
+      convective: props.convective,
+      resolvedTheme: getTheme(),
     }),
-    ({ on, showSpc, conv, r }) => {
-      const m = getMap();
-      if (!m) return;
-      spc = swap(
-        m,
-        spc,
-        on && showSpc && conv?.spcDay1GeoJson ? buildSpcLayer(conv.spcDay1GeoJson, r) : null
+    ({ isRadarMode, showSpc, convective, resolvedTheme }) => {
+      const map = getMap();
+      if (!map) return;
+      spcLayer = swapLayer(
+        map,
+        spcLayer,
+        isRadarMode && showSpc && convective?.spcDay1GeoJson
+          ? buildSpcLayer(convective.spcDay1GeoJson, resolvedTheme)
+          : null
       );
-      lsr = swap(m, lsr, on ? buildLsrLayer(conv?.localStormReports ?? [], r) : null);
+      lsrLayer = swapLayer(
+        map,
+        lsrLayer,
+        isRadarMode ? buildLsrLayer(convective?.localStormReports ?? [], resolvedTheme) : null
+      );
     }
   );
   createEffect(
-    () => ({ show: props.layers.alerts, list: props.alerts, r: theme() }),
-    ({ show, list, r }) => {
-      const m = getMap();
-      if (!m) return;
-      alerts = swap(m, alerts, show ? buildAlertsLayer(list, r) : null);
-      bringToFront(station);
+    () => ({
+      showAlerts: props.layers.showAlerts,
+      alerts: props.alerts,
+      resolvedTheme: getTheme(),
+    }),
+    ({ showAlerts, alerts, resolvedTheme }) => {
+      const map = getMap();
+      if (!map) return;
+      alertsLayer = swapLayer(
+        map,
+        alertsLayer,
+        showAlerts ? buildAlertsLayer(alerts, resolvedTheme) : null
+      );
+      bringGroupToFront(stationLayer);
     }
   );
   createEffect(
@@ -221,20 +137,24 @@ function bindOverlayEffects(
       winterMap: props.winterMap,
       view: props.bandView,
       timeZone: props.location.timezone,
-      resolved: theme(),
+      resolved: getTheme(),
     }),
-    (s) => {
-      const m = getMap();
-      if (!m) return;
-      const next =
-        s.mode === "bands"
-          ? renderProbabilisticBandsLayer({ ...s, textTooltip })
-          : s.mode === "shape"
-            ? renderStormShapeLayer({ winterMap: s.winterMap, resolved: s.resolved, textTooltip })
+    (state) => {
+      const map = getMap();
+      if (!map) return;
+      const nextLayer =
+        state.mode === "bands"
+          ? renderProbabilisticBandsLayer({ ...state, textTooltip })
+          : state.mode === "shape"
+            ? renderStormShapeLayer({
+                winterMap: state.winterMap,
+                resolved: state.resolved,
+                textTooltip,
+              })
             : null;
-      winter = swap(m, winter, next);
-      bringToFront(alerts);
-      bringToFront(station);
+      winterLayer = swapLayer(map, winterLayer, nextLayer);
+      bringGroupToFront(alertsLayer);
+      bringGroupToFront(stationLayer);
     }
   );
 }
@@ -242,110 +162,151 @@ function bindOverlayEffects(
 export default function RadarMapInner(props: RadarMapInnerProps) {
   const theme = useTheme();
   let containerRef: HTMLDivElement | undefined;
-  let map: L.Map | null = null;
-  let basemap: L.TileLayer | null = null;
-  let basemapTheme: ResolvedTheme | null = null;
-  let pending: { readonly loc: LocationConfig; readonly zoom: number } | null = null;
+  let mapInstance: L.Map | null = null;
+  let baseTileLayer: L.TileLayer | null = null;
+  let labelsTileLayer: L.TileLayer | null = null;
+  let activeBasemapTheme: ResolvedTheme | null = null;
+  let pendingView: { readonly location: LocationConfig; readonly zoom: number } | null = null;
   let rafId: number | null = null;
-  let viewReady = false;
-  const radarFrames = createLazyRadarLayerManager((d) => props.onTileErrorChange?.(d));
+  let viewInitialized = false;
+  const radarFrames = createLazyRadarLayerManager((degraded) =>
+    props.onTileErrorChange?.(degraded)
+  );
 
   createEffect(
     () => true,
     () => {
-      if (!containerRef || map) return;
-      const inst = L.map(containerRef, {
+      if (!containerRef || mapInstance) return;
+      const instance = L.map(containerRef, {
         center: [props.location.lat, props.location.lon],
         zoom: props.targetZoom,
         zoomControl: true,
         scrollWheelZoom: false,
         dragging: !props.isTouchDevice || props.panUnlocked,
       });
-      basemapTheme = theme.resolved();
-      basemap = L.tileLayer(basemapUrl(basemapTheme), {
+
+      // Sandwich radar & storm overlays between base geography and crisp road/city labels
+      const labelsPane = instance.createPane(LABELS_PANE_NAME);
+      labelsPane.style.zIndex = "450";
+      labelsPane.style.pointerEvents = "none";
+
+      activeBasemapTheme = theme.resolved();
+      baseTileLayer = L.tileLayer(basemapBaseUrl(activeBasemapTheme), {
         attribution: "&copy; OpenStreetMap &copy; CARTO · NOAA / NWS",
         maxZoom: 15,
-      }).addTo(inst);
-      map = inst;
-      const unbind = bindCooperativeTouchPan(
+      }).addTo(instance);
+
+      labelsTileLayer = L.tileLayer(basemapLabelsUrl(activeBasemapTheme), {
+        pane: LABELS_PANE_NAME,
+        maxZoom: 15,
+      }).addTo(instance);
+
+      mapInstance = instance;
+      const unbindTouch = bindCooperativeTouchPan(
         containerRef,
-        inst,
+        instance,
         () => props.isTouchDevice,
         () => props.panUnlocked
       );
+
       return () => {
         if (rafId !== null) window.cancelAnimationFrame(rafId);
-        rafId = pending = basemap = basemapTheme = map = null;
-        viewReady = false;
-        unbind();
-        radarFrames.reset(inst);
-        inst.remove();
+        rafId =
+          pendingView =
+          baseTileLayer =
+          labelsTileLayer =
+          activeBasemapTheme =
+          mapInstance =
+            null;
+        viewInitialized = false;
+        unbindTouch();
+        radarFrames.reset(instance);
+        instance.remove();
       };
     }
   );
+
   createEffect(
     () => ({ unlocked: props.panUnlocked, touch: props.isTouchDevice }),
     ({ unlocked, touch }) => {
-      if (map) !touch || unlocked ? map.dragging.enable() : map.dragging.disable();
+      if (mapInstance)
+        !touch || unlocked ? mapInstance.dragging.enable() : mapInstance.dragging.disable();
     }
   );
+
   createEffect(
     () => props.visible,
-    (vis) => {
-      if (vis === false || !map) return;
+    (isVisible) => {
+      if (isVisible === false || !mapInstance) return;
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       rafId = window.requestAnimationFrame(() => {
         rafId = null;
-        if (!map) return;
-        map.invalidateSize();
-        if (pending) {
-          const v = pending;
-          pending = null;
-          map.setView([v.loc.lat, v.loc.lon], v.zoom, { animate: false });
+        if (!mapInstance) return;
+        mapInstance.invalidateSize();
+        if (pendingView) {
+          const target = pendingView;
+          pendingView = null;
+          mapInstance.setView([target.location.lat, target.location.lon], target.zoom, {
+            animate: false,
+          });
         }
       });
     }
   );
+
   createEffect(
     () => theme.resolved(),
-    (r) => {
-      if (!basemap || basemapTheme === r) return;
-      basemapTheme = r;
-      basemap.setUrl(basemapUrl(r));
+    (resolvedTheme) => {
+      if (!baseTileLayer || !labelsTileLayer || activeBasemapTheme === resolvedTheme) return;
+      activeBasemapTheme = resolvedTheme;
+      baseTileLayer.setUrl(basemapBaseUrl(resolvedTheme));
+      labelsTileLayer.setUrl(basemapLabelsUrl(resolvedTheme));
     }
   );
+
   createEffect(
-    () => ({ loc: props.location, zoom: props.targetZoom, seq: props.recenterSeq }),
-    ({ loc, zoom }) => {
-      if (!map) return;
-      if (!viewReady) {
-        viewReady = true;
+    () => ({ location: props.location, zoom: props.targetZoom, seq: props.recenterSeq }),
+    ({ location, zoom }) => {
+      if (!mapInstance) return;
+      if (!viewInitialized) {
+        viewInitialized = true;
         return;
       }
       if (untrack(() => props.visible) === false) {
-        pending = { loc, zoom };
+        pendingView = { location, zoom };
         return;
       }
-      pending = null;
-      map.setView([loc.lat, loc.lon], zoom, { animate: !reducedMotion() });
+      pendingView = null;
+      mapInstance.setView([location.lat, location.lon], zoom, { animate: !prefersReducedMotion() });
     }
   );
+
   createEffect(
     () => props.convective?.nexradFrames ?? [],
-    () => radarFrames.reset(map)
+    () => radarFrames.reset(mapInstance)
   );
+
   createEffect(
     () => ({
       frames: props.convective?.nexradFrames ?? [],
-      l: props.layers,
+      layers: props.layers,
       isRadar: props.mode === "radar",
     }),
-    ({ frames, l, isRadar }) => {
-      if (map) radarFrames.sync(map, frames, l.idx, isRadar && l.radar, l.preload);
+    ({ frames, layers, isRadar }) => {
+      if (mapInstance) {
+        radarFrames.sync(
+          mapInstance,
+          frames,
+          layers.frameIndex,
+          isRadar && layers.showRadar,
+          layers.preloadAdjacent
+        );
+      }
     }
   );
+
   bindOverlayEffects(
-    () => map,
+    () => mapInstance,
     props,
     () => theme.resolved()
   );
@@ -355,7 +316,7 @@ export default function RadarMapInner(props: RadarMapInnerProps) {
       ref={containerRef}
       role="region"
       aria-label={`Interactive radar and storm map for ${props.location.name}, ${props.location.state}`}
-      class="h-80 w-full overflow-hidden bg-surface-calm sm:h-96"
+      class="h-[58vh] min-h-[420px] w-full overflow-hidden bg-surface-sunken sm:h-[66vh]"
     />
   );
 }

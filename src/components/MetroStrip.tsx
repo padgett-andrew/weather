@@ -4,6 +4,7 @@ import { Badge, Skeleton } from "@/components/ui/Primitives";
 import type { MetroStation } from "@/lib/config/locations";
 import { formatClockTime, isTimestampStale } from "@/lib/types/dashboard";
 import type { StationObservation } from "@/lib/types/weather";
+import { formatTemp, useTempUnit } from "@/lib/units-preference";
 import { formatStationWind } from "@/services/domain/forecast-utils";
 
 interface MetroStripProps {
@@ -14,6 +15,7 @@ interface MetroStripProps {
 }
 
 export function MetroStrip(props: MetroStripProps) {
+  const tempUnit = useTempUnit();
   const stationNameById = createMemo(() => {
     const map = new Map<string, string>();
     for (const st of props.stations ?? []) {
@@ -105,11 +107,11 @@ export function MetroStrip(props: MetroStripProps) {
 
                       <div class="num shrink-0 text-right">
                         <div class="font-display text-2xl font-semibold leading-none text-text">
-                          {obs.tempF !== null ? `${Math.round(obs.tempF)}°` : "—"}
+                          {formatTemp(obs.tempF, tempUnit.unit())}
                         </div>
                         <Show when={obs.dewpointF !== null}>
                           <div class="mt-1 text-[11px] text-muted">
-                            Dew {Math.round(obs.dewpointF!)}°
+                            Dew {formatTemp(obs.dewpointF, tempUnit.unit())}
                           </div>
                         </Show>
                       </div>

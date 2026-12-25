@@ -3,7 +3,7 @@
  * daily and hourly weather_code fields.
  */
 
-export type WeatherCategory =
+type WeatherCategory =
   | "sunny"
   | "partly-cloudy"
   | "cloudy"

@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import path from "node:path";
+import { themeInitPlugin } from "@apadgett/design/vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
@@ -43,6 +44,11 @@ export default defineConfig(({ mode }) => {
       ...(!isTest ? [cloudflare()] : []),
       tailwindcss(),
       solid(),
+      themeInitPlugin({
+        storageKey: "weather:theme-preference:v1",
+        defaultTheme: "dark",
+        fallbackTheme: "dark",
+      }),
       preloadPrimaryLatinFont(),
     ],
     resolve: {

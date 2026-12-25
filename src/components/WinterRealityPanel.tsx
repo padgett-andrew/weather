@@ -4,6 +4,7 @@ import { AlertOctagon, Snowflake, Thermometer } from "@/components/ui/Icons";
 import { Badge, InfoHint, MetricTile, Skeleton, useChartTheme } from "@/components/ui/Primitives";
 import { PTYPE_META } from "@/lib/explainers";
 import type { NwsGridpointSnowSummary, WinterRealitySummary } from "@/lib/types/weather";
+import { convertTempFromF, formatTemp, useTempUnit } from "@/lib/units-preference";
 import { formatHourTick } from "@/services/domain/forecast-utils";
 import { cToF } from "@/services/domain/units";
 
@@ -97,27 +98,33 @@ function WinterRealitySkeleton() {
 
 export function WinterRealityPanel(props: WinterRealityPanelProps) {
   const getChartTheme = useChartTheme();
+  const tempUnit = useTempUnit();
 
   const sampled = createMemo(() => {
     if (!props.winter) return [];
+    const unit = tempUnit.unit();
     const hourly = props.winter.hourly;
     return hourly
       .filter((_, idx) => idx % 2 === 0 || idx === hourly.length - 1)
       .map((h) => ({
         label: formatHourTick(h.validTime, true),
-        temp2mF: h.temp2mF,
-        temp850F: cToF(h.temp850C),
+        temp2m: convertTempFromF(h.temp2mF, unit),
+        temp850: convertTempFromF(cToF(h.temp850C), unit),
       }));
   });
+
+  const freezingRef = () => (tempUnit.unit() === "C" ? 0 : 32);
 
   const showFreezingLine = createMemo(() => {
     const temps: number[] = [];
     for (const pt of sampled()) {
-      if (pt.temp2mF !== null) temps.push(pt.temp2mF);
-      if (pt.temp850F !== null) temps.push(pt.temp850F);
+      if (pt.temp2m !== null) temps.push(pt.temp2m);
+      if (pt.temp850 !== null) temps.push(pt.temp850);
     }
     if (temps.length === 0) return false;
-    return Math.min(...temps) <= 40 && Math.max(...temps) >= 20;
+    const freeze = freezingRef();
+    const pad = tempUnit.unit() === "C" ? 5 : 8;
+    return Math.min(...temps) <= freeze + pad && Math.max(...temps) >= freeze - pad;
   });
 
   const activePType = () => {
@@ -147,7 +154,8 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
   const aloftRangeLabel = () => {
     const minF = cToF(props.winter?.minTemp850C);
     const maxF = cToF(props.winter?.maxTemp850C);
-    return minF !== null && maxF !== null ? `${Math.round(minF)}°–${Math.round(maxF)}°` : "—";
+    if (minF === null || maxF === null) return "—";
+    return `${formatTemp(minF, tempUnit.unit())}–${formatTemp(maxF, tempUnit.unit())}`;
   };
 
   return (
@@ -196,7 +204,7 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
               sub={slrCharacter(effectiveSlr())}
             />
           </Show>
-          <MetricTile label="Aloft (850 hPa)" value={aloftRangeLabel()} />
+          <MetricTile label="Aloft (~5,000 ft)" value={aloftRangeLabel()} sub="850 hPa layer" />
           <MetricTile
             label="Freezing Level"
             value={
@@ -251,7 +259,13 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
               height={220}
               referenceLines={
                 showFreezingLine()
-                  ? [{ value: 32, color: getChartTheme().amber, label: "32°" }]
+                  ? [
+                      {
+                        value: freezingRef(),
+                        color: getChartTheme().amber,
+                        label: `${freezingRef()}°`,
+                      },
+                    ]
                   : undefined
               }
               series={[
@@ -259,15 +273,15 @@ export function WinterRealityPanel(props: WinterRealityPanelProps) {
                   id: "sfc",
                   label: "Surface",
                   color: getChartTheme().accent,
-                  values: sampled().map((d) => d.temp2mF),
+                  values: sampled().map((d) => d.temp2m),
                   strokeWidth: 2,
                   unit: "°",
                 },
                 {
                   id: "aloft",
-                  label: "Aloft (850 hPa)",
+                  label: "Aloft (~5,000 ft)",
                   color: getChartTheme().amber,
-                  values: sampled().map((d) => d.temp850F),
+                  values: sampled().map((d) => d.temp850),
                   dashed: true,
                   strokeWidth: 2,
                   unit: "°",

@@ -1,182 +1,54 @@
-import { createEffect, createSignal, For, Loading, lazy, Show, untrack } from "solid-js";
+import { Slider } from "@apadgett/design/solid";
+import { For, Loading, lazy, Show } from "solid-js";
 import { AlertTriangle, Crosshair, Pause, Play, Radar } from "@/components/ui/Icons";
 import { SegmentedControl, Skeleton } from "@/components/ui/Primitives";
-import type { LocationConfig } from "@/lib/config/locations";
-import type {
-  ConvectiveApiResponse,
-  WinterMapApiResponse,
-  WpcStormDay,
-} from "@/lib/types/dashboard";
-import type { ActiveAlert, NexradFrame } from "@/lib/types/weather";
+import type { NexradFrame } from "@/lib/types/weather";
 import { formatSpcCategory, hasSpcOutlookPolygons } from "@/services/domain/convective-format";
 import { RadarMapLegend, StormReportsList } from "./RadarMapLegend";
-import {
-  getAvailablePwpfDays,
-  pickDefaultBandThreshold,
-  type RadarMapMode,
-  resolveEffectiveDay,
-  type WinterBandThreshold,
-  type WinterBandView,
-} from "./radar-winter-layers";
+import type { RadarMapMode } from "./radar-winter-helpers";
+import { type MapModeRequest, type RadarStateInput, useRadarState } from "./use-radar-state";
 
-export type { RadarMapMode } from "./radar-winter-layers";
+export type { RadarMapMode } from "./radar-winter-helpers";
+export type { MapModeRequest };
 
 const RadarMapInner = lazy(() => import("./RadarMapInner"));
 
-interface RadarMapProps {
-  readonly location: LocationConfig;
-  readonly convective: ConvectiveApiResponse | null;
-  readonly alerts: readonly ActiveAlert[];
-  readonly visible?: boolean;
-  readonly winterMap?: WinterMapApiResponse | null;
-  readonly preferredMode?: RadarMapMode | null;
-}
+type RadarMapProps = RadarStateInput;
 
 const MODE_OPTIONS: readonly { readonly value: RadarMapMode; readonly label: string }[] = [
   { value: "radar", label: "Live Radar" },
   { value: "bands", label: "Snow Bands" },
   { value: "shape", label: "Storm Shape" },
 ];
-const BASE_TH: readonly [WinterBandThreshold, string][] = [
-  ["snow4", '4"+'],
-  ["snow8", '8"+'],
-  ["snow12", '12"+'],
-  ["wso", "Storm Risk"],
-];
-const FLOAT_BTN =
-  "pointer-events-auto inline-flex min-h-[44px] cursor-pointer items-center rounded-full bg-surface-elevated/90 px-3 text-xs font-medium text-text shadow-xs backdrop-blur-sm transition hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:min-h-[34px]";
-const isTouch = (): boolean =>
+
+const FLOATING_BTN_CLASS =
+  "pointer-events-auto inline-flex min-h-[44px] cursor-pointer items-center rounded-full bg-surface-glass/90 px-3 text-xs font-medium text-text shadow-raised backdrop-blur-md transition hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:min-h-[34px]";
+
+const isTouchDevice = (): boolean =>
   typeof window !== "undefined" &&
   typeof window.matchMedia === "function" &&
   window.matchMedia("(pointer: coarse)").matches;
 
-function useRadarState(props: RadarMapProps) {
-  const frames = () => props.convective?.nexradFrames ?? [];
-  const winterMap = () => props.winterMap ?? null;
-  const init = untrack(() => props.preferredMode) ?? "radar";
-  const [mode, setMode] = createSignal<RadarMapMode>(init);
-  const [view, setView] = createSignal({ regional: init !== "radar", recenter: 0, pan: false });
-  const [win, setWin] = createSignal({
-    th: "snow4" as WinterBandThreshold,
-    day: 1 as WpcStormDay,
-    thSet: false,
-    daySet: false,
-    grid: true,
-  });
-  const [rad, setRad] = createSignal({
-    idx: 10,
-    play: false,
-    preload: false,
-    radar: true,
-    spc: true,
-    alerts: true,
-    degraded: false,
-  });
-
-  createEffect(
-    () => props.preferredMode,
-    (p) => {
-      if (p) setMode(p);
-    }
-  );
-  createEffect(
-    () => mode(),
-    (m) => {
-      if (m !== "radar") setRad((r) => ({ ...r, play: false }));
-      setView((v) => ({ ...v, regional: m !== "radar" }));
-    }
-  );
-  createEffect(
-    () => ({ id: props.location.id, wm: winterMap() }),
-    ({ wm }, prev) => {
-      const reset = Boolean(prev && prev.id !== props.location.id);
-      setWin((w) => {
-        const thSet = reset ? false : w.thSet;
-        const daySet = reset ? false : w.daySet;
-        const th = wm && !thSet ? pickDefaultBandThreshold(wm) : w.th;
-        const day = wm && !daySet && wm.activePwpfDay ? wm.activePwpfDay : w.day;
-        return { ...w, thSet, daySet, th, day };
-      });
-    }
-  );
-  createEffect(
-    () => ({
-      on: rad().play && mode() === "radar" && props.visible !== false,
-      len: frames().length,
-    }),
-    ({ on, len }) => {
-      if (props.visible === false) setRad((r) => ({ ...r, play: false }));
-      if (!on || len === 0) return;
-      const id = window.setInterval(() => setRad((r) => ({ ...r, idx: (r.idx + 1) % len })), 650);
-      return () => window.clearInterval(id);
-    }
-  );
-
-  const days = () => getAvailablePwpfDays(winterMap(), win().th);
-  const bandView = (): WinterBandView => ({
-    threshold: win().th,
-    day: resolveEffectiveDay(winterMap(), days(), win().day),
-    showGrid: win().grid,
-  });
-  const bandButtons = () => {
-    const wm = winterMap();
-    const hasIce = (wm?.pwpfBands ?? []).some((b) => b.threshold === "ice025");
-    const hasGrid = (wm?.regionalGrid ?? []).some((p) => (p.snow96hIn ?? 0) >= 0.5);
-    const ths = hasIce
-      ? [...BASE_TH.slice(0, 3), ["ice025", '0.25"+ ice'] as const, BASE_TH[3]!]
-      : BASE_TH;
-    const items: { label: string; active: boolean; onClick: () => void; sep?: boolean }[] = ths.map(
-      ([v, label]) => ({
-        label,
-        active: win().th === v,
-        onClick: () => setWin((w) => ({ ...w, th: v, thSet: true })),
-      })
-    );
-    const dList = days();
-    for (let i = 0; dList.length > 1 && i < dList.length; i++) {
-      const d = dList[i]!;
-      const onClick = () => setWin((w) => ({ ...w, day: d, daySet: true }));
-      items.push({ label: `Day ${d}`, active: bandView().day === d, onClick, sep: i === 0 });
-    }
-    if (hasGrid) {
-      const onClick = () => setWin((w) => ({ ...w, grid: !w.grid }));
-      items.push({ label: "Totals", active: win().grid, onClick });
-    }
-    return items;
-  };
-  const safeIdx = () => (frames().length > 0 ? Math.min(rad().idx, frames().length - 1) : 0);
-  return {
-    frames,
-    winterMap,
-    mode,
-    setMode,
-    view,
-    setView,
-    rad,
-    setRad,
-    bandView,
-    bandButtons,
-    safeIdx,
-  };
-}
-
 export function RadarMap(props: RadarMapProps) {
-  const s = useRadarState(props);
-  const touch = isTouch();
+  const state = useRadarState(props);
+  const touch = isTouchDevice();
   const spcLabel = () => formatSpcCategory(props.convective?.spcDay1Category);
   const hasSpc = () => hasSpcOutlookPolygons(props.convective?.spcDay1GeoJson);
-  const alertPolys = () => props.alerts.filter((a) => Boolean(a.geometry)).length;
-  const showStrip = () =>
-    s.mode() === "bands" ||
-    (s.mode() === "radar" && (hasSpc() || alertPolys() > 0)) ||
-    (s.mode() === "shape" && alertPolys() > 0);
-  const toggleRad = (k: "radar" | "spc" | "alerts") => s.setRad((r) => ({ ...r, [k]: !r[k] }));
+  const alertPolygonCount = () => props.alerts.filter((alert) => Boolean(alert.geometry)).length;
+  const showControlStrip = () =>
+    state.mode() === "bands" ||
+    (state.mode() === "radar" && (hasSpc() || alertPolygonCount() > 0)) ||
+    (state.mode() === "shape" && alertPolygonCount() > 0);
+
+  const toggleRadarLayer = (key: "showRadar" | "showSpc" | "showAlerts") =>
+    state.setRadarState((prev) => ({ ...prev, [key]: !prev[key] }));
+
   const layerFlags = () => ({
-    idx: s.safeIdx(),
-    preload: s.rad().preload,
-    radar: s.rad().radar,
-    spc: hasSpc() && s.rad().spc,
-    alerts: alertPolys() > 0 && s.rad().alerts,
+    frameIndex: state.safeFrameIndex(),
+    preloadAdjacent: state.radarState().preloadAdjacent,
+    showRadar: state.radarState().showRadar,
+    showSpc: hasSpc() && state.radarState().showSpc,
+    showAlerts: alertPolygonCount() > 0 && state.radarState().showAlerts,
   });
 
   return (
@@ -185,58 +57,76 @@ export function RadarMap(props: RadarMapProps) {
         <div class="flex items-start gap-2">
           <Radar class="mt-1 h-4 w-4 shrink-0 text-teal-bright" />
           <div>
-            <h2 class="font-display text-lg font-semibold tracking-tight text-text">Storm Map</h2>
-            <Show when={s.mode() === "radar" && spcLabel()}>
+            <h1 class="font-display text-xl font-semibold tracking-tight text-text sm:text-2xl">
+              {state.hasWinterModes() ? "Storm Map" : "Live Radar"}
+            </h1>
+            <Show when={state.mode() === "radar" && spcLabel()}>
               <p class="text-xs text-muted">
                 Storm Outlook: <strong class="font-semibold text-text">{spcLabel()}</strong>
               </p>
             </Show>
-            <Show when={props.alerts.length > 0 && alertPolys() === 0}>
+            <Show when={props.alerts.length > 0 && alertPolygonCount() === 0}>
               <p class="text-xs text-muted">
                 Active alerts cover county/zone areas (no radar polygon).
               </p>
             </Show>
           </div>
         </div>
-        <SegmentedControl
-          value={s.mode()}
-          onChange={s.setMode}
-          options={MODE_OPTIONS}
-          ariaLabel="Map view mode"
-        />
+        <Show when={state.hasWinterModes()}>
+          <SegmentedControl
+            value={state.mode()}
+            onChange={state.setMode}
+            options={MODE_OPTIONS}
+            ariaLabel="Map view mode"
+          />
+        </Show>
       </div>
 
-      <Show when={showStrip()}>
+      <Show when={showControlStrip()}>
         <div class="scroll-strip flex items-center gap-1.5 text-xs">
-          <Show when={s.mode() === "radar"}>
-            <LayerToggle active={s.rad().radar} label="Radar" onClick={() => toggleRad("radar")} />
+          <Show when={state.mode() === "radar"}>
+            <LayerToggle
+              active={state.radarState().showRadar}
+              label="Radar"
+              onClick={() => toggleRadarLayer("showRadar")}
+            />
             <Show when={hasSpc()}>
-              <LayerToggle active={s.rad().spc} label="Outlook" onClick={() => toggleRad("spc")} />
+              <LayerToggle
+                active={state.radarState().showSpc}
+                label="Outlook"
+                onClick={() => toggleRadarLayer("showSpc")}
+              />
             </Show>
           </Show>
-          <Show when={s.mode() === "bands"}>
-            <For each={s.bandButtons()}>
-              {(b) => (
+          <Show when={state.mode() === "bands"}>
+            <For each={state.bandButtons()}>
+              {(btn) => (
                 <>
-                  <Show when={b.sep}>
+                  <Show when={btn.sep}>
                     <span class="mx-0.5 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
                   </Show>
-                  <LayerToggle active={b.active} label={b.label} onClick={b.onClick} />
+                  <LayerToggle active={btn.active} label={btn.label} onClick={btn.onClick} />
                 </>
               )}
             </For>
           </Show>
-          <Show when={alertPolys() > 0}>
+          <Show when={alertPolygonCount() > 0}>
             <LayerToggle
-              active={s.rad().alerts}
-              label={`Alerts (${alertPolys()})`}
-              onClick={() => toggleRad("alerts")}
+              active={state.radarState().showAlerts}
+              label={`Alerts (${alertPolygonCount()})`}
+              onClick={() => toggleRadarLayer("showAlerts")}
             />
           </Show>
         </div>
       </Show>
 
-      <Show when={s.mode() === "radar" && s.rad().degraded && s.rad().radar}>
+      <Show
+        when={
+          state.mode() === "radar" &&
+          state.radarState().tileDegraded &&
+          state.radarState().showRadar
+        }
+      >
         <div
           role="status"
           aria-live="polite"
@@ -247,11 +137,15 @@ export function RadarMap(props: RadarMapProps) {
         </div>
       </Show>
 
-      <div class="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-2xl">
+      <div class="relative -mx-4 overflow-hidden sm:mx-0 sm:rounded-[var(--pd-radius-card)]">
         <Loading
           fallback={
-            <div role="status" aria-label="Loading radar" class="relative h-80 w-full sm:h-96">
-              <Skeleton class="h-full w-full rounded-none sm:rounded-2xl" />
+            <div
+              role="status"
+              aria-label="Loading radar"
+              class="relative h-[58vh] min-h-[420px] w-full sm:h-[66vh]"
+            >
+              <Skeleton class="h-full w-full rounded-none sm:rounded-[var(--pd-radius-card)]" />
               <span
                 aria-hidden="true"
                 class="pointer-events-none absolute inset-0 flex items-center justify-center text-xs font-medium text-muted"
@@ -263,18 +157,20 @@ export function RadarMap(props: RadarMapProps) {
         >
           <RadarMapInner
             location={props.location}
-            mode={s.mode()}
-            targetZoom={s.view().regional ? 6 : 8}
+            mode={state.mode()}
+            targetZoom={state.mapView().regional ? 6 : 8}
             convective={props.convective}
             layers={layerFlags()}
             alerts={props.alerts}
-            winterMap={s.winterMap()}
-            bandView={s.bandView()}
-            recenterSeq={s.view().recenter}
-            panUnlocked={s.view().pan}
+            winterMap={state.winterMap()}
+            bandView={state.bandView()}
+            recenterSeq={state.mapView().recenterSeq}
+            panUnlocked={state.mapView().panUnlocked}
             isTouchDevice={touch}
             visible={props.visible}
-            onTileErrorChange={(degraded) => s.setRad((r) => ({ ...r, degraded }))}
+            onTileErrorChange={(degraded) =>
+              state.setRadarState((prev) => ({ ...prev, tileDegraded: degraded }))
+            }
           />
         </Loading>
 
@@ -282,54 +178,82 @@ export function RadarMap(props: RadarMapProps) {
           <Show when={touch}>
             <button
               type="button"
-              aria-pressed={s.view().pan ? "true" : "false"}
-              onClick={() => s.setView((v) => ({ ...v, pan: !v.pan }))}
-              class={FLOAT_BTN}
+              aria-pressed={state.mapView().panUnlocked ? "true" : "false"}
+              onClick={() =>
+                state.setMapView((prev) => ({ ...prev, panUnlocked: !prev.panUnlocked }))
+              }
+              class={FLOATING_BTN_CLASS}
             >
-              {s.view().pan ? "Lock scroll" : "Pan map"}
+              {state.mapView().panUnlocked ? "Lock scroll" : "Pan map"}
             </button>
           </Show>
           <button
             type="button"
-            onClick={() => s.setView((v) => ({ ...v, regional: !v.regional }))}
-            aria-label={s.view().regional ? "Switch to local zoom" : "Switch to regional zoom"}
-            title={s.view().regional ? "Zoom in to local view" : "Zoom out to regional view"}
-            class={FLOAT_BTN}
+            onClick={() => state.setMapView((prev) => ({ ...prev, regional: !prev.regional }))}
+            aria-label={
+              state.mapView().regional
+                ? "Local — switch to local zoom"
+                : "Regional — switch to regional zoom"
+            }
+            title={state.mapView().regional ? "Zoom in to local view" : "Zoom out to regional view"}
+            class={FLOATING_BTN_CLASS}
           >
-            {s.view().regional ? "Local" : "Region"}
+            {state.mapView().regional ? "Local" : "Regional"}
           </button>
           <button
             type="button"
-            onClick={() => s.setView((v) => ({ ...v, recenter: v.recenter + 1 }))}
+            onClick={() =>
+              state.setMapView((prev) => ({ ...prev, recenterSeq: prev.recenterSeq + 1 }))
+            }
             aria-label="Recenter radar map"
             title="Recenter map"
-            class="pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-surface-elevated/90 text-text shadow-xs backdrop-blur-sm transition hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:h-9 sm:w-9"
+            class="pointer-events-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-surface-glass/90 text-text shadow-raised backdrop-blur-md transition hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:h-9 sm:w-9"
           >
             <Crosshair class="h-4 w-4" />
           </button>
         </div>
-      </div>
 
-      <div class="space-y-2.5">
-        <Show when={s.mode() === "radar" && s.frames().length > 0}>
-          <RadarPlayback
-            frames={s.frames()}
-            index={s.safeIdx()}
-            playing={s.rad().play}
-            onToggle={() => s.setRad((r) => ({ ...r, preload: true, play: !r.play }))}
-            onSeek={(idx) => s.setRad((r) => ({ ...r, preload: true, play: false, idx }))}
-          />
+        <Show when={state.mode() === "radar" && state.frames().length > 0}>
+          <div class="pointer-events-none absolute inset-x-3 bottom-6 z-[400] sm:inset-x-4">
+            <RadarPlaybackBar
+              frames={state.frames()}
+              index={state.safeFrameIndex()}
+              playing={state.radarState().playing}
+              fastSpeed={state.radarState().fastSpeed}
+              onTogglePlay={() =>
+                state.setRadarState((prev) => ({
+                  ...prev,
+                  preloadAdjacent: true,
+                  playing: !prev.playing,
+                }))
+              }
+              onToggleSpeed={() =>
+                state.setRadarState((prev) => ({ ...prev, fastSpeed: !prev.fastSpeed }))
+              }
+              onSeek={(idx) =>
+                state.setRadarState((prev) => ({
+                  ...prev,
+                  preloadAdjacent: true,
+                  playing: false,
+                  frameIndex: idx,
+                }))
+              }
+            />
+          </div>
         </Show>
-        <RadarMapLegend
-          mode={s.mode()}
-          hasRadarFrames={s.frames().length > 0}
-          winterMap={s.winterMap()}
-          bandView={s.bandView()}
-          timeZone={props.location.timezone}
-        />
       </div>
 
-      <Show when={s.mode() === "radar" && (props.convective?.localStormReports.length ?? 0) > 0}>
+      <RadarMapLegend
+        mode={state.mode()}
+        hasRadarFrames={state.frames().length > 0}
+        winterMap={state.winterMap()}
+        bandView={state.bandView()}
+        timeZone={props.location.timezone}
+      />
+
+      <Show
+        when={state.mode() === "radar" && (props.convective?.localStormReports.length ?? 0) > 0}
+      >
         <StormReportsList
           reports={props.convective!.localStormReports}
           timeZone={props.location.timezone}
@@ -339,36 +263,51 @@ export function RadarMap(props: RadarMapProps) {
   );
 }
 
-function RadarPlayback(props: {
+function RadarPlaybackBar(props: {
   readonly frames: readonly NexradFrame[];
   readonly index: number;
   readonly playing: boolean;
-  readonly onToggle: () => void;
+  readonly fastSpeed: boolean;
+  readonly onTogglePlay: () => void;
+  readonly onToggleSpeed: () => void;
   readonly onSeek: (idx: number) => void;
 }) {
+  const activeFrame = () => props.frames[props.index];
   return (
-    <div class="flex items-center gap-3">
+    <div class="pointer-events-auto mx-auto flex max-w-2xl items-center gap-2.5 rounded-2xl bg-surface-glass/90 px-3 py-1.5 shadow-raised backdrop-blur-md">
       <button
         type="button"
-        onClick={() => props.onToggle()}
-        class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-surface-calm px-4 py-2 text-xs font-medium text-text transition hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:min-h-[36px] sm:py-1.5"
+        onClick={() => props.onTogglePlay()}
+        aria-label={props.playing ? "Pause radar loop" : "Play radar loop"}
+        class="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-accent-solid px-3.5 py-2 text-xs font-semibold text-on-accent-solid transition hover:bg-accent-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:min-h-[34px] sm:py-1.5"
       >
-        <Show when={props.playing} fallback={<Play class="h-3.5 w-3.5 text-accent-bright" />}>
-          <Pause class="h-3.5 w-3.5 text-accent-bright" />
+        <Show when={props.playing} fallback={<Play class="h-3.5 w-3.5" />}>
+          <Pause class="h-3.5 w-3.5" />
         </Show>
-        {props.playing ? "Pause" : "Play"}
+        <span>{props.playing ? "Pause" : "Play"}</span>
       </button>
-      <input
-        type="range"
-        min={0}
-        max={props.frames.length - 1}
+
+      <Slider
         value={props.index}
-        onInput={(e) => props.onSeek(Number(e.currentTarget.value))}
-        aria-label="Radar frame timeline"
-        class="h-11 flex-1 cursor-pointer accent-teal sm:h-9"
+        min={0}
+        max={Math.max(0, props.frames.length - 1)}
+        step={1}
+        ariaLabel="Radar frame timeline"
+        onChange={(next) => props.onSeek(Math.round(next))}
+        class="min-w-0 flex-1"
       />
+
+      <button
+        type="button"
+        onClick={() => props.onToggleSpeed()}
+        class="num hidden min-h-[34px] shrink-0 cursor-pointer items-center rounded-full bg-surface-calm px-2.5 text-[11px] font-semibold text-text-secondary transition hover:bg-surface-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:inline-flex"
+      >
+        <span class="sr-only">Loop speed </span>
+        {props.fastSpeed ? "2×" : "1×"}
+      </button>
+
       <span class="num w-12 shrink-0 text-right text-xs font-semibold text-teal-bright">
-        {props.frames[props.index]?.label ?? "Live"}
+        {activeFrame()?.label ?? "Live"}
       </span>
     </div>
   );

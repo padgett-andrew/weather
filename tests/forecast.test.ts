@@ -98,7 +98,7 @@ describe("/api/weather/forecast route handler", () => {
     expect(badDays.status).toBe(400);
 
     const badCoords = await getForecast(
-      new Request("http://localhost/api/weather/forecast?lat=90&lon=0")
+      new Request("http://localhost/api/weather/forecast?lat=95&lon=200")
     );
     expect(badCoords.status).toBe(400);
 

@@ -1,5 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import {
+  classifyTouchScrubAxis,
+  computeXTickIndices,
+  formatChartTick,
+} from "@apadgett/design/charts";
 import { describe, expect, it } from "vitest";
 import {
   computeAxisBounds,
@@ -7,11 +12,6 @@ import {
   computeSnowRateAxisMax,
   formatReadoutValue,
 } from "@/components/charts/chart-bounds";
-import {
-  classifyTouchScrubAxis,
-  computeXTickIndices,
-  formatChartTick,
-} from "@/components/charts/chart-utils";
 import { buildModelComparisonChartData } from "@/components/ModelComparison";
 import type { ModelsApiResponse } from "@/lib/types/dashboard";
 

@@ -402,22 +402,22 @@ describe("dashboard loader progressive settling, refresh preservation & race gua
     expect(state.forecast?.sourceModel).toBe("NBM");
     expect(state.loading).toBe(false);
     expect(state.refreshing).toBe(true);
-    // Forecast carries NWS grid params and winterMap populates immediately in background on Today
+    // Forecast carries NWS grid params while dry Today loads skip winterMap completely
     expect(requestedUrls.some((u) => u.includes("/forecast?") && u.includes("office=MPX"))).toBe(
       true
     );
-    expect(requestedUrls.some((u) => u.includes("/winter-map?"))).toBe(true);
-    expect(state.winterMap?.pointOdds.snow4PctRange).toBe("40–69%");
-    // Secondary tabs (convective, afd, climate) remain deferred on initial Today load
+    expect(requestedUrls.some((u) => u.includes("/winter-map?"))).toBe(false);
+    // Secondary tabs (convective, winterMap, afd, climate) remain deferred on dry initial Today load
     expect(requestedUrls.some((u) => u.includes("/convective?"))).toBe(false);
     expect(requestedUrls.some((u) => u.includes("/afd?"))).toBe(false);
 
-    // Switching to Radar triggers convective immediately without double-fetching winterMap
+    // Switching to Radar triggers convective and winterMap immediately without double-fetching
     loader.ensureTabLoaded("radar");
     await Promise.resolve();
     await Promise.resolve();
     expect(requestedUrls.some((u) => u.includes("/convective?"))).toBe(true);
     expect(requestedUrls.filter((u) => u.includes("/winter-map?"))).toHaveLength(1);
+    expect(state.winterMap?.pointOdds.snow4PctRange).toBe("40–69%");
     expect(state.convective?.spcDay1Category).toBe("NONE");
 
     slowModels.resolve();

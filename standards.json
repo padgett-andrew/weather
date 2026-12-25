@@ -6,7 +6,6 @@
   },
   "hygiene": {
     "nodeVersionFile": ".node-version",
-    "dockerfiles": ["Dockerfile"],
     "wranglerFiles": ["wrangler.jsonc"],
     "minCompatibilityDate": "2026-11-01",
     "requirePreviewUrls": true

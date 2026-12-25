@@ -1,5 +1,6 @@
 import type {
   ActiveAlert,
+  AirQualitySummary,
   DailyClimateNormalsAndRecords,
   DailyForecastPoint,
   HourlyEnsemblePoint,
@@ -96,6 +97,7 @@ export interface ForecastApiResponse {
   readonly daily: readonly DailyForecastPoint[];
   readonly hourly: readonly HourlyForecastPoint[];
   readonly nwsSnow?: NwsGridpointSnowSummary | null;
+  readonly airQuality?: AirQualitySummary | null;
   readonly degradedSources: readonly string[];
   readonly fetchedAt: string;
 }

@@ -8,12 +8,11 @@ import {
 import { isTestEnvironment, type WaitUntilFn } from "./request-context";
 
 export {
-  attachRequestClientIp,
   attachRequestWaitUntil,
-  getRequestClientIp,
   getRequestWaitUntil,
   isTestEnvironment,
   type WaitUntilFn,
+  type WeatherWorkerEnv,
 } from "./request-context";
 
 type CacheStatus = "HIT" | "MISS" | "STALE" | "BYPASS";

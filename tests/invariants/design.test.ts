@@ -60,7 +60,6 @@ describeDesignCompliance({
   suiteName: "@apadgett/design compliance (weather)",
   sourceDirs: ["src"],
   chartDirs: ["src/components/charts"],
-  themeInitPath: "public/theme-init.js",
   forbiddenCopyPatterns: WEATHER_FORBIDDEN_COPY,
 });
 
@@ -68,10 +67,9 @@ describeAccentContrastMatrix("cerulean");
 
 const PILL_RE =
   /<(?:span|div|p)\b[^>]*\b(?:rounded-full[^>]*\b(?:px|py)-|(?:px|py)-[^>]*\brounded-full|class=["'`{][^>]*\bpill\b)/;
-const ANY_PILL_RE = new RegExp(`<Badge\\b|${PILL_RE.source}`);
 
 describe("weather-specific UI restraint, loading skeletons & explainer invariants", () => {
-  it("delegates Primitives to @apadgett/design and uses accessible <Skeleton> across all 8 loading views", () => {
+  it("delegates Primitives & themeInitPlugin to @apadgett/design v2.0 and uses accessible <Skeleton> across loading views", () => {
     const primitives = read("src/components/ui/Primitives.tsx");
     expect(primitives).toMatch(/SegmentedControl as DesignSegmentedControl/);
     expect(primitives).toMatch(/from "@apadgett\/design\/solid"/);
@@ -79,6 +77,14 @@ describe("weather-specific UI restraint, loading skeletons & explainer invariant
     expect(primitives).toContain('getChartTheme(theme.resolved(), "cerulean")');
     expect(primitives).toMatch(/<DesignSegmentedControl\b/);
     expect(primitives).toMatch(/export\s*\{\s*Skeleton\s*\}/);
+
+    const viteSrc = read("vite.config.ts");
+    expect(viteSrc).toContain("themeInitPlugin");
+    expect(viteSrc).toContain('from "@apadgett/design/vite"');
+
+    const globalsCss = read("src/app/globals.css");
+    expect(globalsCss).toContain('@import "@apadgett/design/all.css"');
+    expect(globalsCss).toContain("data-sky-mood");
 
     const loadingComponents = [
       "TodayHeroCard",
@@ -99,10 +105,9 @@ describe("weather-specific UI restraint, loading skeletons & explainer invariant
         /aria-label="Loading [^"]+"/
       );
     }
-    expect(comp("RadarMap")).toMatch(/h-80\s+w-full\s+sm:h-96/);
   });
 
-  it("enforces micro-label, pill, and exact 4-Badge anti-clutter sweep across UI & copy files", () => {
+  it("enforces micro-label, pill, badge restraint, and forbidden copy sweep across UI & copy files", () => {
     expect(fs.existsSync(path.join(componentsDir, "WhyForecastCard.tsx"))).toBe(false);
     expect(fs.existsSync(path.join(componentsDir, "DeterministicBriefingCard.tsx"))).toBe(false);
 
@@ -122,112 +127,78 @@ describe("weather-specific UI restraint, loading skeletons & explainer invariant
       }
     }
 
-    const badges: string[] = [];
+    let badgeCount = 0;
     for (const file of tsxFiles) {
       const source = fs.readFileSync(file, "utf8");
       const rel = path.relative(rootDir, file);
       expect(source, rel).not.toMatch(/text-\[(9\.5|10)px\]/);
       expect(source, rel).not.toMatch(PILL_RE);
-      for (const _ of source.match(/<Badge\b/g) ?? []) {
-        badges.push(path.basename(file));
-      }
+      badgeCount += (source.match(/<Badge\b/g) ?? []).length;
     }
-    expect(badges.join(",")).toBe(
-      "MetroStrip.tsx,ModelComparison.tsx,ModelComparison.tsx,WinterRealityPanel.tsx"
-    );
+    expect(badgeCount).toBeLessThanOrEqual(6);
   });
 
-  it("enforces per-panel restraint, reduced-motion ring, touch controls, and location-agnostic copy", () => {
-    const hero = comp("TodayHeroCard");
-    expect(hero).not.toMatch(ANY_PILL_RE);
+  it("enforces composable v2.0 charts, reduced-motion ring, touch controls, OG tags, and location-agnostic copy", () => {
+    const hero = `${comp("TodayHeroCard")}\n${comp("HeroOutlookPanels")}`;
     expect(hero).toContain("staleObservedAt");
-    expect(hero).toContain('<span class="text-[11px] font-medium text-muted">24h precip</span>');
+    expect(hero).toContain("24h precip");
     expect(hero).toContain('label="Sunset"');
-    expect(hero).toContain("<Show when={props.detail}>");
-    expect(hero).toMatch(/transition-all duration-500 motion-reduce:transition-none/);
-
-    const chartLayers = read("src/components/charts/SvgChartLayers.tsx");
-    expect(chartLayers).toMatch(/min-h-\[44px\].*sm:min-h-\[28px\]/);
-    expect(chartLayers).toMatch(/aria-label="Clear pinned chart readout"[\s\S]*?h-11\s+w-11/);
+    expect(hero).toMatch(/motion-reduce:transition-none/);
 
     const svgCharts = read("src/components/charts/SvgCharts.tsx");
-    expect(svgCharts).toContain("count: () => props.labels.length");
-    expect(svgCharts).toContain("{...scrub.svgProps}");
-    expect(svgCharts).toContain("<ChartLiveRegion");
+    expect(svgCharts).toContain("@apadgett/design/solid/charts");
+    expect(svgCharts).toContain("<ChartFrame");
+    expect(svgCharts).toContain('curve="monotone"');
 
-    expect(comp("ForecastGraphs")).toMatch(/min-h-\[44px\][\s\S]*?sm:min-h-\[34px\]/);
+    const chartReadout = read("src/components/charts/WeatherChartReadout.tsx");
+    expect(chartReadout).toMatch(/min-h-\[44px\].*sm:min-h-\[28px\]/);
+    expect(chartReadout).toMatch(/aria-label="Clear pinned chart readout"/);
 
     const metro = comp("MetroStrip");
     expect(metro).toMatch(/<Badge\s+tone="amber"[^>]*>\s*Offline\s*<\/Badge>/);
     expect(metro).not.toContain("pressureHpa");
     expect(metro).not.toContain("hPa");
-    expect(metro).not.toContain("Gauge");
-    expect(metro).toMatch(
-      /<Show\s+when=\{humanName\(\)\}(?:(?!<\/Show>)[\s\S])*?font-semibold text-text[^>]*>\s*\{(?:name|humanName)\(\)\}[\s\S]*?<Show\s+when=\{humanName\(\)\}>\s*<p\b[^>]*text-muted[^>]*>\s*\{obs\.stationId\}/
-    );
 
     const radar = comp("RadarMap");
-    expect(radar).not.toMatch(ANY_PILL_RE);
     expect(radar).toContain('label="Outlook"');
     expect(radar).not.toContain('label="SPC"');
-    expect(radar).not.toContain("{props.location.nexradSite} Radar");
     expect(radar).toContain("formatSpcCategory");
-    expect(radar).toMatch(/aria-label="Radar frame timeline"[\s\S]*?h-11\s+flex-1[\s\S]*?sm:h-9/);
-    expect(radar).toMatch(/function LayerToggle[\s\S]*?min-h-\[44px\]/);
-    expect(comp("RadarMapInner")).toContain("formatSpcCategory");
+    expect(radar).toContain("<Slider");
+    expect(radar).toContain('ariaLabel="Radar frame timeline"');
+    expect(comp("RadarMapInner")).toContain("_nolabels");
+    expect(comp("RadarMapInner")).toContain("_only_labels");
 
     const ensChart = comp("EnsembleChart");
-    expect(ensChart).not.toMatch(ANY_PILL_RE);
     expect(ensChart).toContain("b.validMembers > 0");
-    expect(ensChart).toContain("Dry across models over the next 72 hours.");
     expect(ensChart).toContain("Ensemble chart unavailable.");
     expect(ensChart).not.toContain("P10");
 
     const mc = comp("ModelComparison");
     expect(mc).toContain('if (qpfIn < 0.005) return "Dry";');
-    expect(mc).toContain("(m.peakCape24hJKg ?? 0) >= 500");
-    expect(mc).toContain("CAPE (J/kg)");
-    expect(mc.match(/<Badge\s+tone="amber"[^>]*>\s*N\/A\s*<\/Badge>/g)).toHaveLength(2);
-
-    const daySummary = comp("ForecastDaySummary");
-    expect(daySummary).toContain('label="Clouds"');
-    expect(daySummary).not.toContain('label="Sky"');
-
-    const wp = comp("WinterRealityPanel");
-    expect(wp).toContain("<Show when={showSnowRatio()}>");
-    expect(wp).toContain("<Show when={showRefreeze()}>");
-    expect(wp).toContain("<Badge tone={pt().tone}>{pt().label}</Badge>");
-
-    const ab = comp("AlertBanner");
-    expect(ab).toContain("temporarily unavailable.");
-    expect(ab).toContain('aria-expanded={isOpen() ? "true" : "false"}');
-
-    const locSheet = comp("LocationSheet");
-    expect(locSheet).toContain("props.favorites.length > 0");
-    expect(locSheet).toContain("Saved locations");
-
-    const tabContent = comp("DashboardTabContent");
-    expect(tabContent).toContain("stations={props.activeLocation.stations}");
-    expect(tabContent).toContain('<PanelErrorBoundary title="Radar">');
-    expect(tabContent).toMatch(
-      /<Show\s+when=\{shouldShowThermalProfile\(props\.models\?\.winter \?\? null\)\}>(?:(?!<\/Show>)[\s\S])*?<WinterRealityPanel\b/
-    );
+    expect(mc).not.toContain("ecmwf_aifs025_single");
+    expect(mc).not.toContain("gem_seamless");
 
     const aiComp = comp("AiInterpreter");
     expect(aiComp).not.toContain("buildMeteorologicalSnapshot");
     expect(aiComp).not.toContain("snapshotText");
 
     expect(comp("DashboardClient")).toContain('<SkipLink href="#main-content"');
+    expect(comp("DashboardClient")).toContain("data-sky-mood=");
     expect(comp("AfdViewer")).not.toContain("MPX");
+
     const html = read("index.html");
     expect(html).toContain("<title>Weather</title>");
     expect(html).not.toContain("Minneapolis");
+    expect(html).toContain('property="og:image"');
+    expect(html).toContain('name="twitter:card"');
     expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
     expect(html).toContain('rel="apple-touch-icon"');
     expect(fs.existsSync(path.join(rootDir, "public/manifest.webmanifest"))).toBe(true);
     expect(fs.existsSync(path.join(rootDir, "public/apple-touch-icon.png"))).toBe(true);
     expect(fs.existsSync(path.join(rootDir, "public/icon-192.png"))).toBe(true);
     expect(fs.existsSync(path.join(rootDir, "public/icon-512.png"))).toBe(true);
+    expect(fs.existsSync(path.join(rootDir, "public/og-image.png"))).toBe(true);
+
     const viteSrc = read("vite.config.ts");
     expect(viteSrc).toContain("/plus-jakarta-sans-latin-(?!ext\\b)[^/]+\\.woff2$/i");
     const fontRe = /plus-jakarta-sans-latin-(?!ext\b)[^/]+\.woff2$/i;

@@ -20,11 +20,15 @@ export class ProviderError extends Error {
   }
 }
 
-export function getNwsUserAgent(): string {
-  return process.env.NWS_USER_AGENT?.trim() || "(mpls-weather-dashboard, personal-use@localhost)";
+export function getNwsUserAgent(runtimeEnv?: { readonly NWS_USER_AGENT?: string }): string {
+  const fromBinding = runtimeEnv?.NWS_USER_AGENT?.trim();
+  if (fromBinding) return fromBinding;
+  const fromProcess = typeof process !== "undefined" ? process.env.NWS_USER_AGENT?.trim() : "";
+  return fromProcess || "(weather.apadgett.com, weather@apadgett.com)";
 }
 
 function isTestEnv(): boolean {
+  if (typeof process === "undefined") return false;
   return process.env.NODE_ENV === "test" || process.env.VITEST === "true";
 }
 

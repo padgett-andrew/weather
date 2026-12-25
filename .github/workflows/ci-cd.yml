@@ -16,7 +16,6 @@ jobs:
     uses: padgett-andrew/workflows/.github/workflows/cf-verify.yml@v2
     with:
       verify-command: npm run verify
-      post-verify-command: docker build --tag weather:ci .
       timeout-minutes: 15
 
   ai-eval:
@@ -57,7 +56,7 @@ jobs:
       require-hsts: true
       require-coop: true
       require-permissions-policy: true
-      axe-paths: "/"
+      axe-paths: "/,/?tab=radar,/?tab=models,/?tab=discussion"
       capture-screenshots: true
 
   deploy:

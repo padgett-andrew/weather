@@ -8,6 +8,7 @@ import type {
   HourlyForecastPoint,
   NwsGridpointDailySnow,
 } from "@/lib/types/weather";
+import { convertTempFromF, useTempUnit } from "@/lib/units-preference";
 import { degToCompass16, formatHourTick } from "@/services/domain/forecast-utils";
 import { findCurrentHourIndex } from "@/services/domain/time-window";
 import { describeWmoCode } from "@/services/domain/wmo-codes";
@@ -123,6 +124,7 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
   const [scope, setScope] = createSignal<ForecastChartScope>("day");
   const [precipMode, setPrecipMode] = createSignal<PrecipPlotMode>("snow");
   const getChartTheme = useChartTheme();
+  const tempUnit = useTempUnit();
 
   createEffect(
     () => `${props.selectedDayIndex}:${props.selectedDay?.date ?? ""}`,
@@ -142,13 +144,14 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
     const slice = hourlySlice();
     if (slice.length === 0) return [];
 
+    const unit = tempUnit.unit();
     const includeDate = scope() !== "day";
     return slice.map((pt) => ({
       tick: formatHourTick(pt.validTime, includeDate),
       condition: describeWmoCode(pt.weatherCode, pt.isDay).shortLabel,
-      tempF: pt.tempF,
-      feelsLikeF: pt.feelsLikeF,
-      dewpointF: pt.dewpointF,
+      tempF: convertTempFromF(pt.tempF, unit),
+      feelsLikeF: convertTempFromF(pt.feelsLikeF, unit),
+      dewpointF: convertTempFromF(pt.dewpointF, unit),
       precipProbPct: pt.precipProbPct,
       precipIn: pt.precipIn,
       snowfallIn: pt.snowfallIn,
@@ -179,13 +182,17 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
     return [{ index: idx, color: getChartTheme().accent, label: "Now" }];
   });
 
+  const freezingRef = () => (tempUnit.unit() === "C" ? 0 : 32);
+
   const showFreezingLine = createMemo(() => {
     if (metric() !== "temp") return false;
     const temps = chartData()
       .map((d) => d.tempF)
       .filter((v): v is number => v !== null);
     if (temps.length === 0) return false;
-    return Math.min(...temps) <= 38 && Math.max(...temps) >= 26;
+    const freeze = freezingRef();
+    const pad = tempUnit.unit() === "C" ? 4 : 6;
+    return Math.min(...temps) <= freeze + pad && Math.max(...temps) >= freeze - pad;
   });
 
   const chartSpec = createMemo(() =>
@@ -257,7 +264,13 @@ export function ForecastGraphs(props: ForecastGraphsProps) {
             verticalMarkers={nowVerticalMarker()}
             referenceLines={
               showFreezingLine()
-                ? [{ value: 32, color: getChartTheme().accent, label: "32°" }]
+                ? [
+                    {
+                      value: freezingRef(),
+                      color: getChartTheme().accent,
+                      label: `${freezingRef()}°`,
+                    },
+                  ]
                 : undefined
             }
           />

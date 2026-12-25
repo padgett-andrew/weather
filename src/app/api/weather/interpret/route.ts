@@ -6,141 +6,45 @@ import {
 } from "@/providers/gemini/client";
 import { ProviderError } from "@/providers/http";
 import {
-  getRequestClientIp,
+  BodyTooLargeError,
+  checkEdgeOrLocalRateLimit,
+  createSlidingWindowLimiter,
+  getClientKey,
+  readBoundedJsonBody,
+} from "@/server/http-guards";
+import {
   getRequestWaitUntil,
-  isTestEnvironment,
   peekJsonRouteCache,
+  type WeatherWorkerEnv,
   withJsonRouteCache,
 } from "@/services/application/server-cache";
 import { assembleServerWeatherSnapshot } from "@/services/application/server-snapshot";
 import { aiInterpretRequestSchema } from "@/services/domain/ai-context";
 
+export { getClientKey };
+
 const BRIEFING_TTL_MS = 900_000;
 const BRIEFING_SWR_MS = 900_000;
 const BRIEFING_CACHE_CONTROL = "public, max-age=300, s-maxage=900, stale-while-revalidate=900";
 const MAX_INTERPRET_BODY_BYTES = 16 * 1024;
+const QA_RETRY_AFTER_SEC = 60;
 
-const QA_WINDOW_MS = 10 * 60_000;
-const QA_MAX_REQUESTS = 15;
-const QA_BUCKET_CAP = 500;
+const qaLocalLimiter = createSlidingWindowLimiter({
+  windowMs: 10 * 60_000,
+  maxRequests: 15,
+  bucketCap: 500,
+});
 
-const qaRateBuckets = new Map<string, number[]>();
-
-class BodyTooLargeError extends Error {
-  constructor() {
-    super("Request body exceeds maximum size");
-  }
-}
-
-function isTrustProxyEnabled(): boolean {
-  const raw = process.env.TRUST_PROXY?.trim().toLowerCase();
-  return raw === "true" || raw === "1";
-}
-
-export function getClientKey(request: Request): string {
-  const cfIp = request.headers.get("cf-connecting-ip")?.trim();
-  if (cfIp) return cfIp;
-
-  if (isTrustProxyEnabled()) {
-    const realIp = request.headers.get("x-real-ip")?.trim();
-    if (realIp) return realIp;
-    const xff = request.headers.get("x-forwarded-for");
-    if (xff) {
-      const hops = xff
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const rightmost = hops[hops.length - 1];
-      if (rightmost) return rightmost;
-    }
-  }
-
-  const socketIp = getRequestClientIp(request)?.trim();
-  if (socketIp) return socketIp;
-
-  return "anonymous";
-}
-
-/**
- * Lightweight sliding-window isolate burst guard for AI interpretation requests
- * (uncached briefings and interactive Q&A), complementing Cloudflare Edge Rate Limiting.
- */
 export function checkQaRateLimit(
   clientKey: string,
   now = Date.now(),
   bypassInTest = true
 ): { allowed: boolean; retryAfterSec: number } {
-  if (bypassInTest && isTestEnvironment()) {
-    return { allowed: true, retryAfterSec: 0 };
-  }
-
-  const cutoff = now - QA_WINDOW_MS;
-  const existing = (qaRateBuckets.get(clientKey) ?? []).filter((ts) => ts > cutoff);
-
-  if (existing.length >= QA_MAX_REQUESTS) {
-    qaRateBuckets.set(clientKey, existing);
-    const oldest = existing[0] ?? now;
-    const retryAfterSec = Math.max(1, Math.ceil((oldest + QA_WINDOW_MS - now) / 1000));
-    return { allowed: false, retryAfterSec };
-  }
-
-  existing.push(now);
-  qaRateBuckets.delete(clientKey);
-  qaRateBuckets.set(clientKey, existing);
-
-  while (qaRateBuckets.size > QA_BUCKET_CAP) {
-    const oldestKey = qaRateBuckets.keys().next().value;
-    if (oldestKey === undefined) break;
-    qaRateBuckets.delete(oldestKey);
-  }
-
-  return { allowed: true, retryAfterSec: 0 };
+  return qaLocalLimiter.check(clientKey, now, bypassInTest);
 }
 
 export function resetQaRateLimits(): void {
-  qaRateBuckets.clear();
-}
-
-async function readBoundedJsonBody(request: Request): Promise<unknown> {
-  const declaredLen = request.headers.get("content-length");
-  if (declaredLen !== null) {
-    const parsedLen = Number(declaredLen);
-    if (Number.isFinite(parsedLen) && parsedLen > MAX_INTERPRET_BODY_BYTES) {
-      throw new BodyTooLargeError();
-    }
-  }
-
-  if (!request.body) {
-    const text = await request.text();
-    if (new TextEncoder().encode(text).byteLength > MAX_INTERPRET_BODY_BYTES) {
-      throw new BodyTooLargeError();
-    }
-    return JSON.parse(text) as unknown;
-  }
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-    totalBytes += value.byteLength;
-    if (totalBytes > MAX_INTERPRET_BODY_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      throw new BodyTooLargeError();
-    }
-    chunks.push(value);
-  }
-
-  const merged = new Uint8Array(totalBytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return JSON.parse(new TextDecoder().decode(merged)) as unknown;
+  qaLocalLimiter.reset();
 }
 
 interface CachedBriefingPayload {
@@ -200,9 +104,10 @@ function errorResponse(err: unknown): Response {
 
 export async function handleBriefingRequest(
   request: Request,
-  target: BriefingRequestTarget
+  target: BriefingRequestTarget,
+  env?: WeatherWorkerEnv
 ): Promise<Response> {
-  if (!isGeminiConfigured()) {
+  if (!isGeminiConfigured(env)) {
     return Response.json(
       { error: "GEMINI_API_KEY is not configured in the server environment." },
       { status: 503, headers: { "Cache-Control": "no-store" } }
@@ -223,7 +128,7 @@ export async function handleBriefingRequest(
       stations,
       waitUntil,
     });
-    const { briefing, model } = await generateForecastBriefing(snapshotText);
+    const { briefing, model } = await generateForecastBriefing(snapshotText, env);
     return {
       payload: {
         mode: "briefing",
@@ -254,7 +159,12 @@ export async function handleBriefingRequest(
     return buildBriefingResponse(cached.value, cached.cacheStatus);
   }
 
-  const rateCheck = checkQaRateLimit(getClientKey(request));
+  const rateCheck = await checkEdgeOrLocalRateLimit({
+    binding: env?.AI_RATE_LIMITER,
+    localLimiter: qaLocalLimiter,
+    key: `ai:${getClientKey(request)}`,
+    retryAfterSec: QA_RETRY_AFTER_SEC,
+  });
   if (!rateCheck.allowed) {
     return rateLimitResponse(rateCheck.retryAfterSec);
   }
@@ -276,10 +186,10 @@ export async function handleBriefingRequest(
   }
 }
 
-export async function POST(request: Request) {
+export async function POST(request: Request, env?: WeatherWorkerEnv) {
   let rawBody: unknown;
   try {
-    rawBody = await readBoundedJsonBody(request);
+    rawBody = await readBoundedJsonBody(request, MAX_INTERPRET_BODY_BYTES);
   } catch (err) {
     if (err instanceof BodyTooLargeError) {
       return Response.json(
@@ -311,17 +221,22 @@ export async function POST(request: Request) {
   }
 
   if (mode === "briefing") {
-    return handleBriefingRequest(request, { lat, lon, office, timezone, stations });
+    return handleBriefingRequest(request, { lat, lon, office, timezone, stations }, env);
   }
 
-  if (!isGeminiConfigured()) {
+  if (!isGeminiConfigured(env)) {
     return Response.json(
       { error: "GEMINI_API_KEY is not configured in the server environment." },
       { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
 
-  const rateCheck = checkQaRateLimit(getClientKey(request));
+  const rateCheck = await checkEdgeOrLocalRateLimit({
+    binding: env?.AI_RATE_LIMITER,
+    localLimiter: qaLocalLimiter,
+    key: `ai:${getClientKey(request)}`,
+    retryAfterSec: QA_RETRY_AFTER_SEC,
+  });
   if (!rateCheck.allowed) {
     return rateLimitResponse(rateCheck.retryAfterSec);
   }
@@ -337,7 +252,7 @@ export async function POST(request: Request) {
       stations,
       waitUntil,
     });
-    const { answer, model } = await answerForecastQuestion(snapshotText, question!, history);
+    const { answer, model } = await answerForecastQuestion(snapshotText, question!, history, env);
     return Response.json(
       { mode: "qa", answer, model, fetchedAt: new Date().toISOString() },
       { headers: { "Cache-Control": "no-store" } }

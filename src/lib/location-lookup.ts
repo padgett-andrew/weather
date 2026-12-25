@@ -1,5 +1,10 @@
 import type { LocationConfig } from "@/lib/config/locations";
-import type { GeocodedLocation } from "@/lib/types/weather";
+import type { GeocodedLocation, LocationPreviewItem } from "@/lib/types/weather";
+
+export interface ShowcaseCityPayload {
+  readonly location: LocationConfig;
+  readonly preview: LocationPreviewItem;
+}
 
 export async function fetchLocationSearch(
   query: string,
@@ -15,7 +20,7 @@ export async function fetchLocationSearch(
     const results = data.results ?? [];
     return {
       results,
-      error: results.length === 0 ? "No matching US cities." : null,
+      error: results.length === 0 ? "No matching cities found." : null,
     };
   } catch {
     if (signal.aborted) return { results: [], error: null, aborted: true };
@@ -28,12 +33,14 @@ export async function fetchResolvedLocation(
   lon: number,
   signal: AbortSignal,
   name?: string,
-  state?: string
+  state?: string,
+  timezone?: string
 ): Promise<{ location: LocationConfig | null; error: string | null; aborted?: boolean }> {
   try {
     const params = new URLSearchParams({ lat: String(lat), lon: String(lon) });
     if (name) params.set("name", name);
     if (state) params.set("state", state);
+    if (timezone) params.set("tz", timezone);
 
     const res = await fetch(`/api/location/resolve?${params.toString()}`, { signal });
     const data = (await res.json()) as {
@@ -47,5 +54,39 @@ export async function fetchResolvedLocation(
   } catch {
     if (signal.aborted) return { location: null, error: null, aborted: true };
     return { location: null, error: "Couldn’t load that location." };
+  }
+}
+
+export async function fetchActiveShowcase(
+  signal: AbortSignal
+): Promise<readonly ShowcaseCityPayload[]> {
+  try {
+    const res = await fetch("/api/location/showcase", { signal });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { cities?: ShowcaseCityPayload[] };
+    return data.cities ?? [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchLocationPreviews(
+  locations: readonly Pick<LocationConfig, "id" | "lat" | "lon">[],
+  signal: AbortSignal
+): Promise<ReadonlyMap<string, LocationPreviewItem>> {
+  if (locations.length === 0) return new Map();
+  try {
+    const coords = locations
+      .slice(0, 12)
+      .map((l) => `${l.id}:${l.lat.toFixed(4)},${l.lon.toFixed(4)}`)
+      .join("|");
+    const res = await fetch(`/api/location/previews?coords=${encodeURIComponent(coords)}`, {
+      signal,
+    });
+    if (!res.ok) return new Map();
+    const data = (await res.json()) as { previews?: LocationPreviewItem[] };
+    return new Map((data.previews ?? []).map((p) => [p.id, p]));
+  } catch {
+    return new Map();
   }
 }
