@@ -311,14 +311,37 @@ export interface SpcDayOutlookSummary {
   readonly expiresAt: string | null;
 }
 
+export interface AirQualitySummary {
+  readonly usAqi: number | null;
+  readonly category: string;
+  readonly tone: SemanticTone;
+  readonly pm25: number | null;
+  readonly ozone: number | null;
+}
+
 export interface GeocodedLocation {
   readonly id: string;
   readonly name: string;
   readonly state: string;
   readonly county: string | null;
+  readonly countryCode?: string;
+  readonly country?: string;
   readonly lat: number;
   readonly lon: number;
   readonly timezone: string;
+}
+
+export interface LocationPreviewItem {
+  readonly id: string;
+  readonly lat: number;
+  readonly lon: number;
+  readonly tempF: number | null;
+  readonly tempMaxF: number | null;
+  readonly tempMinF: number | null;
+  readonly weatherCode: number | null;
+  readonly isDay: boolean;
+  readonly conditionLabel: string;
+  readonly highlight?: string | null;
 }
 
 export interface AiBriefing {

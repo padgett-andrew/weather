@@ -869,9 +869,8 @@ describe("AI interpreter controller abort & cross-city race guards", () => {
     );
   });
 
-  it("enforces 413 body cap, ignores spoofed X-Forwarded-For without TRUST_PROXY, and skips caching degraded briefings", async () => {
+  it("enforces 413 body cap, ignores spoofed X-Forwarded-For, and skips caching degraded briefings", async () => {
     process.env.GEMINI_API_KEY = "test-key";
-    delete process.env.TRUST_PROXY;
 
     const spoofReq = new Request("http://localhost/api/weather/interpret", {
       headers: { "x-forwarded-for": "1.2.3.4, 5.6.7.8" },
@@ -882,10 +881,6 @@ describe("AI interpreter controller abort & cross-city race guards", () => {
       headers: { "cf-connecting-ip": "198.51.100.9", "x-forwarded-for": "1.2.3.4" },
     });
     expect(getClientKey(cfReq)).toBe("198.51.100.9");
-
-    process.env.TRUST_PROXY = "true";
-    expect(getClientKey(spoofReq)).toBe("5.6.7.8");
-    delete process.env.TRUST_PROXY;
 
     const oversizedRes = await POST(
       new Request("http://localhost/api/weather/interpret", {

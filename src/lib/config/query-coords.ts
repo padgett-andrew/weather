@@ -31,7 +31,7 @@ export function parseLocationQuery(url: string): CoordParseResult {
   if (!parsed.success) {
     return {
       ok: false,
-      error: "Invalid coordinates: lat must be 18..72 and lon must be -179..-64.",
+      error: "Invalid coordinates: lat must be -90..90 and lon must be -180..180.",
     };
   }
 

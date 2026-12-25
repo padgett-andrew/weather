@@ -386,21 +386,25 @@ describe("real-DOM SolidJS component smoke tests (jsdom)", () => {
 
   it("shows single saved city with direct unstar and debounced autocomplete in LocationSheet", async () => {
     vi.useFakeTimers();
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json({
-        results: [
-          {
-            id: "1",
-            name: "Portland",
-            state: "Maine",
-            county: "Cumberland",
-            lat: 43.6591,
-            lon: -70.2568,
-            timezone: "America/New_York",
-          },
-        ],
-      })
-    );
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/location/search")) {
+        return Response.json({
+          results: [
+            {
+              id: "1",
+              name: "Portland",
+              state: "Maine",
+              county: "Cumberland",
+              lat: 43.6591,
+              lon: -70.2568,
+              timezone: "America/New_York",
+            },
+          ],
+        });
+      }
+      return Response.json({ cities: [], previews: [] });
+    });
     const onToggleFavorite = vi.fn();
 
     const root = mount(() => (
@@ -417,6 +421,7 @@ describe("real-DOM SolidJS component smoke tests (jsdom)", () => {
 
     // Sheet renders via Portal into document.body, so query document.body
     expect(document.body.textContent).toContain("Saved locations");
+    expect(document.body.textContent).toContain("Active US weather");
     const unstarBtn = document.body.querySelector(
       'button[aria-label*="Remove Minneapolis, MN from saved locations"]'
     ) as HTMLButtonElement | null;
@@ -425,7 +430,7 @@ describe("real-DOM SolidJS component smoke tests (jsdom)", () => {
     expect(onToggleFavorite).toHaveBeenCalledWith(MINNEAPOLIS_LOCATION);
 
     const input = document.body.querySelector(
-      'input[aria-label="Search US cities"]'
+      'input[aria-label="Search cities"]'
     ) as HTMLInputElement | null;
     expect(input).not.toBeNull();
     input!.value = "Portland, ME";

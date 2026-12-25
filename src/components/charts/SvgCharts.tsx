@@ -1,5 +1,13 @@
-import { ChartLiveRegion } from "@apadgett/design/solid";
-import { createEffect, createMemo, Show, untrack } from "solid-js";
+import { computeChartLeftPad, formatChartTick } from "@apadgett/design/charts";
+import {
+  ChartCrosshair,
+  ChartFrame,
+  ChartGrid,
+  ChartPlot,
+  ChartBand as DesignChartBand,
+  ChartSeries as DesignChartSeries,
+} from "@apadgett/design/solid/charts";
+import { createMemo, For, Show } from "solid-js";
 import { type AxisBounds, computeAxisBounds, tickValueAtSlot, Y_TICK_SLOTS } from "./chart-bounds";
 import type {
   ChartBand,
@@ -8,21 +16,10 @@ import type {
   WeatherSvgChartProps,
 } from "./chart-types";
 import {
-  buildChartBandPath,
-  computeChartLeftPad,
-  computeXTickIndices,
-  createChartTouchScrub,
-  createChartWidth,
-  formatChartTick,
-} from "./chart-utils";
-import { SvgAxesLayer } from "./SvgAxesLayer";
-import {
-  ChartCrosshairOverlay,
-  ChartLegendReadout,
-  ChartSeriesLayer,
-  ChartXAxisLabels,
   formatChartLiveAnnouncement,
-} from "./SvgChartLayers";
+  WeatherChartReadout,
+  WeatherChartSvgExtras,
+} from "./WeatherChartReadout";
 
 export type { ChartSeries };
 
@@ -55,50 +52,20 @@ function collectAxisValues(
   return nums;
 }
 
-function computeAxisLabelWidth(
-  axisBounds: AxisBounds,
-  unit: string | undefined,
-  minPx: number
-): number {
+function computeRightPad(axisBounds: AxisBounds, unit: string | undefined): number {
   const labels = Y_TICK_SLOTS.map((slot) =>
     formatChartTick(tickValueAtSlot(axisBounds, slot), axisBounds.min, axisBounds.max, unit)
   );
-  return Math.min(64, computeChartLeftPad(labels, minPx));
+  return Math.min(64, computeChartLeftPad(labels, 40));
 }
 
-function resolveScrubIndex(
-  clientX: number,
-  rect: DOMRect,
-  chartWidth: number,
-  leftPad: number,
-  plotW: number,
-  labelCount: number
-): number | null {
-  if (labelCount === 0 || rect.width <= 0) return null;
-  const relX = ((clientX - rect.left) / rect.width) * chartWidth;
-  const clamped = Math.max(leftPad, Math.min(leftPad + plotW, relX));
-  const idx = labelCount === 1 ? 0 : Math.round(((clamped - leftPad) / plotW) * (labelCount - 1));
-  return Math.max(0, Math.min(labelCount - 1, idx));
-}
-
-function computeChartXTickIndices(
-  labels: readonly string[],
-  plotW: number,
-  isCompact: boolean
-): number[] {
-  const maxChars = labels.reduce((m, s) => Math.max(m, s.length), 3);
-  const spacing = Math.max(isCompact ? 78 : 88, Math.round(maxChars * 7.8 + 18));
-  return computeXTickIndices(labels.length, plotW, spacing);
-}
-
+/**
+ * Composable meteorology chart built on `@apadgett/design/solid/charts`
+ * (`ChartFrame`, `ChartPlot`, `ChartGrid`, `ChartBand`, `ChartSeries`, `ChartCrosshair`)
+ * with Fritsch-Carlson monotone splines, vertical gradient area fades, dual-axis
+ * precipitation bars, reference thresholds, and keyboard/SR scrubbing.
+ */
 export function WeatherSvgChart(props: WeatherSvgChartProps) {
-  const chartBox = createChartWidth(350);
-  const width = () => chartBox.width();
-  const height = () => {
-    const requested = props.height ?? 230;
-    return chartBox.isCompact() ? Math.max(210, Math.min(requested, 235)) : requested;
-  };
-
   const hasRightAxis = createMemo(() => props.series.some((s) => s.yAxis === "right"));
   const bounds = createMemo(() =>
     computeAxisBounds(
@@ -110,138 +77,102 @@ export function WeatherSvgChart(props: WeatherSvgChartProps) {
   const rightBounds = createMemo(() =>
     computeAxisBounds(collectAxisValues(props.series, "right"), props.yRightMin, props.yRightMax)
   );
-  const pad = createMemo(() => ({
-    top: 14,
-    right: hasRightAxis() ? computeAxisLabelWidth(rightBounds(), props.yRightUnit, 40) : 10,
-    bottom: 26,
-    left: computeAxisLabelWidth(bounds(), props.yUnit, 38),
-  }));
-
-  const plotW = () => Math.max(120, width() - pad().left - pad().right);
-  const plotH = () => Math.max(100, height() - pad().top - pad().bottom);
-
-  const xAt = (i: number) =>
-    props.labels.length <= 1
-      ? pad().left + plotW() / 2
-      : pad().left + (i / (props.labels.length - 1)) * plotW();
-  const mapToPlotY = (v: number, b: AxisBounds) =>
-    pad().top + plotH() * (1 - (v - b.min) / (b.max - b.min || 1));
-  const yAt = (v: number) => mapToPlotY(v, bounds());
-  const yAtRight = (v: number) => mapToPlotY(v, rightBounds());
-  const yMapper = (series: ChartSeries) => (series.yAxis === "right" ? yAtRight : yAt);
-
-  const xTickIndices = createMemo(() =>
-    computeChartXTickIndices(props.labels, plotW(), chartBox.isCompact())
+  const yTicks = createMemo(() => Y_TICK_SLOTS.map((slot) => tickValueAtSlot(bounds(), slot)));
+  const rightPad = createMemo(() =>
+    hasRightAxis() ? computeRightPad(rightBounds(), props.yRightUnit) : 12
   );
-
-  const scrub = createChartTouchScrub({
-    container: chartBox.element,
-    width,
-    count: () => props.labels.length,
-    resolveIndex: (clientX, rect) =>
-      resolveScrubIndex(clientX, rect, width(), pad().left, plotW(), props.labels.length),
+  const minXSpacingPx = createMemo(() => {
+    const maxChars = props.labels.reduce((m, s) => Math.max(m, s.length), 3);
+    return Math.max(76, Math.round(maxChars * 7.8 + 18));
   });
 
-  createEffect(
-    () => props.labels.length,
-    (len) => {
-      const idx = untrack(scrub.hoverIdx);
-      if (idx !== null && (len <= 0 || idx >= len)) {
-        scrub.clear();
-      }
-    }
-  );
-
-  const activeIndex = createMemo(() => {
-    const idx = scrub.hoverIdx();
-    return idx !== null && idx >= 0 && idx < props.labels.length ? idx : null;
-  });
-
-  const liveAnnouncement = createMemo(() =>
-    formatChartLiveAnnouncement({
-      labels: props.labels,
-      series: props.series,
-      readoutNotes: props.readoutNotes,
-      yUnit: props.yUnit,
-      yRightUnit: props.yRightUnit,
-      activeIndex: activeIndex(),
-      isCompact: chartBox.isCompact(),
-    })
+  const barSeries = createMemo(() => props.series.filter((s) => s.kind === "bar"));
+  const lineSeries = createMemo(() => props.series.filter((s) => s.kind !== "bar"));
+  const leftCrosshairMarkers = createMemo(() =>
+    lineSeries()
+      .filter((s) => s.yAxis !== "right")
+      .map((s) => ({ values: s.values, color: s.color }))
   );
 
   return (
-    <div ref={chartBox.ref} class="relative w-full select-none">
-      <ChartLiveRegion text={liveAnnouncement()} />
-      <ChartLegendReadout
-        labels={props.labels}
+    <ChartFrame
+      surface="plain"
+      labels={props.labels}
+      yMin={bounds().min}
+      yMax={bounds().max}
+      yTicks={yTicks()}
+      yUnit={props.yUnit}
+      height={props.height ?? 230}
+      defaultWidth={350}
+      topPad={14}
+      bottomPad={28}
+      rightPad={rightPad()}
+      minLeftPad={38}
+      class="gap-2"
+      announcePoint={(idx) =>
+        formatChartLiveAnnouncement({
+          labels: props.labels,
+          series: props.series,
+          readoutNotes: props.readoutNotes,
+          yUnit: props.yUnit,
+          yRightUnit: props.yRightUnit,
+          activeIndex: idx,
+          isCompact: false,
+        })
+      }
+    >
+      <WeatherChartReadout
         series={props.series}
         band={props.band}
         readoutNotes={props.readoutNotes}
         yUnit={props.yUnit}
         yRightUnit={props.yRightUnit}
-        activeIndex={activeIndex()}
-        isCompact={chartBox.isCompact()}
-        pinned={scrub.pinned() && activeIndex() !== null}
-        onClearPin={() => scrub.clear()}
       />
 
-      <svg
-        viewBox={`0 0 ${width()} ${height()}`}
-        class="block h-auto w-full touch-pan-y overflow-visible rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-        aria-label={props.ariaLabel ?? "Weather chart"}
-        {...scrub.svgProps}
+      <ChartPlot
+        ariaLabel={props.ariaLabel ?? "Weather chart"}
+        class="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
       >
-        <SvgAxesLayer
-          width={width()}
-          pad={pad()}
-          bounds={bounds()}
+        <ChartGrid minXSpacingPx={minXSpacingPx()} />
+
+        <WeatherChartSvgExtras
           rightBounds={rightBounds()}
           hasRightAxis={hasRightAxis()}
-          yUnit={props.yUnit}
           yRightUnit={props.yRightUnit}
-          yAt={yAt}
-          bottomY={pad().top + plotH()}
-          labelsCount={props.labels.length}
-          xAt={xAt}
+          barSeries={barSeries()}
           referenceLines={props.referenceLines}
           verticalMarkers={props.verticalMarkers}
         />
 
         <Show when={props.band}>
           {(b) => (
-            <path
-              d={buildChartBandPath(props.labels.length, b().lower, b().upper, xAt, yAt)}
-              fill={b().color}
-              opacity={b().opacity ?? 0.22}
+            <DesignChartBand
+              lower={b().lower}
+              upper={b().upper}
+              color={b().color}
+              opacity={b().opacity ?? 0.16}
+              curve="monotone"
             />
           )}
         </Show>
 
-        <ChartSeriesLayer
-          labelsCount={props.labels.length}
-          series={props.series}
-          plotW={plotW()}
-          baseY={pad().top + plotH()}
-          xAt={xAt}
-          yMapper={yMapper}
-        />
+        <For each={lineSeries()}>
+          {(series) => (
+            <DesignChartSeries
+              values={series.values}
+              color={series.color}
+              strokeWidth={series.strokeWidth ?? 2.2}
+              dashed={series.dashed}
+              area={series.kind === "area"}
+              areaTopOpacity={series.fillOpacity ?? 0.24}
+              curve="monotone"
+              showActiveDot={false}
+            />
+          )}
+        </For>
 
-        <ChartXAxisLabels
-          labels={props.labels}
-          tickIndices={xTickIndices()}
-          height={height()}
-          xAt={xAt}
-        />
-
-        <ChartCrosshairOverlay
-          activeIndex={activeIndex()}
-          series={props.series}
-          topY={pad().top}
-          bottomY={pad().top + plotH()}
-          xAt={xAt}
-          yMapper={yMapper}
-        />
-      </svg>
-    </div>
+        <ChartCrosshair markers={leftCrosshairMarkers()} />
+      </ChartPlot>
+    </ChartFrame>
   );
 }

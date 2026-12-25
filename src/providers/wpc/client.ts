@@ -239,33 +239,47 @@ function errMsg(reason: unknown): string {
   return reason instanceof Error ? reason.message : "unavailable";
 }
 
+function buildPhase2PwpfQueries(activePwpfDay: WpcStormDay | null) {
+  return activePwpfDay !== null
+    ? ([
+        ["snow8", activePwpfDay, PWPF_DAY_LAYERS[activePwpfDay].snow8],
+        ["snow12", activePwpfDay, PWPF_DAY_LAYERS[activePwpfDay].snow12],
+        ["ice025", activePwpfDay, PWPF_DAY_LAYERS[activePwpfDay].ice025],
+      ] as const)
+    : ([
+        ["ice025", 1, PWPF_DAY_LAYERS[1].ice025],
+        ["ice025", 2, PWPF_DAY_LAYERS[2].ice025],
+        ["ice025", 3, PWPF_DAY_LAYERS[3].ice025],
+      ] as const);
+}
+
 export async function fetchWpcWinterMap(
   lat: number,
   lon: number,
   timezone: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  options?: { readonly includeRegionalGrid?: boolean }
 ): Promise<WinterMapApiResponse> {
   const fetchedAt = new Date(nowMs).toISOString();
   const bbox = buildBboxParam(lat, lon);
   const degradedSources: string[] = [];
 
-  // Phase 1: discover active PWPF storm day + WSO Days 1-4 + 5x5 regional snowfall grid
   const pwpfFields = "dn,outlook,start_time,end_time";
-  const [d1s4, d2s4, d3s4, wsoRes, gridRes] = await Promise.allSettled([
+  const [d1s4, d2s4, d3s4, wsoRes] = await Promise.allSettled([
     queryNoaaGeoJson("wpc:pwpf-d1-4", PWPF_BASE, PWPF_DAY_LAYERS[1].snow4, bbox, pwpfFields),
     queryNoaaGeoJson("wpc:pwpf-d2-4", PWPF_BASE, PWPF_DAY_LAYERS[2].snow4, bbox, pwpfFields),
     queryNoaaGeoJson("wpc:pwpf-d3-4", PWPF_BASE, PWPF_DAY_LAYERS[3].snow4, bbox, pwpfFields),
     queryNoaaGeoJson("wpc:wso-d1-4", WSO_BASE, 5, bbox, "outlook,valid_time"),
-    fetchRegionalSnowGrid(lat, lon, timezone),
   ]);
 
   const pwpfBands: WpcProbBandFeature[] = [];
-  let pwpfFailed = false;
-  for (const [day, res] of [
+  const dayResults = [
     [1, d1s4],
     [2, d2s4],
     [3, d3s4],
-  ] as const) {
+  ] as const;
+  let pwpfFailed = false;
+  for (const [day, res] of dayResults) {
     if (res.status === "fulfilled") pwpfBands.push(...toPwpfBands(res.value, "snow4", day));
     else pwpfFailed = true;
   }
@@ -276,41 +290,27 @@ export async function fetchWpcWinterMap(
     degradedSources.push(`WPC Winter Storm Outlook (${errMsg(wsoRes.reason)})`);
   }
 
-  let regionalGrid: readonly RegionalSnowPoint[] = [];
-  let gridPeakDay: WpcStormDay | null = null;
-  if (gridRes.status === "fulfilled") {
-    regionalGrid = gridRes.value.points;
-    gridPeakDay = gridRes.value.peakSnowDay;
-  } else {
-    degradedSources.push(`Regional Snowfall Grid (${errMsg(gridRes.reason)})`);
-  }
-
   let activePwpfDay = pickActivePwpfDay(pwpfBands, lat, lon);
-  const activeChartDay: WpcStormDay =
-    activePwpfDay ?? (wsoBands.length > 0 ? 3 : (gridPeakDay ?? 1));
+  const shouldFetchGrid =
+    options?.includeRegionalGrid ?? (pwpfBands.length > 0 || wsoBands.length > 0);
+  const activeChartDay: WpcStormDay = activePwpfDay ?? (wsoBands.length > 0 ? 3 : 1);
+  const pwpfExtraQueries = buildPhase2PwpfQueries(activePwpfDay);
 
-  // Phase 2: higher PWPF thresholds / ice + National Forecast Chart for active storm day
-  const pwpfExtraQueries =
-    activePwpfDay !== null
-      ? ([
-          ["snow8", activePwpfDay, PWPF_DAY_LAYERS[activePwpfDay].snow8],
-          ["snow12", activePwpfDay, PWPF_DAY_LAYERS[activePwpfDay].snow12],
-          ["ice025", activePwpfDay, PWPF_DAY_LAYERS[activePwpfDay].ice025],
-        ] as const)
-      : ([
-          ["ice025", 1, PWPF_DAY_LAYERS[1].ice025],
-          ["ice025", 2, PWPF_DAY_LAYERS[2].ice025],
-          ["ice025", 3, PWPF_DAY_LAYERS[3].ice025],
-        ] as const);
-
-  const [extraPwpfRes, chartRes] = await Promise.allSettled([
+  const [extraPwpfRes, chartRes, gridRes] = await Promise.allSettled([
     Promise.allSettled(
       pwpfExtraQueries.map(([th, day, lid]) =>
         queryNoaaGeoJson(`wpc:pwpf-d${day}-${th}`, PWPF_BASE, lid, bbox, pwpfFields)
       )
     ),
     fetchWpcForecastChart(bbox, activeChartDay),
+    shouldFetchGrid ? fetchRegionalSnowGrid(lat, lon, timezone) : Promise.resolve(null),
   ]);
+
+  const regionalGrid: readonly RegionalSnowPoint[] =
+    gridRes.status === "fulfilled" && gridRes.value ? gridRes.value.points : [];
+  if (gridRes.status === "rejected") {
+    degradedSources.push(`Regional Snowfall Grid (${errMsg(gridRes.reason)})`);
+  }
 
   let extraPwpfFailed = extraPwpfRes.status === "rejected";
   if (extraPwpfRes.status === "fulfilled") {
@@ -319,7 +319,7 @@ export async function fetchWpcWinterMap(
       if (res.status === "fulfilled") pwpfBands.push(...toPwpfBands(res.value, spec[0], spec[1]));
       else extraPwpfFailed = true;
     });
-    if (activePwpfDay === null) activePwpfDay = pickActivePwpfDay(pwpfBands, lat, lon);
+    activePwpfDay ??= pickActivePwpfDay(pwpfBands, lat, lon);
   }
   if (extraPwpfFailed && !pwpfFailed) {
     degradedSources.push("WPC Snowfall Probabilities (partial)");

@@ -2,7 +2,7 @@ const { createDepcruiseConfig } = require("@apadgett/standards/depcruise");
 
 module.exports = createDepcruiseConfig({
   unresolvableAllowlist: ["^vite/client$"],
-  orphanExclusions: ["^src/server/(?:worker|node)\\.ts$"],
+  orphanExclusions: ["^src/server/worker\\.ts$"],
   layers: [
     {
       name: "lib-types-is-leaf",

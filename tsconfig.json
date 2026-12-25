@@ -8,5 +8,5 @@
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],
-  "exclude": ["node_modules", "dist", ".wrangler", "src/server/node.ts"]
+  "exclude": ["node_modules", "dist", ".wrangler"]
 }

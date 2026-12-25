@@ -247,23 +247,29 @@ describe("v1.7 primitives, WCAG fixes, chart/radar/sheet polish & client telemet
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
   });
 
-  it("resets LocationSheet query and results on close without firing a redundant fetch on reopen", async () => {
+  it("resets LocationSheet query and results on close without firing a redundant search fetch on reopen", async () => {
     vi.useFakeTimers();
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json({
-        results: [
-          {
-            id: "1",
-            name: "Portland",
-            state: "Maine",
-            county: "Cumberland",
-            lat: 43.6591,
-            lon: -70.2568,
-            timezone: "America/New_York",
-          },
-        ],
-      })
-    );
+    const searchUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/location/search")) {
+        searchUrls.push(url);
+        return Response.json({
+          results: [
+            {
+              id: "1",
+              name: "Portland",
+              state: "Maine",
+              county: "Cumberland",
+              lat: 43.6591,
+              lon: -70.2568,
+              timezone: "America/New_York",
+            },
+          ],
+        });
+      }
+      return Response.json({ cities: [], previews: [] });
+    });
     const [open, setOpen] = createSignal(true);
 
     mount(() => (
@@ -279,13 +285,13 @@ describe("v1.7 primitives, WCAG fixes, chart/radar/sheet polish & client telemet
     await flush();
 
     const input = document.body.querySelector(
-      'input[aria-label="Search US cities"]'
+      'input[aria-label="Search cities"]'
     ) as HTMLInputElement;
     input.value = "Portland, ME";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     await vi.advanceTimersByTimeAsync(300);
     await flush();
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(searchUrls).toHaveLength(1);
     expect(document.body.textContent).toContain("Portland, Maine");
 
     // Close and reopen sheet
@@ -296,11 +302,11 @@ describe("v1.7 primitives, WCAG fixes, chart/radar/sheet polish & client telemet
     await flush();
 
     const reopenedInput = document.body.querySelector(
-      'input[aria-label="Search US cities"]'
+      'input[aria-label="Search cities"]'
     ) as HTMLInputElement;
     expect(reopenedInput.value).toBe("");
     expect(document.body.textContent).not.toContain("Portland, Maine");
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(searchUrls).toHaveLength(1);
   });
 
   it("waits for /api/location/resolve on shared URL coords before firing weather fetches and renders SkipLink", async () => {

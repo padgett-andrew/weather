@@ -173,10 +173,16 @@ describe("HTTP security headers, caching policy, and end-to-end API safety", () 
     expect(httpCsp).toContain("script-src 'self'");
     expect(httpCsp).not.toContain("upgrade-insecure-requests");
 
-    const radarSrc = fs.readFileSync(
-      path.resolve(import.meta.dirname, "../..", "src/components/RadarMapInner.tsx"),
-      "utf8"
-    );
+    const radarSrc = [
+      fs.readFileSync(
+        path.resolve(import.meta.dirname, "../..", "src/components/RadarMapInner.tsx"),
+        "utf8"
+      ),
+      fs.readFileSync(
+        path.resolve(import.meta.dirname, "../..", "src/components/radar-map-overlays.ts"),
+        "utf8"
+      ),
+    ].join("\n");
     expect(radarSrc).toContain("span.textContent = text");
     const tooltipArgs = [...radarSrc.matchAll(/\.bindTooltip\(\s*(\S+)/g)].map((m) => m[1]);
     expect(tooltipArgs.length).toBeGreaterThanOrEqual(5);

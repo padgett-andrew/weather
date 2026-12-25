@@ -65,7 +65,6 @@ export async function GET(request: Request) {
 
   const { value: payload, cacheStatus } = await loadCachedObservations(
     { lat, lon, stations },
-    Boolean(rawStations),
     getRequestWaitUntil(request),
     includeAlerts
   );

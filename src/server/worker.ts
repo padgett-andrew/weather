@@ -1,25 +1,12 @@
+import type { WeatherWorkerEnv } from "@/services/application/request-context";
 import { attachRequestWaitUntil } from "@/services/application/server-cache";
 import { applySecurityHeaders, createWeatherApiApp, isHttpsRequest } from "./app";
-
-interface WorkerEnv {
-  ASSETS?: {
-    fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
-  };
-  [key: string]: unknown;
-}
 
 const app = createWeatherApiApp();
 
 export default {
-  async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: WeatherWorkerEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-
-    // Bridge Cloudflare Worker string secrets/vars onto process.env for shared providers
-    for (const [key, value] of Object.entries(env ?? {})) {
-      if (typeof value === "string" && !(key in process.env)) {
-        process.env[key] = value;
-      }
-    }
 
     if (ctx && typeof ctx.waitUntil === "function") {
       attachRequestWaitUntil(request, (promise) => ctx.waitUntil(promise));

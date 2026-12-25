@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { isSameOriginTileRequest } from "@/server/http-guards";
+import type { WeatherWorkerEnv } from "@/services/application/request-context";
 import { getRequestWaitUntil, tileCache } from "@/services/application/server-cache";
 
 const SUBDOMAINS = ["a", "b", "c", "d"] as const;
@@ -12,11 +14,22 @@ const tileParamsSchema = z.object({
 });
 
 const retinaSchema = z.enum(["", "@2x"]);
-const styleSchema = z.enum(["dark", "light"]);
+const styleSchema = z.enum([
+  "dark",
+  "light",
+  "dark_nolabels",
+  "dark_only_labels",
+  "light_nolabels",
+  "light_only_labels",
+]);
 
 const CARTO_STYLES: Record<z.infer<typeof styleSchema>, string> = {
   dark: "dark_all",
   light: "light_all",
+  dark_nolabels: "dark_nolabels",
+  dark_only_labels: "dark_only_labels",
+  light_nolabels: "light_nolabels",
+  light_only_labels: "light_only_labels",
 };
 
 class UpstreamTileStatusError extends Error {
@@ -72,8 +85,16 @@ async function readBoundedTileBytes(res: Response): Promise<Uint8Array> {
 
 export async function GET(
   request: Request,
-  context: { params: Promise<{ z: string; x: string; y: string }> }
+  context: { params: Promise<{ z: string; x: string; y: string }> },
+  env?: WeatherWorkerEnv
 ) {
+  if (!isSameOriginTileRequest(request)) {
+    return Response.json(
+      { error: "Cross-origin basemap tile access is not permitted" },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const rawParams = await context.params;
   const parsed = tileParamsSchema.safeParse(rawParams);
   if (!parsed.success) {
@@ -116,7 +137,9 @@ export async function GET(
     `https://${subdomain}.basemaps.cartocdn.com/${cartoStyle}/${zoom}/${x}/${y}${retinaParsed.data}.png`
   );
 
-  const apiKey = process.env.CARTO_API_KEY?.trim();
+  const apiKey =
+    env?.CARTO_API_KEY?.trim() ||
+    (typeof process !== "undefined" ? process.env.CARTO_API_KEY?.trim() : "");
   const hasKey = Boolean(apiKey);
   if (apiKey) {
     upstreamUrl.searchParams.set("key", apiKey);

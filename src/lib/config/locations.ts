@@ -20,6 +20,7 @@ export interface LocationConfig {
   readonly nwsGridY: number;
   readonly nexradSite: string;
   readonly stations: readonly MetroStation[];
+  readonly isUs?: boolean;
 }
 
 export const MINNEAPOLIS_LOCATION: LocationConfig = {
@@ -33,6 +34,7 @@ export const MINNEAPOLIS_LOCATION: LocationConfig = {
   nwsGridX: 107,
   nwsGridY: 71,
   nexradSite: "KMPX",
+  isUs: true,
   stations: [
     {
       id: "KMSP",
@@ -74,9 +76,21 @@ export function isNearMinneapolis(lat: number, lon: number): boolean {
   );
 }
 
+/** Checks whether coordinates fall within NWS coverage (CONUS, AK, HI, PR/VI, Guam/CNMI, American Samoa). */
+export function isUsNwsBounds(lat: number, lon: number): boolean {
+  const conusAkHiPr = lat >= 17.5 && lat <= 72 && lon >= -179.9 && lon <= -64;
+  const guamCnmi = lat >= 12.5 && lat <= 21.5 && lon >= 144 && lon <= 146.5;
+  const americanSamoa = lat >= -15 && lat <= -11 && lon >= -172 && lon <= -168;
+  return conusAkHiPr || guamCnmi || americanSamoa;
+}
+
+export function isUsLocation(loc: Pick<LocationConfig, "isUs" | "nwsOffice">): boolean {
+  return loc.isUs !== false && loc.nwsOffice.length > 0;
+}
+
 export const coordinatesSchema = z.object({
-  lat: z.coerce.number().finite().min(18).max(72),
-  lon: z.coerce.number().finite().min(-179).max(-64),
+  lat: z.coerce.number().finite().min(-90).max(90),
+  lon: z.coerce.number().finite().min(-180).max(180),
 });
 
 /** Strict 4-character ICAO/NWS station ID (e.g., KMSP, KORD, PANC). */
@@ -236,20 +250,21 @@ const metroStationSchema: z.ZodType<MetroStation> = z.object({
   id: icaoStationSchema,
   name: z.string().min(1).max(120),
   role: z.enum(["primary", "reliever"]),
-  lat: z.number().finite().min(18).max(72),
-  lon: z.number().finite().min(-179).max(-64),
+  lat: z.number().finite().min(-90).max(90),
+  lon: z.number().finite().min(-180).max(180),
 });
 
 export const locationConfigSchema: z.ZodType<LocationConfig> = z.object({
   id: z.string().min(1).max(120),
   name: z.string().min(1).max(120),
   state: z.string().min(1).max(60),
-  lat: z.number().finite().min(18).max(72),
-  lon: z.number().finite().min(-179).max(-64),
+  lat: z.number().finite().min(-90).max(90),
+  lon: z.number().finite().min(-180).max(180),
   timezone: timezoneSchema,
-  nwsOffice: nwsOfficeAllowlistSchema,
+  nwsOffice: z.union([nwsOfficeAllowlistSchema, z.literal("")]),
   nwsGridX: z.number().int().min(0),
   nwsGridY: z.number().int().min(0),
-  nexradSite: z.string().min(3).max(8),
+  nexradSite: z.string().max(8),
   stations: z.array(metroStationSchema).max(4),
+  isUs: z.boolean().optional(),
 });

@@ -4,8 +4,8 @@
   "description": "Calm, honest forecasts paired with full ensemble spread, NWS forecast discussions, winter thermal profiles, and NEXRAD radar.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0d1016",
-  "theme_color": "#0d1016",
+  "background_color": "#100f0e",
+  "theme_color": "#100f0e",
   "icons": [
     {
       "src": "/icon-192.png",

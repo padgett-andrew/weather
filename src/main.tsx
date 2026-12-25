@@ -2,6 +2,7 @@ import { ThemeProvider } from "@apadgett/design/solid";
 import { render } from "@solidjs/web";
 import { DashboardClient } from "@/components/DashboardClient";
 import { initClientTelemetry } from "@/lib/telemetry";
+import { TempUnitProvider } from "@/lib/units-preference";
 import "@/app/globals.css";
 
 initClientTelemetry();
@@ -18,7 +19,9 @@ render(
       defaultPreference="dark"
       fallbackTheme="dark"
     >
-      <DashboardClient />
+      <TempUnitProvider>
+        <DashboardClient />
+      </TempUnitProvider>
     </ThemeProvider>
   ),
   root

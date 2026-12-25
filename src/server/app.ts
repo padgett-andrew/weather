@@ -1,7 +1,9 @@
 import { Hono } from "hono";
 import { GET as getHealth } from "@/app/api/health/route";
+import { GET as getLocationPreviews } from "@/app/api/location/previews/route";
 import { GET as getLocationResolve } from "@/app/api/location/resolve/route";
 import { GET as getLocationSearch } from "@/app/api/location/search/route";
+import { GET as getLocationShowcase } from "@/app/api/location/showcase/route";
 import { POST as postTelemetry } from "@/app/api/telemetry/route";
 import { GET as getBasemapTile } from "@/app/api/tiles/basemap/[z]/[x]/[y]/route";
 import { GET as getAfd } from "@/app/api/weather/afd/route";
@@ -15,6 +17,7 @@ import { POST as postInterpret } from "@/app/api/weather/interpret/route";
 import { GET as getModels } from "@/app/api/weather/models/route";
 import { GET as getObservations } from "@/app/api/weather/observations/route";
 import { GET as getWinterMap } from "@/app/api/weather/winter-map/route";
+import type { WeatherWorkerEnv } from "@/services/application/request-context";
 import { attachRequestWaitUntil, getRequestWaitUntil } from "@/services/application/server-cache";
 
 const HTML_CSP_BASE_DIRECTIVES: readonly string[] = [
@@ -70,7 +73,7 @@ export function applySecurityHeaders(headers: Headers, isHtml: boolean, isHttps 
 }
 
 export function createWeatherApiApp() {
-  const app = new Hono();
+  const app = new Hono<{ Bindings: WeatherWorkerEnv }>();
 
   // Baseline security headers, CSP on HTML, & Workers waitUntil propagation
   app.use("*", async (c, next) => {
@@ -81,7 +84,7 @@ export function createWeatherApiApp() {
           attachRequestWaitUntil(c.req.raw, (promise) => execCtx.waitUntil(promise));
         }
       } catch {
-        // Node/test runtimes have no ExecutionContext
+        // Test runtimes have no ExecutionContext
       }
     }
     await next();
@@ -92,26 +95,32 @@ export function createWeatherApiApp() {
   });
 
   app.get("/api/health", () => getHealth());
-  app.post("/api/telemetry", (c) => postTelemetry(c.req.raw));
+  app.post("/api/telemetry", (c) => postTelemetry(c.req.raw, c.env));
   app.get("/api/location/resolve", (c) => getLocationResolve(c.req.raw));
   app.get("/api/location/search", (c) => getLocationSearch(c.req.raw));
+  app.get("/api/location/showcase", (c) => getLocationShowcase(c.req.raw));
+  app.get("/api/location/previews", (c) => getLocationPreviews(c.req.raw));
   app.get("/api/tiles/basemap/:z/:x/:y", (c) =>
-    getBasemapTile(c.req.raw, {
-      params: Promise.resolve({
-        z: c.req.param("z"),
-        x: c.req.param("x"),
-        y: c.req.param("y"),
-      }),
-    })
+    getBasemapTile(
+      c.req.raw,
+      {
+        params: Promise.resolve({
+          z: c.req.param("z"),
+          x: c.req.param("x"),
+          y: c.req.param("y"),
+        }),
+      },
+      c.env
+    )
   );
   app.get("/api/weather/afd", (c) => getAfd(c.req.raw));
   app.get("/api/weather/alerts", (c) => getAlerts(c.req.raw));
-  app.get("/api/weather/briefing", (c) => getBriefing(c.req.raw));
+  app.get("/api/weather/briefing", (c) => getBriefing(c.req.raw, c.env));
   app.get("/api/weather/climate", (c) => getClimate(c.req.raw));
   app.get("/api/weather/convective", (c) => getConvective(c.req.raw));
   app.get("/api/weather/ensemble", (c) => getEnsemble(c.req.raw));
   app.get("/api/weather/forecast", (c) => getForecast(c.req.raw));
-  app.post("/api/weather/interpret", (c) => postInterpret(c.req.raw));
+  app.post("/api/weather/interpret", (c) => postInterpret(c.req.raw, c.env));
   app.get("/api/weather/models", (c) => getModels(c.req.raw));
   app.get("/api/weather/observations", (c) => getObservations(c.req.raw));
   app.get("/api/weather/winter-map", (c) => getWinterMap(c.req.raw));

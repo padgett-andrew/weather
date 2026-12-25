@@ -1,55 +1,123 @@
 @import "tailwindcss";
-@import "@apadgett/design/fonts.css";
-@import "@apadgett/design/tailwind.css";
-@import "@apadgett/design/base.css";
-@import "@apadgett/design/primitives.css";
+@import "@apadgett/design/all.css";
 
-/* Weather tab-aware atmospheric glow overrides (derived from Sanctuary mineral tokens) */
-[data-active-tab="radar"] {
-  --pd-glow-primary: color-mix(in srgb, var(--pd-color-teal) 14%, transparent);
-  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-sage) 8%, transparent);
+/* Weather & solar-phase atmospheric horizon washes (strictly derived from Sanctuary v2.0 mineral tokens) */
+[data-sky-mood="clear-day"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-cerulean-solid) 24%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-amber-solid) 11%, transparent);
 }
 
-[data-active-tab="models"] {
-  --pd-glow-primary: color-mix(in srgb, var(--pd-color-violet) 13%, transparent);
-  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean) 9%, transparent);
+[data-sky-mood="golden-hour"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-amber-solid) 24%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-terracotta-solid) 16%, transparent);
 }
 
-[data-active-tab="discussion"] {
-  --pd-glow-primary: color-mix(in srgb, var(--pd-color-amber) 12%, transparent);
-  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean) 8%, transparent);
+[data-sky-mood="clear-night"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-indigo-solid) 22%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean-solid) 12%, transparent);
 }
 
-html.light [data-active-tab="radar"] {
-  --pd-glow-primary: color-mix(in srgb, var(--pd-color-teal) 8%, transparent);
-  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-sage) 5%, transparent);
+[data-sky-mood="partly-cloudy"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-cerulean-solid) 18%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-amber-solid) 10%, transparent);
 }
 
-html.light [data-active-tab="models"] {
-  --pd-glow-primary: color-mix(in srgb, var(--pd-color-violet) 7%, transparent);
-  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean) 5%, transparent);
+[data-sky-mood="overcast"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-muted) 16%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean-solid) 8%, transparent);
 }
 
-html.light [data-active-tab="discussion"] {
-  --pd-glow-primary: color-mix(in srgb, var(--pd-color-amber) 7%, transparent);
-  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean) 5%, transparent);
+[data-sky-mood="rain"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-teal-solid) 22%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean-solid) 16%, transparent);
 }
 
-/* Leaflet map polish inside Sanctuary surfaces (scoped specificity beats leaflet.css without !important) */
+[data-sky-mood="snow"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-cerulean-bright) 20%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-teal-bright) 14%, transparent);
+}
+
+[data-sky-mood="storm"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-violet-solid) 22%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-rose-solid) 16%, transparent);
+}
+
+html.light [data-sky-mood="clear-day"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-cerulean-solid) 14%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-amber-solid) 8%, transparent);
+}
+
+html.light [data-sky-mood="golden-hour"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-amber-solid) 16%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-terracotta-solid) 10%, transparent);
+}
+
+html.light [data-sky-mood="clear-night"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-indigo-solid) 12%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean-solid) 7%, transparent);
+}
+
+html.light [data-sky-mood="partly-cloudy"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-cerulean-solid) 11%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-amber-solid) 7%, transparent);
+}
+
+html.light [data-sky-mood="overcast"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-muted) 11%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean-solid) 5%, transparent);
+}
+
+html.light [data-sky-mood="rain"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-teal-solid) 13%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-cerulean-solid) 9%, transparent);
+}
+
+html.light [data-sky-mood="snow"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-cerulean-solid) 12%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-teal-solid) 9%, transparent);
+}
+
+html.light [data-sky-mood="storm"] {
+  --pd-glow-primary: color-mix(in srgb, var(--pd-color-violet-solid) 14%, transparent);
+  --pd-glow-secondary: color-mix(in srgb, var(--pd-color-rose-solid) 10%, transparent);
+}
+
+.sky-horizon {
+  pointer-events: none;
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 460px;
+  z-index: 0;
+  background:
+    radial-gradient(64% 78% at 18% -10%, var(--pd-glow-primary) 0%, transparent 72%),
+    radial-gradient(52% 68% at 84% 4%, var(--pd-glow-secondary) 0%, transparent 70%);
+  transition: background 450ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sky-horizon {
+    transition: none;
+  }
+}
+
+/* Leaflet map polish inside Sanctuary v2.0 surfaces */
 .leaflet-container.leaflet-container {
   font-family: var(--font-sans);
-  background: var(--color-surface-calm);
+  background: var(--color-surface-sunken);
 }
 
 .leaflet-container .leaflet-control.leaflet-bar {
   border: 1px solid var(--color-border);
-  box-shadow: var(--pd-shadow-card-sm);
+  border-radius: 9999px;
+  overflow: hidden;
+  box-shadow: var(--pd-shadow-raised);
+  backdrop-filter: blur(10px);
 }
 
 .leaflet-container .leaflet-control.leaflet-control-attribution {
-  background: color-mix(in srgb, var(--color-surface-elevated) 82%, transparent);
+  background: color-mix(in srgb, var(--color-surface-glass) 84%, transparent);
   color: var(--color-muted);
-  backdrop-filter: blur(6px);
+  backdrop-filter: blur(8px);
 }
 
 .leaflet-container .leaflet-control.leaflet-control-attribution a {
@@ -57,7 +125,7 @@ html.light [data-active-tab="discussion"] {
 }
 
 .leaflet-container .leaflet-control.leaflet-bar a {
-  background: var(--color-surface-elevated);
+  background: color-mix(in srgb, var(--color-surface-elevated) 90%, transparent);
   color: var(--color-text);
   border-bottom-color: var(--color-border);
 }
@@ -77,12 +145,13 @@ html.light [data-active-tab="discussion"] {
 }
 
 .leaflet-container .leaflet-tooltip {
-  background: var(--color-surface-elevated);
+  background: var(--color-surface-raised);
   color: var(--color-text);
   border: 1px solid var(--color-border);
-  box-shadow: var(--pd-shadow-card);
+  border-radius: var(--radius-control);
+  box-shadow: var(--pd-shadow-raised);
 }
 
 .leaflet-container .leaflet-tooltip-top::before {
-  border-top-color: var(--color-surface-elevated);
+  border-top-color: var(--color-surface-raised);
 }

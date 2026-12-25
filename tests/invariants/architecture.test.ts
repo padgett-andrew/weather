@@ -95,7 +95,7 @@ describe("architecture & runtime invariants", () => {
     expect(upwardImports).toEqual([]);
   });
 
-  it("disables scrollWheelZoom by default in RadarMapInner and aligns README with Node 24 & weather.apadgett.com", () => {
+  it("disables scrollWheelZoom by default in RadarMapInner and aligns README with Cloudflare Workers, Node 24 & weather.apadgett.com", () => {
     const radarInner = fs.readFileSync(
       path.join(srcDir, "components", "RadarMapInner.tsx"),
       "utf8"
@@ -104,9 +104,11 @@ describe("architecture & runtime invariants", () => {
 
     const readme = fs.readFileSync(path.join(rootDir, "README.md"), "utf8");
     expect(readme).toContain("weather.apadgett.com");
-    expect(readme).toContain("node:24-alpine");
+    expect(readme).toContain("Cloudflare Workers");
+    expect(readme).toContain("Node 24");
     expect(readme).not.toContain("MSP Meteo");
     expect(readme).not.toContain("node:22-alpine");
+    expect(readme).not.toContain("node:24-alpine");
   });
 
   it("wires bundled skills from @apadgett/design and @apadgett/standards in .agents/skills.json", () => {

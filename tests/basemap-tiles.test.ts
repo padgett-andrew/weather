@@ -34,17 +34,45 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
     expect(badStyle.status).toBe(400);
   });
 
-  it("supports style=light routing to CARTO light_all independently of dark_all", async () => {
+  it("blocks cross-origin hotlink requests with 403 no-store", async () => {
+    const crossReferer = await GET(
+      new Request("https://weather.apadgett.com/api/tiles/basemap/8/61/91", {
+        headers: { referer: "https://evil.example/page" },
+      }),
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+    );
+    expect(crossReferer.status).toBe(403);
+    expect(crossReferer.headers.get("Cache-Control")).toBe("no-store");
+
+    const crossOrigin = await GET(
+      new Request("https://weather.apadgett.com/api/tiles/basemap/8/61/91", {
+        headers: { origin: "https://evil.example" },
+      }),
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+    );
+    expect(crossOrigin.status).toBe(403);
+
+    const crossFetchSite = await GET(
+      new Request("https://weather.apadgett.com/api/tiles/basemap/8/61/91", {
+        headers: { "sec-fetch-site": "cross-site" },
+      }),
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+    );
+    expect(crossFetchSite.status).toBe(403);
+  });
+
+  it("supports light, dark_nolabels, and dark_only_labels CARTO styles independently", async () => {
     process.env.CARTO_API_KEY = "test-secret-key";
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(new Uint8Array([137, 80, 78, 71]), {
-        status: 200,
-        headers: { "Content-Type": "image/png" },
-      })
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(new Uint8Array([137, 80, 78, 71]), {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        })
     );
 
     const res = await GET(
-      new Request("http://localhost/api/tiles/basemap/8/61/91?r=@2x&style=light&v=2", {
+      new Request("https://weather.apadgett.com/api/tiles/basemap/8/61/91?r=@2x&style=light&v=2", {
         headers: { referer: "https://weather.apadgett.com/" },
       }),
       { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
@@ -53,14 +81,37 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/png");
     expect(res.headers.get("Cache-Control")).toContain("s-maxage=604800");
+    expect(String(fetchSpy.mock.calls[0]?.[0])).toContain(
+      "basemaps.cartocdn.com/light_all/8/61/91@2x.png"
+    );
 
-    const calledUrl = String(fetchSpy.mock.calls[0]?.[0]);
-    expect(calledUrl).toContain("basemaps.cartocdn.com/light_all/8/61/91@2x.png");
-    expect(calledUrl).toContain("key=test-secret-key");
+    const nolabelsRes = await GET(
+      new Request(
+        "https://weather.apadgett.com/api/tiles/basemap/8/61/91?style=dark_nolabels&v=3",
+        { headers: { referer: "https://weather.apadgett.com/" } }
+      ),
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+    );
+    expect(nolabelsRes.status).toBe(200);
+    expect(String(fetchSpy.mock.calls[1]?.[0])).toContain(
+      "basemaps.cartocdn.com/dark_nolabels/8/61/91.png"
+    );
+
+    const labelsRes = await GET(
+      new Request(
+        "https://weather.apadgett.com/api/tiles/basemap/8/61/91?style=dark_only_labels&v=3",
+        { headers: { referer: "https://weather.apadgett.com/" } }
+      ),
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+    );
+    expect(labelsRes.status).toBe(200);
+    expect(String(fetchSpy.mock.calls[2]?.[0])).toContain(
+      "basemaps.cartocdn.com/dark_only_labels/8/61/91.png"
+    );
   });
 
-  it("attaches CARTO_API_KEY server-side and returns cached PNG", async () => {
-    process.env.CARTO_API_KEY = "test-secret-key";
+  it("attaches CARTO_API_KEY server-side via c.env and returns cached PNG", async () => {
+    delete process.env.CARTO_API_KEY;
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(new Uint8Array([137, 80, 78, 71]), {
         status: 200,
@@ -69,10 +120,11 @@ describe("/api/tiles/basemap/[z]/[x]/[y] route", () => {
     );
 
     const res = await GET(
-      new Request("http://localhost/api/tiles/basemap/8/61/91?r=@2x&v=2", {
+      new Request("https://weather.apadgett.com/api/tiles/basemap/8/61/91?r=@2x&v=2", {
         headers: { referer: "https://weather.apadgett.com/" },
       }),
-      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) }
+      { params: Promise.resolve({ z: "8", x: "61", y: "91" }) },
+      { CARTO_API_KEY: "test-secret-key" }
     );
 
     expect(res.status).toBe(200);

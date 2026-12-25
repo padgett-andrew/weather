@@ -1,4 +1,4 @@
-import type { LocationConfig } from "@/lib/config/locations";
+import { isUsLocation, type LocationConfig } from "@/lib/config/locations";
 import {
   type CachedDashboardSnapshot,
   type DashboardSnapshotPatch,
@@ -61,7 +61,6 @@ export interface DashboardLoadOptions {
 }
 
 type EndpointKey = DashboardEndpointKey;
-
 type DashboardEndpointUrls = Record<EndpointKey, string>;
 type ErrorMap = Map<EndpointKey, { errLabel: string; area: string }>;
 
@@ -122,21 +121,22 @@ interface EndpointSpec {
   readonly key: EndpointKey;
   readonly errLabel: string;
   readonly area: string;
+  readonly usOnly?: boolean;
 }
 
 const IMMEDIATE_SPECS: readonly EndpointSpec[] = [
-  { key: "alerts", errLabel: "Alerts API failed", area: "Alerts" },
-  { key: "observations", errLabel: "Observations API failed", area: "Observations" },
+  { key: "alerts", errLabel: "Alerts API failed", area: "Alerts", usOnly: true },
+  { key: "observations", errLabel: "Observations API failed", area: "Observations", usOnly: true },
   { key: "forecast", errLabel: "10-Day Forecast API failed", area: "Forecast" },
   { key: "ensemble", errLabel: "Ensemble API failed", area: "Models" },
   { key: "models", errLabel: "Models API failed", area: "Models" },
 ];
 
 const DEFERRED_SPECS: readonly EndpointSpec[] = [
-  { key: "convective", errLabel: "Convective API failed", area: "Radar" },
-  { key: "winterMap", errLabel: "Winter map API failed", area: "Storm map" },
-  { key: "afd", errLabel: "AFD API failed", area: "Discussion" },
-  { key: "climate", errLabel: "Climate API failed", area: "Almanac" },
+  { key: "convective", errLabel: "Convective API failed", area: "Radar", usOnly: true },
+  { key: "winterMap", errLabel: "Winter map API failed", area: "Storm map", usOnly: true },
+  { key: "afd", errLabel: "AFD API failed", area: "Discussion", usOnly: true },
+  { key: "climate", errLabel: "Climate API failed", area: "Almanac", usOnly: true },
 ];
 
 const TAB_DEFERRED_KEYS: Record<WeatherTab, readonly EndpointKey[]> = {
@@ -145,6 +145,30 @@ const TAB_DEFERRED_KEYS: Record<WeatherTab, readonly EndpointKey[]> = {
   models: [],
   discussion: ["afd"],
 };
+
+function hasWinterRiskInPayload(key: EndpointKey, value: unknown): boolean {
+  if (key === "alerts") {
+    const res = value as AlertsApiResponse;
+    return res.alerts.some((a) => /winter|snow|blizzard|ice|freez|frost|sleet/i.test(a.event));
+  }
+  if (key === "forecast") {
+    const fc = value as ForecastApiResponse;
+    if ((fc.nwsSnow?.totalSnow96hIn ?? 0) >= 0.2 || (fc.nwsSnow?.totalIce96hIn ?? 0) >= 0.01) {
+      return true;
+    }
+    return fc.daily.slice(0, 4).some((d) => (d.snowfallSumIn ?? 0) >= 0.2);
+  }
+  if (key === "models") {
+    const m = value as ModelsApiResponse;
+    const pType = m.winter?.dominantPType;
+    if (pType === "all-snow" || pType === "mixed-rain-snow" || pType === "freezing-rain-risk") {
+      return true;
+    }
+    if (m.winter?.refreezeRisk === "high" || m.winter?.refreezeRisk === "watch") return true;
+    return m.models.some((row) => (row.snow96hIn ?? row.snow48hIn ?? 0) >= 0.3);
+  }
+  return false;
+}
 
 function scheduleIdle(cb: () => void): () => void {
   const win = typeof window !== "undefined" ? window : null;
@@ -262,8 +286,8 @@ function applyResolvedEndpoint(
 
 /**
  * Coordinates location-scoped dashboard fetches with progressive independent
- * settling, stale-while-revalidate localStorage hydration, deferred secondary
- * tab fetches, and a monotonic sequence guard preventing city-switch leaks.
+ * settling, stale-while-revalidate localStorage hydration, winter-risk gated
+ * spatial map loading, and a monotonic sequence guard preventing city-switch leaks.
  */
 export function createDashboardLoader(
   targets: DashboardLoadTargets,
@@ -273,6 +297,7 @@ export function createDashboardLoader(
   let activeController: AbortController | null = null;
   let cancelIdle: (() => void) | null = null;
   let currentLocId: string | null = null;
+  let currentIsUs = true;
   let currentUrls: DashboardEndpointUrls | null = null;
   let currentUseCache = true;
   let currentBypassCache = false;
@@ -300,6 +325,16 @@ export function createDashboardLoader(
           lastUsableForecast,
         });
         publishErrorMap(targets, errorMap);
+
+        // Fetch winterMap on Today ONLY when an actual winter/snow signal is present
+        if (
+          currentIsUs &&
+          !startedDeferred.has("winterMap") &&
+          hasWinterRiskInPayload(spec.key, value) &&
+          !signal.aborted
+        ) {
+          void launchDeferred(["winterMap"], seq, signal);
+        }
       })
       .catch(() => {
         if (seq !== loadSeq) return;
@@ -315,7 +350,7 @@ export function createDashboardLoader(
     for (const key of keys) {
       if (startedDeferred.has(key)) continue;
       const spec = DEFERRED_SPECS.find((s) => s.key === key);
-      if (!spec) continue;
+      if (!spec || (spec.usOnly && !currentIsUs)) continue;
       startedDeferred.add(key);
       promises.push(runEndpoint(spec, seq, signal));
     }
@@ -328,17 +363,16 @@ export function createDashboardLoader(
     void launchDeferred(needed, loadSeq, activeController.signal);
   }
 
-  function scheduleRemainingDeferred(
-    seq: number,
-    controller: AbortController,
-    hasBgWinter: boolean
-  ) {
-    const remaining = DEFERRED_SPECS.map((s) => s.key).filter((k) => !startedDeferred.has(k));
+  function scheduleRemainingDeferred(seq: number, controller: AbortController) {
+    // Never auto-fetch winterMap during idle on calm/dry days — wait for Radar tab or winter risk
+    const remaining = DEFERRED_SPECS.filter(
+      (s) => s.key !== "winterMap" && (!s.usOnly || currentIsUs) && !startedDeferred.has(s.key)
+    ).map((s) => s.key);
     if (remaining.length > 0) {
       cancelIdle = scheduleIdle(() => {
         if (seq === loadSeq) void launchDeferred(remaining, seq, controller.signal);
       });
-    } else if (!hasBgWinter) {
+    } else if (!currentIsUs) {
       activeController = null;
     }
   }
@@ -357,6 +391,7 @@ export function createDashboardLoader(
     const isSameCity = currentLocId === loc.id;
     if (!isSameCity) lastUsableForecast = null;
     currentLocId = loc.id;
+    currentIsUs = isUsLocation(loc);
     currentUrls = buildDashboardUrls(loc);
     currentUseCache = options.useCache !== false;
     currentBypassCache = Boolean(options.preserveData);
@@ -377,23 +412,21 @@ export function createDashboardLoader(
     targets.setLoading(!hasInitialData);
     targets.setRefreshing?.(true);
 
-    const immediatePromises = IMMEDIATE_SPECS.map((spec) =>
+    const immediateSpecs = IMMEDIATE_SPECS.filter((spec) => !spec.usOnly || currentIsUs);
+    const immediatePromises = immediateSpecs.map((spec) =>
       runEndpoint(spec, seq, controller.signal)
     );
     const eagerKeys: EndpointKey[] = options.eagerDeferred
       ? DEFERRED_SPECS.map((s) => s.key)
       : [...(options.activeTab ? TAB_DEFERRED_KEYS[options.activeTab] : [])];
     const eagerPromises = launchDeferred(eagerKeys, seq, controller.signal);
-    const backgroundWinter = !startedDeferred.has("winterMap")
-      ? launchDeferred(["winterMap"], seq, controller.signal)
-      : [];
 
     await Promise.all([...immediatePromises, ...eagerPromises]);
     if (seq !== loadSeq) return false;
 
     targets.setLoading(false);
     targets.setRefreshing?.(false);
-    scheduleRemainingDeferred(seq, controller, backgroundWinter.length > 0);
+    scheduleRemainingDeferred(seq, controller);
     return true;
   }
 

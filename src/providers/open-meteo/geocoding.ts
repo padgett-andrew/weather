@@ -12,6 +12,7 @@ const geocodingResponseSchema = z.object({
         longitude: z.number(),
         admin1: z.string().optional(),
         admin2: z.string().optional(),
+        country: z.string().optional(),
         country_code: z.string().optional(),
         timezone: z.string().optional(),
       })
@@ -141,39 +142,63 @@ export function parseCityStateQuery(rawQuery: string): {
   return { cityQuery: trimmed, stateFilter: null };
 }
 
-export async function searchUsLocations(query: string): Promise<GeocodedLocation[]> {
+type RawGeocodingEntry = NonNullable<z.infer<typeof geocodingResponseSchema>["results"]>[number];
+
+function mapGeocodingResult(r: RawGeocodingEntry): GeocodedLocation {
+  const code = r.country_code?.toUpperCase();
+  const isPrResult = code === "PR";
+  const isUsResult = code === "US" || isPrResult;
+
+  let county: string | null;
+  if (isPrResult) {
+    county = r.admin1 && r.admin1 !== r.name ? r.admin1 : (r.admin2 ?? null);
+  } else if (isUsResult) {
+    county = r.admin2 ?? null;
+  } else {
+    county = r.admin1 && r.admin1 !== r.name ? r.admin1 : null;
+  }
+
+  const state = isPrResult
+    ? "Puerto Rico"
+    : isUsResult
+      ? (r.admin1 ?? "US")
+      : (r.country ?? r.admin1 ?? code ?? "Intl");
+
+  return {
+    id: String(r.id),
+    name: r.name,
+    state,
+    county,
+    countryCode: code,
+    country: r.country,
+    lat: Number(r.latitude.toFixed(4)),
+    lon: Number(r.longitude.toFixed(4)),
+    timezone: r.timezone ?? "UTC",
+  };
+}
+
+export async function searchLocations(query: string): Promise<GeocodedLocation[]> {
   const { cityQuery, stateFilter } = parseCityStateQuery(query);
   const isPuertoRico = stateFilter === "Puerto Rico";
   const params = new URLSearchParams({
     name: cityQuery,
-    count: stateFilter ? "50" : "6",
+    count: stateFilter ? "50" : "10",
     language: "en",
     format: "json",
-    countryCode: isPuertoRico ? "PR" : "US",
   });
+  if (stateFilter) {
+    params.set("countryCode", isPuertoRico ? "PR" : "US");
+  }
 
   const url = `https://geocoding-api.open-meteo.com/v1/search?${params.toString()}`;
   const raw = await fetchJson("open-meteo:geocoding", url, { timeoutMs: 6000 });
   const parsed = geocodingResponseSchema.parse(raw);
 
-  const mapped = (parsed.results ?? []).map((r) => {
-    const isPrResult = r.country_code?.toUpperCase() === "PR";
-    const county = isPrResult
-      ? r.admin1 && r.admin1 !== r.name
-        ? r.admin1
-        : (r.admin2 ?? null)
-      : (r.admin2 ?? null);
-    return {
-      id: String(r.id),
-      name: r.name,
-      state: isPrResult ? "Puerto Rico" : (r.admin1 ?? "US"),
-      county,
-      lat: Number(r.latitude.toFixed(4)),
-      lon: Number(r.longitude.toFixed(4)),
-      timezone: r.timezone ?? "America/Chicago",
-    };
-  });
-
-  if (!stateFilter) return mapped.slice(0, 6);
-  return mapped.filter((r) => matchesStateFilter(r.state, stateFilter)).slice(0, 6);
+  const mapped = (parsed.results ?? []).map(mapGeocodingResult);
+  if (stateFilter) {
+    return mapped.filter((r) => matchesStateFilter(r.state, stateFilter)).slice(0, 6);
+  }
+  const us = mapped.filter((r) => r.countryCode === "US" || r.countryCode === "PR");
+  const intl = mapped.filter((r) => r.countryCode !== "US" && r.countryCode !== "PR");
+  return [...us.slice(0, 4), ...intl].slice(0, 6);
 }

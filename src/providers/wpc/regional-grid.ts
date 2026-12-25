@@ -3,8 +3,8 @@ import type { RegionalSnowPoint, WpcStormDay } from "@/lib/types/dashboard";
 import { fetchJson } from "@/providers/http";
 import { cmToIn, mmToIn, round } from "@/services/domain/units";
 
-const LAT_OFFSETS = [-3.5, -1.75, 0, 1.75, 3.5] as const;
-const LON_OFFSETS = [-4.5, -2.25, 0, 2.25, 4.5] as const;
+const LAT_OFFSETS = [-2.5, 0, 2.5] as const;
+const LON_OFFSETS = [-3.2, 0, 3.2] as const;
 
 const numArrSchema = z.array(z.number().nullable()).optional();
 

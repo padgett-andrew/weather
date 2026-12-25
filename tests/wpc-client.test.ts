@@ -219,7 +219,7 @@ describe("WPC winter map provider & regional snowfall grid", () => {
     ).toBe(true);
   });
 
-  it("degrades gracefully per sub-source (including Phase-2 PWPF) and omits ncep_nbm_conus outside CONUS", async () => {
+  it("degrades gracefully per sub-source, skips regional grid when quiet, and omits ncep_nbm_conus outside CONUS when active", async () => {
     const calledUrls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
@@ -247,11 +247,19 @@ describe("WPC winter map provider & regional snowfall grid", () => {
       return Response.json({ type: "FeatureCollection", features: [] });
     });
 
-    const res = await fetchWpcWinterMap(61.2181, -149.9003, "America/Anchorage");
-    expect(res.degradedSources.some((d) => d.includes("WPC Winter Storm Outlook"))).toBe(true);
-    expect(res.degradedSources).toContain("WPC Snowfall Probabilities (partial)");
-    expect(res.regionalGrid).toHaveLength(1);
-    expect(res.regionalGrid[0]?.snow96hIn).toBe(2);
+    // Quiet call with no active WPC winter bands skips the Open-Meteo regional grid completely
+    const quietRes = await fetchWpcWinterMap(61.2181, -149.9003, "America/Anchorage");
+    expect(quietRes.degradedSources.some((d) => d.includes("WPC Winter Storm Outlook"))).toBe(true);
+    expect(quietRes.degradedSources).toContain("WPC Snowfall Probabilities (partial)");
+    expect(quietRes.regionalGrid).toHaveLength(0);
+    expect(calledUrls.some((u) => u.includes("api.open-meteo.com/v1/forecast"))).toBe(false);
+
+    // Explicit/active winter grid request fetches 3x3 grid omitting ncep_nbm_conus outside CONUS
+    const activeRes = await fetchWpcWinterMap(61.2181, -149.9003, "America/Anchorage", Date.now(), {
+      includeRegionalGrid: true,
+    });
+    expect(activeRes.regionalGrid).toHaveLength(1);
+    expect(activeRes.regionalGrid[0]?.snow96hIn).toBe(2);
     expect(calledUrls.some((u) => u.includes("ncep_nbm_conus"))).toBe(false);
   });
 });

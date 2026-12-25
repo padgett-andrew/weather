@@ -15,6 +15,7 @@ import type { ActiveAlert, StationObservation } from "@/lib/types/weather";
 import { fetchActiveAlerts, fetchMetroObservations } from "@/providers/nws/client";
 import { fetchNwsFallbackForecast } from "@/providers/nws/forecast";
 import { fetchNwsGridpointSnow } from "@/providers/nws/gridpoints";
+import { fetchOpenMeteoAirQuality } from "@/providers/open-meteo/air-quality";
 import { fetchOpenMeteoEnsembles } from "@/providers/open-meteo/ensemble";
 import { fetchOpenMeteoForecast } from "@/providers/open-meteo/forecast";
 import { fetchOpenMeteoModels } from "@/providers/open-meteo/models";
@@ -105,68 +106,37 @@ export function loadCachedAlerts(
   );
 }
 
-async function fetchObservationsPayload(
+interface CachedStationObservations {
+  readonly observations: readonly StationObservation[];
+  readonly degradedSources: readonly string[];
+  readonly fetchedAt: string;
+}
+
+function applyStationDisplayMetadata(
+  observations: readonly StationObservation[],
+  stations: readonly MetroStation[]
+): StationObservation[] {
+  const metaById = new Map(stations.map((s) => [s.id, s]));
+  return observations.map((obs) => {
+    const meta = metaById.get(obs.stationId);
+    if (!meta) return obs;
+    return {
+      ...obs,
+      stationName: meta.name,
+      role: meta.role,
+    };
+  });
+}
+
+function loadCachedStationObservations(
   lat: number,
   lon: number,
   stations: readonly MetroStation[],
-  primaryStationId: string,
-  includeAlerts: boolean,
   waitUntil?: WaitUntilFn
-): Promise<ObservationsApiResponse> {
-  const fetchedAt = new Date().toISOString();
-  const degradedSources: string[] = [];
-  let observations: StationObservation[] = [];
-  let alerts: ActiveAlert[] = [];
-
-  const alertsPromise = includeAlerts ? loadCachedAlerts({ lat, lon }, waitUntil) : null;
-
-  if (stations.length === 0) {
-    degradedSources.push("NWS Observation Stations (unavailable)");
-    if (alertsPromise) {
-      const { value: alertData } = await alertsPromise;
-      alerts = [...alertData.alerts];
-      degradedSources.push(...alertData.degradedSources);
-    }
-  } else {
-    const [obsRes, alertsRes] = await Promise.allSettled([
-      fetchMetroObservations(stations),
-      alertsPromise ?? Promise.resolve(null),
-    ]);
-    if (obsRes.status === "fulfilled") {
-      observations = obsRes.value.observations;
-      degradedSources.push(...obsRes.value.degradedSources);
-    } else {
-      degradedSources.push("NWS Metro Observations (unavailable)");
-    }
-    if (alertsRes.status === "fulfilled" && alertsRes.value) {
-      alerts = [...alertsRes.value.value.alerts];
-      degradedSources.push(...alertsRes.value.value.degradedSources);
-    } else if (alertsRes.status === "rejected") {
-      degradedSources.push(
-        `NWS Active Alerts (${alertsRes.reason instanceof Error ? alertsRes.reason.message : "unavailable"})`
-      );
-    }
-  }
-
-  return {
-    location: `${lat.toFixed(4)},${lon.toFixed(4)}`,
-    observations,
-    spread: summarizeMetroSpread(observations, primaryStationId),
-    alerts,
-    degradedSources,
-    fetchedAt,
-  };
-}
-
-export function loadCachedObservations(
-  loc: Pick<LocationConfig, "lat" | "lon" | "stations">,
-  customStations: boolean,
-  waitUntil?: WaitUntilFn,
-  includeAlerts = true
-): Promise<GetOrFetchResult<ObservationsApiResponse>> {
-  const primaryStationId = loc.stations[0]?.id ?? "";
-  const stationKey = loc.stations.length > 0 ? loc.stations.map((s) => s.id).join(",") : "none";
-  const cacheKey = `obs:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${customStations ? "custom" : "default"}:${includeAlerts ? "alerts" : "no-alerts"}:${stationKey}`;
+): Promise<GetOrFetchResult<CachedStationObservations>> {
+  const stationKey = stations.length > 0 ? stations.map((s) => s.id).join(",") : "none";
+  // Cache strictly by coords + station IDs so dashboard & AI snapshot share 100% cache hits
+  const cacheKey = `obs:stations:v2:${lat.toFixed(4)},${lon.toFixed(4)}:${stationKey}`;
 
   return withJsonRouteCache(
     cacheKey,
@@ -177,20 +147,64 @@ export function loadCachedObservations(
         degradedAwareTtl(
           v.degradedSources,
           { ttlMs: 180_000, swrMs: 300_000 },
-          v.spread.reportingStations > 0 || v.alerts.length > 0
+          v.observations.some((o) => o.status === "ok")
         ),
       waitUntil,
     },
-    () =>
-      fetchObservationsPayload(
-        loc.lat,
-        loc.lon,
-        loc.stations,
-        primaryStationId,
-        includeAlerts,
-        waitUntil
-      )
+    async () => {
+      const fetchedAt = new Date().toISOString();
+      if (stations.length === 0) {
+        return {
+          observations: [],
+          degradedSources: ["NWS Observation Stations (unavailable)"],
+          fetchedAt,
+        };
+      }
+      try {
+        const res = await fetchMetroObservations(stations);
+        return { observations: res.observations, degradedSources: res.degradedSources, fetchedAt };
+      } catch {
+        return {
+          observations: [],
+          degradedSources: ["NWS Metro Observations (unavailable)"],
+          fetchedAt,
+        };
+      }
+    }
   );
+}
+
+export async function loadCachedObservations(
+  loc: Pick<LocationConfig, "lat" | "lon" | "stations">,
+  waitUntil?: WaitUntilFn,
+  includeAlerts = true
+): Promise<GetOrFetchResult<ObservationsApiResponse>> {
+  const primaryStationId = loc.stations[0]?.id ?? "";
+  const [obsResult, alertsResult] = await Promise.all([
+    loadCachedStationObservations(loc.lat, loc.lon, loc.stations, waitUntil),
+    includeAlerts
+      ? loadCachedAlerts({ lat: loc.lat, lon: loc.lon }, waitUntil)
+      : Promise.resolve(null),
+  ]);
+
+  const observations = applyStationDisplayMetadata(obsResult.value.observations, loc.stations);
+  const alerts: ActiveAlert[] = alertsResult ? [...alertsResult.value.alerts] : [];
+  const degradedSources = [
+    ...obsResult.value.degradedSources,
+    ...(alertsResult ? alertsResult.value.degradedSources : []),
+  ];
+
+  return {
+    value: {
+      location: `${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}`,
+      observations,
+      spread: summarizeMetroSpread(observations, primaryStationId),
+      alerts,
+      degradedSources,
+      fetchedAt: obsResult.value.fetchedAt,
+    },
+    cacheStatus: obsResult.cacheStatus,
+  };
 }
 
 function resolveForecastNwsGrid(
@@ -220,13 +234,15 @@ async function fetchForecastWithFallback(
   nwsGrid: { office: string; gridX: number; gridY: number } | null,
   gridKey: string
 ): Promise<ForecastApiResponse> {
-  const [omRes, nwsSnowRes] = await Promise.allSettled([
+  const [omRes, nwsSnowRes, airQualityRes] = await Promise.allSettled([
     fetchOpenMeteoForecast(loc.lat, loc.lon, loc.timezone, days),
     nwsGrid
       ? fetchNwsGridpointSnow(nwsGrid.office, nwsGrid.gridX, nwsGrid.gridY, loc.timezone)
       : Promise.resolve(null),
+    fetchOpenMeteoAirQuality(loc.lat, loc.lon, loc.timezone),
   ]);
   const nwsSnow = nwsSnowRes.status === "fulfilled" ? nwsSnowRes.value : null;
+  const airQuality = airQualityRes.status === "fulfilled" ? airQualityRes.value : null;
   let data =
     omRes.status === "fulfilled"
       ? omRes.value
@@ -272,6 +288,7 @@ async function fetchForecastWithFallback(
     daily: data.daily,
     hourly: data.hourly,
     nwsSnow,
+    airQuality,
     degradedSources: data.degradedSources,
     fetchedAt: data.fetchedAt,
   };
@@ -284,7 +301,7 @@ export function loadCachedForecast(
 ): Promise<GetOrFetchResult<ForecastApiResponse>> {
   const nwsGrid = resolveForecastNwsGrid(loc);
   const gridKey = nwsGrid ? `${nwsGrid.office}:${nwsGrid.gridX},${nwsGrid.gridY}` : "no-grid";
-  const cacheKey = `forecast:v2:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${loc.timezone}:${days}:${gridKey}`;
+  const cacheKey = `forecast:v3:${loc.lat.toFixed(4)},${loc.lon.toFixed(4)}:${loc.timezone}:${days}:${gridKey}`;
   return withJsonRouteCache(
     cacheKey,
     {

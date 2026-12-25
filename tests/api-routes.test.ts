@@ -325,44 +325,29 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(data.winter?.estimatedSlr).toBeGreaterThan(10);
   });
 
-  it("marks all-null CONUS-only models degraded outside CONUS and falls back to ICON for primarySeries", async () => {
+  it("batches global models into 1 request outside CONUS, marks CONUS models degraded without HTTP spam, and falls back to ICON", async () => {
+    const calledUrls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
-      if (url.includes("ncep_nbm_conus") || url.includes("ncep_hrrr_conus")) {
-        return Response.json({
-          timezone: "Pacific/Honolulu",
-          hourly: {
-            time: ["2026-11-20T00:00", "2026-11-20T01:00"],
-            temperature_2m: [null, null],
-            precipitation: [null, null],
-            rain: [null, null],
-            showers: [null, null],
-            snowfall: [null, null],
-            pressure_msl: [null, null],
-            wind_gusts_10m: [null, null],
-            cape: [null, null],
-            temperature_850hPa: [null, null],
-            freezing_level_height: [null, null],
-          },
-        });
-      }
-      if (url.includes("gfs_seamless") || url.includes("ecmwf_ifs025")) {
-        return new Response("Unavailable", { status: 503 });
-      }
+      calledUrls.push(url);
       return Response.json({
         timezone: "Pacific/Honolulu",
         hourly: {
           time: ["2026-11-20T00:00", "2026-11-20T01:00"],
-          temperature_2m: [25.0, 26.0],
-          precipitation: [0, 0],
-          rain: [0, 0],
-          showers: [0, 0],
-          snowfall: [0, 0],
-          pressure_msl: [1016, 1016],
-          wind_gusts_10m: [20, 22],
-          cape: [100, 120],
-          temperature_850hPa: [14, 14],
-          freezing_level_height: [4500, 4500],
+          temperature_2m_gfs_seamless: [null, null],
+          precipitation_gfs_seamless: [null, null],
+          temperature_2m_ecmwf_ifs025: [null, null],
+          precipitation_ecmwf_ifs025: [null, null],
+          temperature_2m_icon_seamless: [25.0, 26.0],
+          precipitation_icon_seamless: [0, 0],
+          rain_icon_seamless: [0, 0],
+          showers_icon_seamless: [0, 0],
+          snowfall_icon_seamless: [0, 0],
+          pressure_msl_icon_seamless: [1016, 1016],
+          wind_gusts_10m_icon_seamless: [20, 22],
+          cape_icon_seamless: [100, 120],
+          temperature_850hPa_icon_seamless: [14, 14],
+          freezing_level_height_icon_seamless: [4500, 4500],
         },
       });
     });
@@ -373,6 +358,11 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
       )
     );
     expect(res.status).toBe(200);
+    // Outside CONUS, skips NBM & HRRR entirely and batches GFS+ECMWF+ICON into 1 HTTP call
+    expect(calledUrls).toHaveLength(1);
+    expect(calledUrls[0]).not.toContain("ncep_nbm_conus");
+    expect(calledUrls[0]).not.toContain("ncep_hrrr_conus");
+
     const data = (await res.json()) as {
       models: { modelId: string; status: string }[];
       primarySeries: { sourceModel: string } | null;
@@ -387,43 +377,59 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(data.degradedSources.some((s) => s.includes("NBM") || s.includes("HRRR"))).toBe(false);
   });
 
-  it("computes 72h & 96h snow/QPF totals and hourlySnowIn while keeping HRRR null past 48h", async () => {
+  it("batches CONUS models into 2 HTTP calls and computes 72h & 96h snow/QPF totals while keeping HRRR null past 48h", async () => {
     const startMs = Date.now() - 2 * 3_600_000;
     const times = Array.from({ length: 120 }, (_, i) => {
       const d = new Date(startMs + i * 3_600_000);
       return d.toISOString().slice(0, 16);
     });
+    const calledUrls: string[] = [];
+    const zeros = times.map(() => 0);
+    const stormSnow = times.map((_, i) => (i >= 55 && i < 65 ? 2.54 : 0));
+    const stormPrecip = times.map((_, i) => (i >= 55 && i < 65 ? 2.54 : 0));
+    const temps = times.map(() => -4);
+
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
-      const isHrrr = url.includes("ncep_hrrr_conus");
-      const snowCm = times.map((_, i) => {
-        if (isHrrr && i >= 50) return null;
-        return i >= 55 && i < 65 ? 2.54 : 0; // 1 in/hr for 10h during hours 55..64
-      });
-      const precipMm = times.map((_, i) => {
-        if (isHrrr && i >= 50) return null;
-        return i >= 55 && i < 65 ? 2.54 : 0; // 0.1 in/hr liquid
-      });
-      return Response.json({
-        timezone: "America/Chicago",
-        hourly: {
-          time: times,
-          temperature_2m: times.map((_, i) => (isHrrr && i >= 50 ? null : -4)),
-          precipitation: precipMm,
-          rain: times.map(() => 0),
-          showers: times.map(() => 0),
-          snowfall: snowCm,
-          pressure_msl: times.map(() => 1012),
-          wind_gusts_10m: times.map(() => 35),
-          cape: times.map(() => 0),
-          temperature_850hPa: times.map(() => -10),
-          freezing_level_height: times.map(() => 0),
-        },
-      });
+      calledUrls.push(url);
+      if (url.includes("models=ncep_nbm_conus") && !url.includes("gfs_seamless")) {
+        return Response.json({
+          timezone: "America/Chicago",
+          hourly: {
+            time: times,
+            temperature_2m: temps,
+            precipitation: stormPrecip,
+            rain: zeros,
+            showers: zeros,
+            snowfall: stormSnow,
+            pressure_msl: times.map(() => 1012),
+            wind_gusts_10m: times.map(() => 35),
+            cape: zeros,
+          },
+        });
+      }
+      const hourly: Record<string, unknown> = { time: times };
+      for (const id of ["ncep_hrrr_conus", "gfs_seamless", "ecmwf_ifs025", "icon_seamless"]) {
+        const isHrrr = id === "ncep_hrrr_conus";
+        hourly[`temperature_2m_${id}`] = times.map((_, i) => (isHrrr && i >= 50 ? null : -4));
+        hourly[`precipitation_${id}`] = times.map((_, i) =>
+          isHrrr && i >= 50 ? null : stormPrecip[i]!
+        );
+        hourly[`snowfall_${id}`] = times.map((_, i) => (isHrrr && i >= 50 ? null : stormSnow[i]!));
+        hourly[`rain_${id}`] = zeros;
+        hourly[`showers_${id}`] = zeros;
+        hourly[`pressure_msl_${id}`] = times.map(() => 1012);
+        hourly[`wind_gusts_10m_${id}`] = times.map(() => 35);
+        hourly[`cape_${id}`] = zeros;
+        hourly[`temperature_850hPa_${id}`] = times.map(() => -10);
+        hourly[`freezing_level_height_${id}`] = zeros;
+      }
+      return Response.json({ timezone: "America/Chicago", hourly });
     });
 
     const res = await getModels(new Request("http://localhost/api/weather/models"));
     expect(res.status).toBe(200);
+    expect(calledUrls).toHaveLength(2);
     const data = (await res.json()) as {
       times: string[];
       models: {
@@ -455,14 +461,38 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(hrrr.hourlySnowIn?.[60]).toBeNull();
   });
 
-  it("serves /api/weather/winter-map with 400 validation and 200 cached spatial winter payload", async () => {
+  it("serves /api/weather/winter-map with 400 validation, skips regional grid when quiet, and fetches 3x3 grid when winter bands exist", async () => {
     const badRes = await getWinterMap(
       new Request("http://localhost/api/weather/winter-map?lat=99&lon=0")
     );
     expect(badRes.status).toBe(400);
 
+    const calledUrls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
+      calledUrls.push(url);
+      if (url.includes("wpc_prob_winter_precip/MapServer/11/query")) {
+        return Response.json({
+          type: "FeatureCollection",
+          features: [
+            {
+              geometry: {
+                type: "Polygon",
+                coordinates: [
+                  [
+                    [-95, 43],
+                    [-91, 43],
+                    [-91, 47],
+                    [-95, 47],
+                    [-95, 43],
+                  ],
+                ],
+              },
+              properties: { dn: 2, outlook: "Moderate (40-69%)" },
+            },
+          ],
+        });
+      }
       if (url.includes("api.open-meteo.com/v1/forecast")) {
         return Response.json([
           {
@@ -491,6 +521,11 @@ describe("weather API route handlers (mocked upstream fetch)", () => {
     expect(body.degradedSources).toEqual([]);
     expect(body.regionalGrid).toHaveLength(1);
     expect(body.regionalGrid[0]?.snow96hIn).toBe(5);
+    // Verify 3x3 (9 coordinates) regional grid instead of legacy 5x5 (25 coordinates)
+    const gridUrl = calledUrls.find((u) => u.includes("api.open-meteo.com/v1/forecast"));
+    expect(gridUrl).toBeDefined();
+    const lats = new URL(gridUrl!).searchParams.get("latitude")?.split(",") ?? [];
+    expect(lats).toHaveLength(9);
   });
 
   it("rejects partial, empty, or non-integer NWS gridpoint params on /api/weather/forecast with 400", async () => {

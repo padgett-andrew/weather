@@ -33,9 +33,14 @@ export function parseWeatherUrlParams(search: string): ParsedWeatherUrlState {
 
 export function buildWeatherUrl(
   pathname: string,
-  loc: Pick<LocationConfig, "lat" | "lon">,
+  loc: Pick<LocationConfig, "lat" | "lon"> & { readonly id?: string },
   tab: WeatherTab
 ): string {
+  const isDefaultCity =
+    isNearMinneapolis(loc.lat, loc.lon) && (!loc.id || loc.id === MINNEAPOLIS_LOCATION.id);
+  if (isDefaultCity) {
+    return tab === "today" ? pathname : `${pathname}?tab=${tab}`;
+  }
   const params = new URLSearchParams();
   params.set("lat", loc.lat.toFixed(4));
   params.set("lon", loc.lon.toFixed(4));

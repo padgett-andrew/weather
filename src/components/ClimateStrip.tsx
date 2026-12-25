@@ -1,11 +1,13 @@
 import { Show } from "solid-js";
 import type { ClimateApiResponse } from "@/lib/types/dashboard";
+import { formatTemp, useTempUnit } from "@/lib/units-preference";
 
 interface ClimateStripProps {
   readonly climateData: ClimateApiResponse | null;
 }
 
 export function ClimateStrip(props: ClimateStripProps) {
+  const tempUnit = useTempUnit();
   const climate = () => props.climateData?.climate ?? null;
   const hasNormals = () => {
     const c = climate();
@@ -25,8 +27,8 @@ export function ClimateStrip(props: ClimateStripProps) {
             <span>
               Normal{" "}
               <strong class="font-semibold text-text">
-                {climate()!.normalHighF !== null ? `${Math.round(climate()!.normalHighF!)}°` : "—"}{" "}
-                / {climate()!.normalLowF !== null ? `${Math.round(climate()!.normalLowF!)}°` : "—"}
+                {formatTemp(climate()!.normalHighF, tempUnit.unit())} /{" "}
+                {formatTemp(climate()!.normalLowF, tempUnit.unit())}
               </strong>
             </span>
           </Show>
@@ -34,11 +36,11 @@ export function ClimateStrip(props: ClimateStripProps) {
             <span>
               Records{" "}
               <strong class="font-semibold text-text">
-                {climate()!.recordHighF !== null ? `${climate()!.recordHighF}°` : "—"}
+                {formatTemp(climate()!.recordHighF, tempUnit.unit())}
               </strong>
               {climate()!.recordHighYear ? ` (${climate()!.recordHighYear})` : ""} ·{" "}
               <strong class="font-semibold text-text">
-                {climate()!.recordLowF !== null ? `${climate()!.recordLowF}°` : "—"}
+                {formatTemp(climate()!.recordLowF, tempUnit.unit())}
               </strong>
               {climate()!.recordLowYear ? ` (${climate()!.recordLowYear})` : ""}
             </span>

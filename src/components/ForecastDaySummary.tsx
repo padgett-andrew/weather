@@ -2,6 +2,7 @@ import { Show } from "solid-js";
 import { Cloud, Droplets, Snowflake, Sunrise, Sunset, Wind } from "@/components/ui/Icons";
 import { MetricTile } from "@/components/ui/Primitives";
 import type { DailyForecastPoint, NwsGridpointDailySnow } from "@/lib/types/weather";
+import { formatTemp, useTempUnit } from "@/lib/units-preference";
 import {
   formatDayLabel,
   formatLocalTimeHm,
@@ -19,6 +20,7 @@ interface ForecastDaySummaryProps {
 }
 
 export function ForecastDaySummary(props: ForecastDaySummaryProps) {
+  const tempUnit = useTempUnit();
   const dayMeta = () => formatDayLabel(props.day.date, props.dayIndex, props.todayIsoDate);
   const condition = () => describeWmoCode(props.day.weatherCode, true);
 
@@ -77,10 +79,12 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="flex items-center gap-3">
           <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-surface-calm">
-            <WeatherIcon code={props.day.weatherCode} class="h-6 w-6" />
+            <WeatherIcon code={props.day.weatherCode} class="h-7 w-7" />
           </div>
           <div>
-            <div class="text-xs font-medium text-accent-bright">{dayMeta().fullDate}</div>
+            <div class="text-xs font-medium text-accent-bright">
+              {dayMeta().isToday ? `${dayMeta().fullDate} · Day outlook` : dayMeta().fullDate}
+            </div>
             <div class="font-display text-base font-semibold text-text">{condition().label}</div>
           </div>
         </div>
@@ -88,15 +92,16 @@ export function ForecastDaySummary(props: ForecastDaySummaryProps) {
         <div class="num text-right">
           <div class="flex items-baseline justify-end gap-1.5">
             <span class="font-display text-xl font-semibold text-text">
-              {props.day.tempMaxF !== null ? `${Math.round(props.day.tempMaxF)}°` : "—"}
+              {formatTemp(props.day.tempMaxF, tempUnit.unit())}
             </span>
             <span class="text-sm text-muted">
-              / {props.day.tempMinF !== null ? `${Math.round(props.day.tempMinF)}°` : "—"}
+              / {formatTemp(props.day.tempMinF, tempUnit.unit())}
             </span>
           </div>
           <Show when={showFeelsRange()}>
             <div class="text-[11px] text-muted">
-              Feels {Math.round(props.day.feelsLikeMinF!)}°–{Math.round(props.day.feelsLikeMaxF!)}°
+              Feels {formatTemp(props.day.feelsLikeMinF, tempUnit.unit())}–
+              {formatTemp(props.day.feelsLikeMaxF, tempUnit.unit())}
             </div>
           </Show>
         </div>

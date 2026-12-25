@@ -1,13 +1,8 @@
 import { SkipLink } from "@apadgett/design/solid";
 import { createEffect, createMemo, createSignal, untrack } from "solid-js";
-import {
-  type LocationConfig,
-  locationConfigSchema,
-  MINNEAPOLIS_LOCATION,
-} from "@/lib/config/locations";
-import { formatRelativeAge } from "@/lib/dashboard-cache";
+import type { LocationConfig } from "@/lib/config/locations";
 import { createDashboardLoader, type DashboardEndpointKey } from "@/lib/dashboard-loader";
-import { classifyDegradation, collectDegradedSources } from "@/lib/degradation";
+import { classifyDegradation } from "@/lib/degradation";
 import type { MeteorologyExplainer } from "@/lib/explainers";
 import type {
   AfdApiResponse,
@@ -21,125 +16,25 @@ import type {
   WeatherTab,
   WinterMapApiResponse,
 } from "@/lib/types/dashboard";
-import {
-  findMatchingLocation,
-  parseWeatherUrlParams,
-  readValidatedFavorites,
-  readValidatedLocation,
-  syncWeatherUrl,
-  writeStoredJson,
-} from "@/lib/url-state";
+import { formatTemp, useTempUnit } from "@/lib/units-preference";
+import { parseWeatherUrlParams, syncWeatherUrl } from "@/lib/url-state";
 import { buildWeatherNuanceSnapshot } from "@/services/domain/nuance-synthesis";
+import { resolveSkyMood } from "@/services/domain/sky-mood";
+import { selectCurrentHourlyPoint, selectTodayForecast } from "@/services/domain/time-window";
 import { AlertBanner } from "./AlertBanner";
 import { AppHeader } from "./AppHeader";
 import { DashboardTabContent } from "./DashboardTabContent";
+import {
+  formatDashboardStatusNotice,
+  useSavedLocations,
+  useVisibilityAndShortcuts,
+} from "./dashboard-hooks";
 import { ExplainerSheet } from "./ExplainerSheet";
 import { LocationSheet } from "./LocationSheet";
 import { MobileBottomNav } from "./MobileBottomNav";
-import type { RadarMapMode } from "./RadarMap";
+import type { MapModeRequest, RadarMapMode } from "./RadarMap";
 
-const FAVORITES_KEY = "msp-meteo:favorites:v1";
-const ACTIVE_LOC_KEY = "msp-meteo:active-location:v1";
 const STALE_TAB_REFRESH_MS = 5 * 60_000;
-const STALE_CACHE_NOTICE_MS = 30 * 60_000;
-
-function useSavedLocations(urlCoords: { readonly lat: number; readonly lon: number } | null) {
-  const initialFavs = readValidatedFavorites(FAVORITES_KEY, [MINNEAPOLIS_LOCATION]);
-  const storedLoc = readValidatedLocation(ACTIVE_LOC_KEY, MINNEAPOLIS_LOCATION);
-  const urlMatch = urlCoords
-    ? findMatchingLocation(urlCoords.lat, urlCoords.lon, [storedLoc, ...initialFavs])
-    : null;
-  const [activeLocation, setActiveLocation] = createSignal<LocationConfig>(urlMatch ?? storedLoc);
-  const [favorites, setFavorites] = createSignal<LocationConfig[]>(initialFavs);
-  const [resolvingUrlCoords, setResolvingUrlCoords] = createSignal(Boolean(urlCoords && !urlMatch));
-
-  const selectLocation = (loc: LocationConfig) => {
-    setActiveLocation(loc);
-    writeStoredJson(ACTIVE_LOC_KEY, loc);
-  };
-  const toggleFavorite = (loc: LocationConfig) => {
-    setFavorites((prev) => {
-      const next = prev.some((f) => f.id === loc.id)
-        ? prev.filter((f) => f.id !== loc.id)
-        : [...prev, loc];
-      writeStoredJson(FAVORITES_KEY, next);
-      return next;
-    });
-  };
-
-  createEffect(
-    () => true,
-    () => {
-      if (!urlCoords || urlMatch || typeof window === "undefined") return;
-      const controller = new AbortController();
-      const params = new URLSearchParams({
-        lat: String(urlCoords.lat),
-        lon: String(urlCoords.lon),
-      });
-      void fetch(`/api/location/resolve?${params.toString()}`, { signal: controller.signal })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((raw: unknown) => {
-          const loc =
-            raw && typeof raw === "object" ? (raw as { location?: unknown }).location : undefined;
-          const parsed = locationConfigSchema.safeParse(loc);
-          if (parsed.success) selectLocation(parsed.data);
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          if (!controller.signal.aborted) setResolvingUrlCoords(false);
-        });
-      return () => controller.abort();
-    }
-  );
-
-  return { activeLocation, favorites, selectLocation, toggleFavorite, resolvingUrlCoords };
-}
-
-function useVisibilityAndOnline(
-  onVisible: (now: Date) => void,
-  onOnlineChange: (online: boolean) => void
-): void {
-  createEffect(
-    () => true,
-    () => {
-      if (typeof document === "undefined" || typeof window === "undefined") return;
-      const handleVisibility = () => {
-        if (document.visibilityState === "visible") onVisible(new Date());
-      };
-      const handleOnline = () => {
-        onOnlineChange(true);
-        onVisible(new Date());
-      };
-      const handleOffline = () => onOnlineChange(false);
-
-      document.addEventListener("visibilitychange", handleVisibility);
-      window.addEventListener("online", handleOnline);
-      window.addEventListener("offline", handleOffline);
-      return () => {
-        document.removeEventListener("visibilitychange", handleVisibility);
-        window.removeEventListener("online", handleOnline);
-        window.removeEventListener("offline", handleOffline);
-      };
-    }
-  );
-}
-
-function formatDashboardStatusNotice(
-  online: boolean,
-  updated: number | null,
-  refreshing: boolean,
-  nowMs: number
-): string | null {
-  if (!online) {
-    return updated
-      ? `Offline · Updated ${formatRelativeAge(updated, nowMs)}`
-      : "Offline · Showing saved forecast when available";
-  }
-  if (updated && !refreshing && nowMs - updated > STALE_CACHE_NOTICE_MS) {
-    return `Updated ${formatRelativeAge(updated, nowMs)}`;
-  }
-  return null;
-}
 
 function useWeatherData(
   activeLocation: () => LocationConfig,
@@ -159,7 +54,6 @@ function useWeatherData(
   const [convective, setConvective] = createSignal<ConvectiveApiResponse | null>(null);
   const [winterMap, setWinterMap] = createSignal<WinterMapApiResponse | null>(null);
   const [climate, setClimate] = createSignal<ClimateApiResponse | null>(null);
-  const [clientErrors, setClientErrors] = createSignal<string[]>([]);
   const [failedAreas, setFailedAreas] = createSignal<string[]>([]);
   const [loading, setLoading] = createSignal(true);
   const [refreshing, setRefreshing] = createSignal(false);
@@ -178,7 +72,7 @@ function useWeatherData(
     setConvective,
     setWinterMap,
     setClimate,
-    setClientErrors,
+    setClientErrors: () => undefined,
     setFailedAreas,
     setLoading,
     setRefreshing,
@@ -214,19 +108,6 @@ function useWeatherData(
   };
 
   const activeAlerts = createMemo(() => alertsData()?.alerts ?? observations()?.alerts ?? []);
-  const degradedSources = createMemo(() =>
-    collectDegradedSources(clientErrors(), [
-      alertsData(),
-      observations(),
-      forecast(),
-      ensemble(),
-      models(),
-      afd(),
-      convective(),
-      winterMap(),
-      climate(),
-    ])
-  );
   const degradation = createMemo(() =>
     classifyDegradation(failedAreas(), {
       alerts: alertsData(),
@@ -271,7 +152,6 @@ function useWeatherData(
     refreshing,
     pendingEndpoints,
     activeAlerts,
-    degradedSources,
     degradation,
     statusNotice,
     primaryObsTempF,
@@ -283,6 +163,7 @@ function useWeatherData(
 }
 
 export function DashboardClient() {
+  const tempUnit = useTempUnit();
   const initialUrl =
     typeof window !== "undefined"
       ? parseWeatherUrlParams(window.location.search)
@@ -293,7 +174,8 @@ export function DashboardClient() {
       : null;
 
   const [activeTab, setActiveTab] = createSignal<WeatherTab>(initialUrl.tab ?? "today");
-  const [preferredMapMode, setPreferredMapMode] = createSignal<RadarMapMode | null>(null);
+  const [preferredMapRequest, setPreferredMapRequest] = createSignal<MapModeRequest | null>(null);
+  let mapRequestSeq = 0;
   const [locationSheetOpen, setLocationSheetOpen] = createSignal(false);
   const [activeExplainer, setActiveExplainer] = createSignal<MeteorologyExplainer | null>(null);
   const { activeLocation, favorites, selectLocation, toggleFavorite, resolvingUrlCoords } =
@@ -318,10 +200,45 @@ export function DashboardClient() {
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
   };
   const openMapMode = (mode: RadarMapMode) => {
-    setPreferredMapMode(mode);
+    mapRequestSeq += 1;
+    setPreferredMapRequest({ mode, seq: mapRequestSeq });
     handleSelectTab("radar");
-    if (typeof window !== "undefined") window.setTimeout(() => setPreferredMapMode(null), 0);
   };
+
+  const skyMood = createMemo(() => {
+    const tz = weather.forecast()?.timezone ?? activeLocation().timezone;
+    const windowOpts = { timezone: tz, now: now() };
+    const today = selectTodayForecast(weather.forecast()?.daily ?? [], windowOpts);
+    const currentHour = selectCurrentHourlyPoint(weather.forecast()?.hourly ?? [], windowOpts);
+    return resolveSkyMood({
+      weatherCode: currentHour?.weatherCode ?? today?.weatherCode,
+      isDay: currentHour?.isDay ?? true,
+      sunrise: today?.sunrise,
+      sunset: today?.sunset,
+      timezone: tz,
+      now: now(),
+      alerts: weather.activeAlerts(),
+    });
+  });
+
+  const displayTempF = createMemo(() => {
+    const obs = weather.primaryObsTempF();
+    if (obs !== null) return obs;
+    const tz = weather.forecast()?.timezone ?? activeLocation().timezone;
+    return (
+      selectCurrentHourlyPoint(weather.forecast()?.hourly ?? [], { timezone: tz, now: now() })
+        ?.tempF ?? null
+    );
+  });
+
+  createEffect(
+    () => ({ loc: activeLocation(), tempF: displayTempF(), unit: tempUnit.unit() }),
+    ({ loc, tempF, unit }) => {
+      if (typeof document === "undefined") return;
+      const tempText = tempF !== null ? ` ${formatTemp(tempF, unit)}` : "";
+      document.title = `${loc.name}${tempText} · Weather`;
+    }
+  );
 
   createEffect(
     () => ({ loc: activeLocation(), tab: activeTab(), resolving: resolvingUrlCoords() }),
@@ -330,12 +247,12 @@ export function DashboardClient() {
     }
   );
 
-  useVisibilityAndOnline(weather.maybeRefreshStale, setOnline);
+  useVisibilityAndShortcuts(weather.maybeRefreshStale, setOnline, () => setLocationSheetOpen(true));
 
   return (
-    <div data-active-tab={activeTab()} class="relative min-h-screen bg-bg text-text">
+    <div data-sky-mood={skyMood()} class="relative min-h-screen bg-bg text-text">
       <SkipLink href="#main-content" />
-      <div class="ambient-glow" />
+      <div class="sky-horizon" aria-hidden="true" />
       <AppHeader
         activeTab={activeTab()}
         onSelectTab={handleSelectTab}
@@ -369,18 +286,37 @@ export function DashboardClient() {
           afd={weather.afd()}
           convective={weather.convective()}
           winterMap={weather.winterMap()}
-          preferredMapMode={preferredMapMode()}
+          preferredMapRequest={preferredMapRequest()}
           climate={weather.climate()}
-          degradedSources={weather.degradedSources()}
           nuance={weather.nuance()}
           primaryObsTempF={weather.primaryObsTempF()}
           now={now()}
           loading={weather.loading()}
           pendingEndpoints={weather.pendingEndpoints()}
+          onOpenLocations={() => setLocationSheetOpen(true)}
           onOpenExplainer={setActiveExplainer}
+          onOpenRadar={() => openMapMode("radar")}
           onOpenSnowBands={() => openMapMode("bands")}
           onOpenModels={() => handleSelectTab("models")}
         />
+        <footer class="border-t border-border/50 pt-6 text-center text-xs text-muted">
+          Built by Andrew Padgett ·{" "}
+          <a
+            href="https://apadgett.com/projects"
+            class="underline-offset-4 transition hover:text-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            Portfolio →
+          </a>{" "}
+          ·{" "}
+          <a
+            href="https://github.com/padgett-andrew/weather"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="underline-offset-4 transition hover:text-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            GitHub ↗
+          </a>
+        </footer>
       </main>
       <MobileBottomNav activeTab={activeTab()} onSelectTab={handleSelectTab} />
       <LocationSheet

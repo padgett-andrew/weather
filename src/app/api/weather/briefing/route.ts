@@ -1,6 +1,7 @@
 import { handleBriefingRequest } from "@/app/api/weather/interpret/route";
 import { icaoStationSchema, nwsOfficeAllowlistSchema } from "@/lib/config/locations";
 import { parseLocationQuery } from "@/lib/config/query-coords";
+import type { WeatherWorkerEnv } from "@/services/application/request-context";
 
 function parseOptionalStations(raw: string | null): string[] | null {
   if (!raw) return [];
@@ -19,7 +20,7 @@ function parseOptionalStations(raw: string | null): string[] | null {
   return valid;
 }
 
-export async function GET(request: Request) {
+export async function GET(request: Request, env?: WeatherWorkerEnv) {
   const coords = parseLocationQuery(request.url);
   if (!coords.ok) {
     return Response.json(
@@ -50,11 +51,15 @@ export async function GET(request: Request) {
     );
   }
 
-  return handleBriefingRequest(request, {
-    lat: coords.lat,
-    lon: coords.lon,
-    office,
-    timezone: searchParams.get("tz") ? coords.timezone : undefined,
-    stations: stations.length > 0 ? stations : undefined,
-  });
+  return handleBriefingRequest(
+    request,
+    {
+      lat: coords.lat,
+      lon: coords.lon,
+      office,
+      timezone: searchParams.get("tz") ? coords.timezone : undefined,
+      stations: stations.length > 0 ? stations : undefined,
+    },
+    env
+  );
 }

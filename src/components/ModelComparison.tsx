@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/Primitives";
 import type { ModelsApiResponse } from "@/lib/types/dashboard";
 import type { ModelSummaryRow } from "@/lib/types/weather";
+import { convertTempFromF, formatTemp, type TempUnit, useTempUnit } from "@/lib/units-preference";
 import { formatHourTick } from "@/services/domain/forecast-utils";
 
 type ModelChartVar = "temp" | "snow" | "precip";
@@ -25,7 +26,7 @@ const MODEL_STYLE: Record<
   string,
   {
     readonly dot: string;
-    readonly key: "accent" | "rose" | "sage" | "amber" | "violet" | "teal" | "plum";
+    readonly key: "accent" | "rose" | "sage" | "amber" | "violet";
   }
 > = {
   ncep_nbm_conus: { dot: "bg-accent", key: "accent" },
@@ -33,8 +34,6 @@ const MODEL_STYLE: Record<
   gfs_seamless: { dot: "bg-sage", key: "sage" },
   ecmwf_ifs025: { dot: "bg-amber", key: "amber" },
   icon_seamless: { dot: "bg-violet", key: "violet" },
-  ecmwf_aifs025_single: { dot: "bg-teal", key: "teal" },
-  gem_seamless: { dot: "bg-plum", key: "plum" },
 };
 
 const modelDotClass = (id: string) => MODEL_STYLE[id]?.dot ?? "bg-muted";
@@ -46,8 +45,8 @@ function formatModelQpf(qpfIn: number | null): string {
 }
 
 const formatModelSnow = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)}"`);
-const formatTempRange = (min: number | null, max: number | null, sep: string) =>
-  min !== null && max !== null ? `${Math.round(min)}°${sep}${Math.round(max)}°` : "—";
+const formatTempRange = (min: number | null, max: number | null, sep: string, unit: TempUnit) =>
+  min !== null && max !== null ? `${formatTemp(min, unit)}${sep}${formatTemp(max, unit)}` : "—";
 const maxModelSnow = (m: ModelSummaryRow) =>
   Math.max(m.snow24hIn ?? 0, m.snow48hIn ?? 0, m.snow72hIn ?? 0, m.snow96hIn ?? 0);
 const getHorizonQpf = (m: ModelSummaryRow, h: StormHorizon) =>
@@ -74,7 +73,8 @@ const fmtCleanSnow = (v: number) =>
 export function buildModelComparisonChartData(
   modelsData: ModelsApiResponse | null,
   chartVar: ModelChartVar,
-  getColor: (modelId: string) => string
+  getColor: (modelId: string) => string,
+  unit: TempUnit = "F"
 ): { labels: string[]; series: ChartSeries[] } {
   if (!modelsData) return { labels: [], series: [] };
   const labels = modelsData.times.map((t) => formatHourTick(t, true));
@@ -98,7 +98,9 @@ export function buildModelComparisonChartData(
             strokeWidth: 1.9,
             unit: chartVar === "temp" ? "°" : '"/hr',
             values: modelsData.times.map((_, idx) =>
-              chartVar === "temp" ? (m.hourlyTempF[idx] ?? null) : (m.hourlyPrecipIn[idx] ?? null)
+              chartVar === "temp"
+                ? convertTempFromF(m.hourlyTempF[idx] ?? null, unit)
+                : (m.hourlyPrecipIn[idx] ?? null)
             ),
           }
     );
@@ -148,6 +150,7 @@ function MobileModelList(props: {
   readonly models: readonly ModelSummaryRow[];
   readonly horizon: "24h" | StormHorizon;
   readonly hasSnow: boolean;
+  readonly unit: TempUnit;
 }) {
   return (
     <div class="num divide-y divide-border/50 sm:hidden">
@@ -170,7 +173,7 @@ function MobileModelList(props: {
                   </Show>
                 </div>
                 <div class="mt-0.5 text-[11px] text-muted">
-                  {formatTempRange(m.minTemp24hF, m.maxTemp24hF, "–")}
+                  {formatTempRange(m.minTemp24hF, m.maxTemp24hF, "–", props.unit)}
                   {m.maxGust24hMph !== null && m.maxGust24hMph >= 15
                     ? ` · Gusts ${Math.round(m.maxGust24hMph)} mph`
                     : ""}
@@ -195,6 +198,7 @@ function DesktopModelTable(props: {
   readonly extendedHorizon: "96h" | "72h" | null;
   readonly hasSnow: boolean;
   readonly hasCape: boolean;
+  readonly unit: TempUnit;
 }) {
   return (
     <div class="hidden overflow-x-auto sm:block">
@@ -262,7 +266,7 @@ function DesktopModelTable(props: {
                   </td>
                 </Show>
                 <td class="px-2 py-2.5 text-right text-text-secondary">
-                  {formatTempRange(m.minTemp24hF, m.maxTemp24hF, " / ")}
+                  {formatTempRange(m.minTemp24hF, m.maxTemp24hF, " / ", props.unit)}
                 </td>
                 <td class="px-2 py-2.5 text-right text-amber-bright">
                   {m.maxGust24hMph !== null ? `${Math.round(m.maxGust24hMph)} mph` : "—"}
@@ -293,6 +297,7 @@ const SNOW_CHART_OPTS: readonly ChartOpt[] = [
 ];
 
 export function ModelComparison(props: ModelComparisonProps) {
+  const tempUnit = useTempUnit();
   const [userChartVar, setUserChartVar] = createSignal<ModelChartVar | null>(null);
   const getChartTheme = useChartTheme();
   const modelColor = (id: string) => {
@@ -320,7 +325,7 @@ export function ModelComparison(props: ModelComparisonProps) {
   };
   const mobileHorizon = createMemo(() => selectMobileHorizon(models(), extendedHorizon() ?? "48h"));
   const chartData = createMemo(() =>
-    buildModelComparisonChartData(props.modelsData, activeChartVar(), modelColor)
+    buildModelComparisonChartData(props.modelsData, activeChartVar(), modelColor, tempUnit.unit())
   );
   const hasChart = () => chartData().labels.length > 0 && chartData().series.length > 0;
   const hasCape = createMemo(() => models().some((m) => (m.peakCape24hJKg ?? 0) >= 500));
@@ -373,12 +378,18 @@ export function ModelComparison(props: ModelComparisonProps) {
           when={models().length > 0}
           fallback={<p class="text-xs text-muted">Model comparison unavailable.</p>}
         >
-          <MobileModelList models={models()} horizon={mobileHorizon()} hasSnow={hasSnow()} />
+          <MobileModelList
+            models={models()}
+            horizon={mobileHorizon()}
+            hasSnow={hasSnow()}
+            unit={tempUnit.unit()}
+          />
           <DesktopModelTable
             models={models()}
             extendedHorizon={extendedHorizon()}
             hasSnow={hasSnow()}
             hasCape={hasCape()}
+            unit={tempUnit.unit()}
           />
           <Show when={hasChart()}>
             <WeatherSvgChart

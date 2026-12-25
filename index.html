@@ -3,23 +3,36 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0d1016" />
+    <meta name="theme-color" content="#100f0e" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Weather" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="Calm, honest forecasts paired with full ensemble spread, NWS forecast discussions, winter thermal profiles, and NEXRAD radar."
+      content="Atmospheric, probability-honest forecasts pairing multi-model guidance, ensemble spread, live NEXRAD radar, thermal profiles, and NWS forecaster discussions."
     />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Weather" />
+    <meta property="og:url" content="https://weather.apadgett.com/" />
+    <meta property="og:title" content="Weather — Probabilistic Meteorology &amp; Live Radar" />
+    <meta
+      property="og:description"
+      content="Atmospheric, probability-honest forecasts pairing multi-model guidance, ensemble spread, live NEXRAD radar, thermal profiles, and NWS forecaster discussions."
+    />
+    <meta property="og:image" content="https://weather.apadgett.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Weather — Probabilistic Meteorology &amp; Live Radar" />
+    <meta
+      name="twitter:description"
+      content="Atmospheric, probability-honest forecasts pairing multi-model guidance, ensemble spread, live NEXRAD radar, thermal profiles, and NWS forecaster discussions."
+    />
+    <meta name="twitter:image" content="https://weather.apadgett.com/og-image.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Weather</title>
-    <script
-      src="/theme-init.js"
-      data-storage-key="weather:theme-preference:v1"
-      data-default-theme="dark"
-    ></script>
   </head>
   <body class="min-h-screen bg-bg text-text antialiased selection:bg-accent-soft">
     <div id="root"></div>

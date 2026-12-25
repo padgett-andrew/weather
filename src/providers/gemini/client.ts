@@ -33,8 +33,23 @@ const geminiErrorSchema = z.object({
     .optional(),
 });
 
-export function isGeminiConfigured(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY?.trim());
+export interface GeminiRuntimeEnv {
+  readonly GEMINI_API_KEY?: string;
+  readonly GEMINI_MODEL?: string;
+}
+
+function readEnvValue(
+  runtimeEnv: GeminiRuntimeEnv | undefined,
+  key: "GEMINI_API_KEY" | "GEMINI_MODEL"
+): string | undefined {
+  const fromBinding = runtimeEnv?.[key]?.trim();
+  if (fromBinding) return fromBinding;
+  if (typeof process === "undefined") return undefined;
+  return process.env[key]?.trim() || undefined;
+}
+
+export function isGeminiConfigured(runtimeEnv?: GeminiRuntimeEnv): boolean {
+  return Boolean(readEnvValue(runtimeEnv, "GEMINI_API_KEY"));
 }
 
 const BRIEFING_RESPONSE_SCHEMA = {
@@ -58,8 +73,8 @@ const BRIEFING_RESPONSE_SCHEMA = {
   ],
 };
 
-function getGeminiConfig(): { apiKey: string; model: string } {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+function getGeminiConfig(runtimeEnv?: GeminiRuntimeEnv): { apiKey: string; model: string } {
+  const apiKey = readEnvValue(runtimeEnv, "GEMINI_API_KEY");
   if (!apiKey) {
     throw new ProviderError(
       "gemini",
@@ -67,15 +82,16 @@ function getGeminiConfig(): { apiKey: string; model: string } {
       503
     );
   }
-  const rawModel = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const rawModel = readEnvValue(runtimeEnv, "GEMINI_MODEL") || DEFAULT_GEMINI_MODEL;
   const model = rawModel.replace(/^models\//, "");
   return { apiKey, model };
 }
 
 async function callGemini(
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  runtimeEnv?: GeminiRuntimeEnv
 ): Promise<{ text: string; model: string }> {
-  const { apiKey, model } = getGeminiConfig();
+  const { apiKey, model } = getGeminiConfig(runtimeEnv);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   let res: Response;
@@ -137,25 +153,29 @@ async function callGemini(
 }
 
 export async function generateForecastBriefing(
-  snapshotText: string
+  snapshotText: string,
+  runtimeEnv?: GeminiRuntimeEnv
 ): Promise<{ briefing: AiBriefing; model: string }> {
-  const { text, model } = await callGemini({
-    system_instruction: {
-      parts: [{ text: METEOROLOGIST_SYSTEM_PROMPT }],
-    },
-    contents: [
-      {
-        role: "user",
-        parts: [{ text: buildBriefingPrompt(snapshotText) }],
+  const { text, model } = await callGemini(
+    {
+      system_instruction: {
+        parts: [{ text: METEOROLOGIST_SYSTEM_PROMPT }],
       },
-    ],
-    generationConfig: {
-      maxOutputTokens: 2048,
-      responseMimeType: "application/json",
-      responseSchema: BRIEFING_RESPONSE_SCHEMA,
-      thinkingConfig: { thinkingLevel: "low" },
+      contents: [
+        {
+          role: "user",
+          parts: [{ text: buildBriefingPrompt(snapshotText) }],
+        },
+      ],
+      generationConfig: {
+        maxOutputTokens: 2048,
+        responseMimeType: "application/json",
+        responseSchema: BRIEFING_RESPONSE_SCHEMA,
+        thinkingConfig: { thinkingLevel: "low" },
+      },
     },
-  });
+    runtimeEnv
+  );
 
   let parsedJson: unknown;
   try {
@@ -175,7 +195,8 @@ export async function generateForecastBriefing(
 export async function answerForecastQuestion(
   snapshotText: string,
   question: string,
-  history: readonly { role: "user" | "assistant"; text: string }[] = []
+  history: readonly { role: "user" | "assistant"; text: string }[] = [],
+  runtimeEnv?: GeminiRuntimeEnv
 ): Promise<{ answer: string; model: string }> {
   const contents: { role: "user" | "model"; parts: { text: string }[] }[] = [];
 
@@ -191,20 +212,23 @@ export async function answerForecastQuestion(
     parts: [{ text: question }],
   });
 
-  const { text, model } = await callGemini({
-    system_instruction: {
-      parts: [
-        {
-          text: `${METEOROLOGIST_SYSTEM_PROMPT}\n\nLIVE METEOROLOGICAL SNAPSHOT:\n${snapshotText}`,
-        },
-      ],
+  const { text, model } = await callGemini(
+    {
+      system_instruction: {
+        parts: [
+          {
+            text: `${METEOROLOGIST_SYSTEM_PROMPT}\n\nLIVE METEOROLOGICAL SNAPSHOT:\n${snapshotText}`,
+          },
+        ],
+      },
+      contents,
+      generationConfig: {
+        maxOutputTokens: 1024,
+        thinkingConfig: { thinkingLevel: "low" },
+      },
     },
-    contents,
-    generationConfig: {
-      maxOutputTokens: 1024,
-      thinkingConfig: { thinkingLevel: "low" },
-    },
-  });
+    runtimeEnv
+  );
 
   return { answer: text, model };
 }

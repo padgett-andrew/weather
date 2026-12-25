@@ -12,10 +12,10 @@ describe("providers/http helpers", () => {
 
   it("returns default NWS User-Agent when env var is unset or blank and honors trimmed override", () => {
     delete process.env.NWS_USER_AGENT;
-    expect(getNwsUserAgent()).toBe("(mpls-weather-dashboard, personal-use@localhost)");
+    expect(getNwsUserAgent()).toBe("(weather.apadgett.com, weather@apadgett.com)");
 
     process.env.NWS_USER_AGENT = "   ";
-    expect(getNwsUserAgent()).toBe("(mpls-weather-dashboard, personal-use@localhost)");
+    expect(getNwsUserAgent()).toBe("(weather.apadgett.com, weather@apadgett.com)");
 
     process.env.NWS_USER_AGENT = "  (home-weather, me@example.com)  ";
     expect(getNwsUserAgent()).toBe("(home-weather, me@example.com)");

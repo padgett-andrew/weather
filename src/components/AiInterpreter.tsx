@@ -8,8 +8,6 @@ import {
 import type { LocationConfig } from "@/lib/config/locations";
 import type {
   AfdApiResponse,
-  ClimateApiResponse,
-  ConvectiveApiResponse,
   EnsembleApiResponse,
   ModelsApiResponse,
   ObservationsApiResponse,
@@ -23,10 +21,8 @@ interface AiInterpreterProps {
   readonly ensemble: EnsembleApiResponse | null;
   readonly models: ModelsApiResponse | null;
   readonly afd: AfdApiResponse | null;
-  readonly convective: ConvectiveApiResponse | null;
-  readonly climate: ClimateApiResponse | null;
-  readonly degradedSources: readonly string[];
   readonly dataLoading: boolean;
+  readonly active?: boolean;
 }
 
 const DEFAULT_PROMPTS = [
@@ -43,6 +39,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
   const [error, setError] = createSignal<string | null>(null);
   const [question, setQuestion] = createSignal("");
   const [history, setHistory] = createSignal<QaTurn[]>([]);
+  let autoRequestedForLocation: string | null = null;
 
   const controller = createAiInterpreterController({
     setBriefing,
@@ -57,6 +54,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
     () => props.location.id,
     () => {
       controller.resetForLocation();
+      autoRequestedForLocation = null;
     }
   );
 
@@ -72,13 +70,29 @@ export function AiInterpreter(props: AiInterpreterProps) {
     return {
       lat: props.location.lat,
       lon: props.location.lon,
-      office: props.location.nwsOffice,
+      office: props.location.nwsOffice || undefined,
       timezone: props.location.timezone,
       stations: props.location.stations.map((s) => s.id).slice(0, 4),
     };
   }
 
+  // Auto-load the 15-minute edge-cached briefing once when Discussion tab is active
+  createEffect(
+    () => ({
+      active: Boolean(props.active),
+      ready: hasAnyData() && !props.dataLoading,
+      locId: props.location.id,
+    }),
+    ({ active, ready, locId }) => {
+      if (!active || !ready || briefing() || briefingLoading()) return;
+      if (autoRequestedForLocation === locId) return;
+      autoRequestedForLocation = locId;
+      void controller.generateBriefing(getLocationTarget());
+    }
+  );
+
   async function handleGenerateBriefing() {
+    autoRequestedForLocation = props.location.id;
     await controller.generateBriefing(getLocationTarget());
   }
 
@@ -106,7 +120,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
           type="button"
           onClick={() => void handleGenerateBriefing()}
           disabled={briefingLoading() || props.dataLoading || !hasAnyData()}
-          class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-xs font-semibold text-on-accent shadow-xs transition hover:bg-accent-bright focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-50 sm:min-h-[36px]"
+          class="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full bg-accent-solid px-4 py-2 text-xs font-semibold text-on-accent-solid shadow-xs transition hover:bg-accent-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-50 sm:min-h-[36px]"
         >
           <Show
             when={briefingLoading()}
@@ -171,7 +185,7 @@ export function AiInterpreter(props: AiInterpreterProps) {
                   class={[
                     "rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed",
                     turn.role === "user"
-                      ? "ml-8 bg-accent font-medium text-on-accent"
+                      ? "ml-8 bg-accent-solid font-medium text-on-accent-solid"
                       : "mr-8 whitespace-pre-line bg-surface-calm text-text-secondary",
                   ]}
                 >

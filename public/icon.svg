@@ -1,4 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="18" fill="#2f6b99"/>
-  <text x="32" y="43" text-anchor="middle" fill="#fafaf8" font-family="Georgia, serif" font-size="34" font-weight="700">W</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#172430" />
+      <stop offset="55%" stop-color="#0e5b75" />
+      <stop offset="100%" stop-color="#100f0e" />
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="0.64" cy="0.34" r="0.42">
+      <stop offset="0%" stop-color="#f5c678" stop-opacity="0.95" />
+      <stop offset="55%" stop-color="#e39d42" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#e39d42" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="cloud" x1="16" y1="30" x2="48" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f7f4ee" />
+      <stop offset="100%" stop-color="#b9d9e8" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#sky)" />
+  <circle cx="40" cy="23" r="18" fill="url(#sunGlow)" />
+  <circle cx="40" cy="23" r="9.5" fill="#f3be68" />
+  <path
+    d="M20 46.5h24.5a7.5 7.5 0 0 0 1.4-14.87A11.5 11.5 0 0 0 24.3 28.4a9.2 9.2 0 0 0-4.3 18.1Z"
+    fill="url(#cloud)"
+  />
+  <path
+    d="M15 53c5.5-1.6 11-1.6 17 0s11.5 1.6 17 0"
+    stroke="#5ec2e3"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    stroke-opacity="0.72"
+  />
 </svg>
