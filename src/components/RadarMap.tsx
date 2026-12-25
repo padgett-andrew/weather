@@ -191,12 +191,14 @@ export function RadarMap(props: RadarMapProps) {
             type="button"
             onClick={() => state.setMapView((prev) => ({ ...prev, regional: !prev.regional }))}
             aria-label={
-              state.mapView().regional ? "Switch to local zoom" : "Switch to regional zoom"
+              state.mapView().regional
+                ? "Local — switch to local zoom"
+                : "Regional — switch to regional zoom"
             }
             title={state.mapView().regional ? "Zoom in to local view" : "Zoom out to regional view"}
             class={FLOATING_BTN_CLASS}
           >
-            {state.mapView().regional ? "Local" : "Region"}
+            {state.mapView().regional ? "Local" : "Regional"}
           </button>
           <button
             type="button"

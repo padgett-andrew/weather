@@ -32,8 +32,10 @@ export function HourlyStrip(props: HourlyStripProps) {
   return (
     <Show when={nextHours().length > 0}>
       <div
+        role="region"
+        tabindex={0}
         aria-label="Next 12 hours forecast"
-        class="scroll-strip flex items-stretch gap-1.5 overflow-x-auto py-0.5 sm:grid sm:grid-cols-12 sm:gap-1"
+        class="scroll-strip flex items-stretch gap-1.5 overflow-x-auto py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:grid sm:grid-cols-12 sm:gap-1"
       >
         <For each={nextHours()}>
           {(pt, idx) => {

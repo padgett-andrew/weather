@@ -89,7 +89,10 @@ export function AppHeader(props: AppHeaderProps) {
             <span class="truncate">
               {props.activeLocation.name}, {props.activeLocation.state}
             </span>
-            <kbd class="label-micro hidden rounded bg-surface-elevated px-1.5 py-0.5 text-muted sm:inline">
+            <kbd
+              aria-hidden="true"
+              class="label-micro hidden rounded bg-surface-elevated px-1.5 py-0.5 text-muted sm:inline"
+            >
               ⌘K
             </kbd>
             <ChevronDown class="h-3 w-3 shrink-0 text-muted" />
@@ -98,7 +101,7 @@ export function AppHeader(props: AppHeaderProps) {
           <button
             type="button"
             onClick={() => tempUnit.toggleUnit()}
-            aria-label={`Switch temperature unit to °${tempUnit.unit() === "F" ? "C" : "F"}`}
+            aria-label={`°${tempUnit.unit()} — switch to °${tempUnit.unit() === "F" ? "C" : "F"}`}
             title={`Switch to °${tempUnit.unit() === "F" ? "C" : "F"}`}
             class="num hidden h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-surface-calm text-xs font-semibold text-text-secondary transition hover:bg-surface-elevated hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:inline-flex"
           >

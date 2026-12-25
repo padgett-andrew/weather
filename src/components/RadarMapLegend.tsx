@@ -216,7 +216,11 @@ export function StormReportsList(props: {
   return (
     <div class="border-t border-border/60 pt-4">
       <div class="text-xs font-medium text-muted">Storm reports · Last 24h</div>
-      <ul class="mt-2 max-h-40 divide-y divide-border/50 overflow-y-auto text-xs text-text-secondary">
+      <ul
+        tabindex={0}
+        aria-label="Storm reports from the last 24 hours"
+        class="mt-2 max-h-40 divide-y divide-border/50 overflow-y-auto text-xs text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+      >
         <For each={props.reports.slice(0, 8)}>
           {(report) => (
             <li class="flex items-baseline justify-between gap-2 py-2">

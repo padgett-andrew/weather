@@ -48,7 +48,6 @@ export function RadarPreviewCard(props: RadarPreviewCardProps) {
       <button
         type="button"
         onClick={() => props.onOpenRadar()}
-        aria-label={`Open live radar map for ${props.location.name}, ${props.location.state}`}
         class="group relative block min-h-[44px] w-full cursor-pointer overflow-hidden rounded-[var(--pd-radius-card)] bg-surface-panel text-left transition hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
       >
         <div class="relative h-36 w-full overflow-hidden bg-surface-sunken sm:h-40">
@@ -113,6 +112,10 @@ export function RadarPreviewCard(props: RadarPreviewCardProps) {
             <div class="flex min-w-0 items-center gap-2">
               <Radar class="h-4 w-4 shrink-0 text-teal-bright" />
               <span class="font-display text-sm font-semibold text-text">Live Radar</span>
+              <span class="sr-only">
+                {" "}
+                for {props.location.name}, {props.location.state}
+              </span>
               <Show when={spcLabel()}>
                 {(lbl) => <span class="truncate text-xs text-amber-bright">· {lbl()}</span>}
               </Show>
